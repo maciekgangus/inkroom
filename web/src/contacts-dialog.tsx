@@ -114,7 +114,7 @@ export function ContactsDialog({
 			onContactsChange(res.contacts);
 			onNotify(`Usunięto „${c.username}” ze znajomych`, () => {
 				void api
-					.addContact(c.id)
+					.addContact(c.username) // by id only people still connected qualify
 					.then((restored) => onContactsChange(restored.contacts))
 					.catch(() => {});
 			});
@@ -150,7 +150,7 @@ export function ContactsDialog({
 							name="contactLogin"
 							aria-label="Szukaj znajomego lub wpisz login / e-mail"
 							autoComplete="off"
-							placeholder="Szukaj lub wpisz login / e-mail"
+							placeholder="Login lub e-mail"
 							value={query}
 							onInput={(e) => {
 								setQuery(e.currentTarget.value);

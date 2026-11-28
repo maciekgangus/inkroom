@@ -193,13 +193,15 @@ function BoardPage({
 	if (!info) {
 		return (
 			<main class="center">
-				<h1>Nie ma takiej tablicy</h1>
-				<p class="muted">
-					Link jest nieprawidłowy albo tablica została usunięta.
-				</p>
-				<a class="nav-link" href="/">
-					Przejdź do strony głównej
-				</a>
+				<div class="center-card">
+					<h1>Nie ma takiej tablicy</h1>
+					<p class="muted">
+						Link jest nieprawidłowy albo tablica została usunięta.
+					</p>
+					<a class="nav-link" href="/">
+						Przejdź do strony głównej
+					</a>
+				</div>
 			</main>
 		);
 	}
@@ -225,6 +227,9 @@ function BoardPage({
 			owner={info.owner}
 			onOwnershipLost={() =>
 				setInfo((cur) => (cur ? { ...cur, owner: false } : cur))
+			}
+			onOwnerChange={(owner) =>
+				setInfo((cur) => (cur ? { ...cur, owner } : cur))
 			}
 			onCopy={info.owner ? () => api.copyBoard(id) : undefined}
 			onSetBackground={info.owner ? (b) => api.setBackground(id, b) : undefined}
