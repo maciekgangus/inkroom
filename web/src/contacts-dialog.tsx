@@ -150,7 +150,7 @@ export function ContactsDialog({
 							name="contactLogin"
 							aria-label="Szukaj znajomego lub wpisz login / e-mail"
 							autoComplete="off"
-							placeholder="Szukaj lub wpisz login / e-mail"
+							placeholder="Login lub e-mail"
 							value={query}
 							onInput={(e) => {
 								setQuery(e.currentTarget.value);
