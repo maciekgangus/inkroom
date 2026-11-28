@@ -1022,12 +1022,11 @@ input::placeholder {
 	gap: 8px;
 	margin-top: 12px;
 	padding: 8px 14px;
-	border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+	border: 1px solid var(--border);
 	border-radius: var(--radius);
-	background: var(--accent-soft);
-	color: var(--accent-text);
+	background: var(--surface);
+	color: var(--muted);
 	font-size: 13px;
-	font-weight: 500;
 }
 .org-order-hint {
 	margin: 12px 0 0;
@@ -1852,10 +1851,9 @@ a.open-link {
 	gap: 6px;
 }
 .org-label {
-	font-size: 13px;
+	font-size: 12px;
 	font-weight: 600;
-	letter-spacing: -0.005em;
-	color: var(--text);
+	color: var(--muted);
 }
 .org-pill-group {
 	display: flex;
@@ -2037,9 +2035,9 @@ a.open-link {
 .org-owner-remove,
 .org-owner-save,
 .org-contact-boards-btn {
-	height: 32px;
-	padding: 0 10px;
-	font-size: 13px;
+	height: 36px;
+	padding: 0 12px;
+	font-size: 14px;
 	gap: 5px;
 	color: var(--muted);
 }
@@ -2142,8 +2140,10 @@ a.open-link {
 	flex-wrap: wrap;
 }
 .org-inline-link {
+	align-self: flex-start;
 	height: auto;
 	min-height: 0;
+	margin-left: -6px;
 	padding: 2px 6px;
 	border-color: transparent;
 	background: transparent;
@@ -2170,7 +2170,7 @@ a.open-link {
 }
 .org-suggest-label {
 	font-size: 12px;
-	font-weight: 500;
+	font-weight: 600;
 	color: var(--muted);
 }
 .org-suggest-chips {
@@ -2240,9 +2240,9 @@ a.open-link {
 	flex: none;
 }
 .org-owner-row .row button {
-	height: 32px;
-	padding: 0 10px;
-	font-size: 13px;
+	height: 36px;
+	padding: 0 12px;
+	font-size: 14px;
 }
 .org-quick-row {
 	flex-wrap: nowrap;
@@ -2449,7 +2449,35 @@ a.open-link {
 		text-decoration: none;
 	}
 }
+/* The list/tiles switch is a framed pair: its buttons give way to the frame, so the whole switch is
+   as tall as the 44px buttons beside it. */
+@media (pointer: coarse) {
+	.view-switch-segmented button.icon-btn {
+		min-height: 38px;
+		height: 38px;
+		width: 40px;
+		min-width: 40px;
+	}
+}
 @media (max-width: 600px) {
+	.org-contact-row {
+		flex-wrap: wrap;
+	}
+	.org-contact-row .org-owner-id {
+		flex: 1 1 100%;
+	}
+	.org-contact-actions {
+		margin-left: 44px;
+	}
+	.bulk-island {
+		width: calc(100vw - 24px);
+	}
+	.bulk-island button {
+		flex: 1 1 auto;
+	}
+	.bulk-count {
+		flex: 1 1 100%;
+	}
 	.board {
 		flex-wrap: wrap;
 	}
@@ -3785,10 +3813,6 @@ button.participant {
 	flex-direction: column;
 	gap: 8px;
 }
-.shortcuts-dialog h2 {
-	margin: 0;
-	font-size: 18px;
-}
 .shortcut-row {
 	display: flex;
 	align-items: center;
@@ -3963,12 +3987,20 @@ button.participant {
 	min-height: 40px;
 	padding-left: 2px;
 }
-.account-title,
 .account-label {
 	margin: 0;
 	font-size: 12px;
 	font-weight: 600;
 	color: var(--muted);
+}
+/* A dialog title, as in every other dialog (DESIGN.md: Title). */
+.account-title,
+.shortcuts-dialog h2 {
+	margin: 0;
+	font-size: 17px;
+	font-weight: 650;
+	letter-spacing: -0.01em;
+	color: var(--text);
 }
 .account-close {
 	display: grid;
