@@ -117,6 +117,21 @@ describe("TextEditor", () => {
 		expect(onCommit).not.toHaveBeenCalled();
 	});
 
+	test("Enter during IME composition does not commit point text", () => {
+		field().value = "nihongo";
+		for (const init of [{ isComposing: true }, { keyCode: 229 }]) {
+			const e = new KeyboardEvent("keydown", {
+				key: "Enter",
+				bubbles: true,
+				cancelable: true,
+				...init,
+			});
+			field().dispatchEvent(e);
+			expect(e.defaultPrevented).toBe(false);
+		}
+		expect(onCommit).not.toHaveBeenCalled();
+	});
+
 	describe("as an area (R-044)", () => {
 		const mountArea = async (props: Record<string, unknown> = {}) => {
 			onCommit = vi.fn();

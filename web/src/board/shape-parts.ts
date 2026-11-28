@@ -97,7 +97,7 @@ function star(points: number, inner: number): Vec[] {
 
 /** The convex hull of some points (the silhouette of a solid). */
 function hull(points: Vec[]): Vec[] {
-	const pts = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+	const pts = points.toSorted((a, b) => a[0] - b[0] || a[1] - b[1]);
 	const cross = (o: Vec, a: Vec, b: Vec) =>
 		(a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
 	const build = (list: Vec[]) => {
@@ -113,7 +113,7 @@ function hull(points: Vec[]): Vec[] {
 		out.pop();
 		return out;
 	};
-	return [...build(pts), ...build([...pts].reverse())];
+	return [...build(pts), ...build(pts.toReversed())];
 }
 
 const map = (parts: ShapeParts, f: (p: Vec) => Vec): ShapeParts => ({

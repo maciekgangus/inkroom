@@ -480,6 +480,7 @@ export function MarkersDialog({
 														maxLength={48}
 														onInput={(e) => setEditName(e.currentTarget.value)}
 														onKeyDown={(e) => {
+															if (e.isComposing || e.keyCode === 229) return;
 															if (e.key === "Enter") {
 																e.preventDefault();
 																void saveEdit(m.id);
@@ -826,6 +827,7 @@ export function BoardOrganizeDialog({
 									value={newFolderName}
 									onInput={(e) => setNewFolderName(e.currentTarget.value)}
 									onKeyDown={(e) => {
+										if (e.isComposing || e.keyCode === 229) return;
 										if (e.key === "Enter") {
 											e.preventDefault();
 											void quickCreateFolder();
@@ -902,6 +904,7 @@ export function BoardOrganizeDialog({
 									value={newMarkerName}
 									onInput={(e) => setNewMarkerName(e.currentTarget.value)}
 									onKeyDown={(e) => {
+										if (e.isComposing || e.keyCode === 229) return;
 										if (e.key === "Enter") {
 											e.preventDefault();
 											void quickCreateMarker();
