@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import { Icon } from "./icon";
 import { KEYED_TOOLS, resetShortcuts, setShortcut, toolKey } from "./shortcuts";
 
 /**
@@ -62,7 +63,18 @@ export function ShortcutsDialog({
 				role="dialog"
 				aria-label="Skróty klawiszowe"
 			>
-				<h2>Skróty klawiszowe</h2>
+				<div class="org-dialog-head shortcut-head">
+					<h2>Skróty klawiszowe</h2>
+					<button
+						type="button"
+						class="account-close icon"
+						aria-label="Zamknij okno"
+						title="Zamknij"
+						onClick={onClose}
+					>
+						<Icon name="close" />
+					</button>
+				</div>
 				<p class="muted">
 					Kliknij klawisz narzędzia i naciśnij nowy. Esc zdejmuje zaznaczenie
 					zawsze. Zapisuje się na tym urządzeniu, a po zalogowaniu także na
@@ -88,7 +100,7 @@ export function ShortcutsDialog({
 						{error}
 					</p>
 				)}
-				<div class="row">
+				<div class="row shortcut-foot">
 					<button
 						type="button"
 						class="shortcut-reset"
