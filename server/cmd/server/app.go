@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/maciekgangus/inkroom/server/internal/auth"
@@ -194,6 +195,7 @@ func (a *app) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /ws/{id}", a.serveWS)
 	index := func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache")
 		http.ServeFile(w, r, filepath.Join(a.staticDir, "index.html"))
 	}
 	mux.HandleFunc("GET /privacy", a.legalPage("privacy"))
@@ -203,7 +205,16 @@ func (a *app) Handler() http.Handler {
 	mux.HandleFunc("GET /b/{id}/r/{rec}", index) // the player of a recording (R-114)
 	mux.HandleFunc("GET /b/{id}/v/{rec}", index) // the player of its video (R-115)
 	mux.HandleFunc("GET /calendar", index)
-	mux.Handle("/", http.FileServer(http.Dir(a.staticDir)))
+	static := http.FileServer(http.Dir(a.staticDir))
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/" || r.URL.Path == "/index.html":
+			w.Header().Set("Cache-Control", "no-cache")
+		case strings.HasPrefix(r.URL.Path, "/assets/"):
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		}
+		static.ServeHTTP(w, r)
+	})
 	return secureHeaders(pageCSP(a.bucketOrigin), logx.Middleware(mux, logx.Options{}))
 }
 
