@@ -123,7 +123,8 @@ export function MarkdownTextEditor({
 				!e.ctrlKey &&
 				!e.metaKey &&
 				!e.shiftKey &&
-				!e.isComposing
+				!e.isComposing &&
+				e.keyCode !== 229
 			) {
 				const edit = continueList(el.value, el.selectionStart, el.selectionEnd);
 				if (edit) {

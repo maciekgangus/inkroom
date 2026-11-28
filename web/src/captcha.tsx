@@ -32,6 +32,7 @@ function loadTurnstile(): Promise<TurnstileApi> {
 		const script = document.createElement("script");
 		script.src = SCRIPT;
 		script.async = true;
+		script.referrerPolicy = "no-referrer";
 		script.onload = () =>
 			window.turnstile
 				? resolve(window.turnstile)

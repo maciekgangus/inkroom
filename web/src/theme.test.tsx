@@ -39,6 +39,27 @@ describe("theme", () => {
 		expect(document.documentElement.dataset.theme).toBe("light");
 	});
 
+	test("initTheme and setTheme sync the theme-color meta tag", () => {
+		document.head.innerHTML =
+			'<meta name="theme-color" content="#f7f7f9" media="(prefers-color-scheme: light)">' +
+			'<meta name="theme-color" content="#0e0f13" media="(prefers-color-scheme: dark)">';
+		try {
+			systemDark(true);
+			initTheme();
+			let metas = [...document.querySelectorAll('meta[name="theme-color"]')];
+			expect(metas).toHaveLength(1);
+			expect(metas[0].getAttribute("content")).toBe("#0e0f13");
+			expect(metas[0].hasAttribute("media")).toBe(false);
+
+			setTheme("light");
+			metas = [...document.querySelectorAll('meta[name="theme-color"]')];
+			expect(metas).toHaveLength(1);
+			expect(metas[0].getAttribute("content")).toBe("#f7f7f9");
+		} finally {
+			document.head.innerHTML = "";
+		}
+	});
+
 	test("in dark mode default black ink shows as the light violet of the logo and white as black (R-026)", () => {
 		expect(displayColor("#111111", "dark")).toBe("#8f8fff");
 		expect(displayColor("#FFFFFF", "dark")).toBe("#111111");

@@ -259,6 +259,7 @@ func (s *Service) Logout(w http.ResponseWriter, r *http.Request) {
 		_ = s.store.DeleteSession(hashToken(c.Value))
 	}
 	s.ClearCookie(w, r)
+	w.Header().Set("Clear-Site-Data", `"cookies", "storage"`)
 	w.WriteHeader(http.StatusNoContent)
 }
 

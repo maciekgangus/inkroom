@@ -249,6 +249,10 @@ func TestLogoutEndsTheSession(t *testing.T) {
 	if out.Code != http.StatusNoContent {
 		t.Fatalf("logout = %d", out.Code)
 	}
+	csd := out.Header().Get("Clear-Site-Data")
+	if !strings.Contains(csd, `"cookies"`) || !strings.Contains(csd, `"storage"`) {
+		t.Fatalf("Clear-Site-Data = %q, want cookies and storage", csd)
+	}
 	if e.me(withCookie(w)).Code != http.StatusUnauthorized {
 		t.Fatal("session still valid after logout")
 	}

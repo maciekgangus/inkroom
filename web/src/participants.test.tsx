@@ -1,4 +1,5 @@
 import { render } from "preact";
+import { act } from "preact/test-utils";
 import { describe, expect, test, vi } from "vitest";
 import { cursorColor } from "./cursor-colors";
 import { Participants } from "./participants";
@@ -97,15 +98,24 @@ describe("Participants (R-046)", () => {
 		expect(names).toEqual(["Maciek (Ty)", "Anna Kowalska-Nowak"]);
 	});
 
-	test("the counter lists the people it hides", () => {
+	test("the counter lists the people it hides and is focusable/toggleable", () => {
 		const peers = Array.from({ length: 7 }, (_, i) => ({
 			id: `p${i}`,
 			name: `Osoba ${i}`,
 		}));
-		const more = mount(peers, "p0").querySelector(
-			".participants-more",
-		) as HTMLElement;
+		const root = mount(peers, "p0");
+		const more = root.querySelector(
+			"button.participants-more",
+		) as HTMLButtonElement;
+		expect(more).not.toBeNull();
 		expect(more.dataset.name).toBe("Osoba 5, Osoba 6");
+		expect(more.getAttribute("aria-label")).toContain("Osoba 5, Osoba 6");
+		expect(more.getAttribute("aria-expanded")).toBe("false");
+		act(() => {
+			more.click();
+		});
+		expect(more.getAttribute("aria-expanded")).toBe("true");
+		expect(more.classList.contains("open")).toBe(true);
 	});
 });
 

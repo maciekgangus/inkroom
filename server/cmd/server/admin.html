@@ -16,8 +16,10 @@
 	.muted { color: var(--muted); font-size: 13px; }
 	button { font: inherit; font-size: 14px; padding: 6px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: inherit; cursor: pointer; }
 	button:hover { border-color: var(--accent); }
+	button:focus-visible, .wrap:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 	button.danger { color: var(--danger); }
 	button.danger.sure { background: var(--danger); border-color: var(--danger); color: #fff; }
+	.visually-hidden { position: absolute; clip-path: inset(50%); overflow: hidden; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; white-space: nowrap; }
 	article { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; margin-bottom: 12px; }
 	article.unread { border-left: 4px solid var(--accent); }
 	article.read { opacity: .65; }
@@ -37,9 +39,12 @@
 	th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
 	tbody tr:last-child td { border-bottom: 0; }
 	th { font-weight: 600; white-space: nowrap; color: var(--muted); }
-	th.sortable { cursor: pointer; user-select: none; }
-	th.sortable:hover { color: var(--text); }
-	th .arrow { color: var(--accent); margin-left: 4px; }
+	th.sortable { padding: 0; }
+	th.sortable button.sort-btn { width: 100%; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; font-weight: 600; padding: 8px 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; text-align: inherit; }
+	th.num button.sort-btn { justify-content: flex-end; }
+	th.sortable button.sort-btn:hover { color: var(--text); border-color: transparent; }
+	th.sortable button.sort-btn:focus-visible { outline-offset: -2px; }
+	th .arrow { color: var(--accent); }
 	td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 	td.actions { min-width: 250px; }
 	td.actions button, td button.link { margin: 0 4px 4px 0; padding: 3px 8px; font-size: 13px; }
@@ -55,14 +60,14 @@
 	<header>
 		<h1>Inkroom: panel administratora</h1>
 	</header>
-	<nav role="tablist">
-		<button type="button" role="tab" data-tab="feedback" aria-selected="true">Uwagi</button>
-		<button type="button" role="tab" data-tab="users" aria-selected="false">Użytkownicy</button>
-		<button type="button" role="tab" data-tab="boards" aria-selected="false">Tablice</button>
+	<nav role="tablist" aria-label="Sekcje panelu">
+		<button type="button" id="tab-feedback" role="tab" data-tab="feedback" aria-controls="view-feedback" aria-selected="true" tabindex="0">Uwagi</button>
+		<button type="button" id="tab-users" role="tab" data-tab="users" aria-controls="view-users" aria-selected="false" tabindex="-1">Użytkownicy</button>
+		<button type="button" id="tab-boards" role="tab" data-tab="boards" aria-controls="view-boards" aria-selected="false" tabindex="-1">Tablice</button>
 	</nav>
 	<p id="error" class="error" role="alert" hidden></p>
 
-	<section id="view-feedback">
+	<section id="view-feedback" role="tabpanel" aria-labelledby="tab-feedback">
 		<div class="bar">
 			<span id="count" class="muted"></span>
 			<button id="filter" type="button">Tylko nieprzeczytane</button>
@@ -71,22 +76,22 @@
 		<div id="list"></div>
 	</section>
 
-	<section id="view-users" hidden>
+	<section id="view-users" role="tabpanel" aria-labelledby="tab-users" hidden>
 		<div class="bar">
-			<input type="search" placeholder="Szukaj po nazwie lub e-mailu" aria-label="Szukaj użytkownika">
+			<input type="search" placeholder="Szukaj po nazwie lub e-mailu" aria-label="Szukaj użytkownika" autocorrect="off" autocapitalize="none" spellcheck="false">
 			<span class="muted count"></span>
 			<button type="button" class="reload">Odśwież</button>
 		</div>
-		<div class="wrap"><table><thead></thead><tbody></tbody></table></div>
+		<div class="wrap" tabindex="0" role="region" aria-label="Lista użytkowników"><table><caption class="visually-hidden">Użytkownicy</caption><thead></thead><tbody></tbody></table></div>
 	</section>
 
-	<section id="view-boards" hidden>
+	<section id="view-boards" role="tabpanel" aria-labelledby="tab-boards" hidden>
 		<div class="bar">
-			<input type="search" placeholder="Szukaj po nazwie tablicy lub właścicielu" aria-label="Szukaj tablicy">
+			<input type="search" placeholder="Szukaj po nazwie tablicy lub właścicielu" aria-label="Szukaj tablicy" autocorrect="off" autocapitalize="none" spellcheck="false">
 			<span class="muted count"></span>
 			<button type="button" class="reload">Odśwież</button>
 		</div>
-		<div class="wrap"><table><thead></thead><tbody></tbody></table></div>
+		<div class="wrap" tabindex="0" role="region" aria-label="Lista tablic"><table><caption class="visually-hidden">Tablice</caption><thead></thead><tbody></tbody></table></div>
 	</section>
 </main>
 <script>
@@ -132,16 +137,36 @@
 	}
 
 	// ---- tabs ----
+	var tablist = document.querySelector('[role="tablist"]');
 	var tabs = Array.prototype.slice.call(document.querySelectorAll("[data-tab]"));
 	var views = {};
 	var loaded = {};
 	function show(name) {
 		clearError();
-		tabs.forEach(function (t) { t.setAttribute("aria-selected", String(t.dataset.tab === name)); });
+		tabs.forEach(function (t) {
+			var on = t.dataset.tab === name;
+			t.setAttribute("aria-selected", String(on));
+			t.setAttribute("tabindex", on ? "0" : "-1");
+		});
 		["feedback", "users", "boards"].forEach(function (v) { document.getElementById("view-" + v).hidden = v !== name; });
 		if (!loaded[name]) { loaded[name] = true; views[name].load(); }
 	}
 	tabs.forEach(function (t) { t.onclick = function () { show(t.dataset.tab); }; });
+	tablist.addEventListener("keydown", function (e) {
+		var i = tabs.indexOf(document.activeElement);
+		if (i < 0) i = tabs.findIndex(function (t) { return t.getAttribute("aria-selected") === "true"; });
+		if (i < 0) i = 0;
+		var next = -1;
+		if (e.key === "ArrowRight") next = (i + 1) % tabs.length;
+		else if (e.key === "ArrowLeft") next = (i - 1 + tabs.length) % tabs.length;
+		else if (e.key === "Home") next = 0;
+		else if (e.key === "End") next = tabs.length - 1;
+		if (next >= 0) {
+			e.preventDefault();
+			show(tabs[next].dataset.tab);
+			tabs[next].focus();
+		}
+	});
 
 	// ---- the notes ----
 	var list = document.getElementById("list");
@@ -200,6 +225,7 @@
 
 	// ---- a sortable, searchable table ----
 	// cols: { label, num, value(row), cell(row, td), search }  def: { cols, rows(), sort, desc, actions(row, td, refresh) }
+	var collator = new Intl.Collator("pl", { numeric: true, sensitivity: "base" });
 	function Table(section, def) {
 		var input = section.querySelector("input[type=search]");
 		var thead = section.querySelector("thead");
@@ -209,7 +235,7 @@
 		function compare(a, b) {
 			var col = def.cols[t.sortKey];
 			var x = col.value(a), y = col.value(b);
-			var r = col.num ? x - y : String(x).localeCompare(String(y), "pl", { sensitivity: "base" });
+			var r = col.num ? x - y : collator.compare(String(x), String(y));
 			return t.desc ? -r : r;
 		}
 		function matches(row) {
@@ -217,20 +243,38 @@
 			return !q || def.search(row).some(function (s) { return String(s).toLowerCase().indexOf(q) >= 0; });
 		}
 		t.render = function () {
+			var focusedCol = -1;
+			var active = document.activeElement;
+			if (active && thead.contains(active)) {
+				focusedCol = Array.prototype.indexOf.call(thead.querySelectorAll("button.sort-btn"), active);
+			}
 			thead.textContent = "";
 			var tr = el("tr");
 			def.cols.forEach(function (c, i) {
-				var th = el("th", "sortable" + (c.num ? " num" : ""), c.label);
-				th.setAttribute("aria-sort", t.sortKey === i ? (t.desc ? "descending" : "ascending") : "none");
-				if (t.sortKey === i) th.appendChild(el("span", "arrow", t.desc ? "▼" : "▲"));
-				th.onclick = function () {
+				var th = el("th", "sortable" + (c.num ? " num" : ""));
+				th.scope = "col";
+				if (t.sortKey === i) th.setAttribute("aria-sort", t.desc ? "descending" : "ascending");
+				var b = btn(c.label, function () {
 					if (t.sortKey === i) t.desc = !t.desc; else { t.sortKey = i; t.desc = false; }
 					t.render();
-				};
+				}, "sort-btn");
+				if (t.sortKey === i) {
+					var arrow = el("span", "arrow", t.desc ? "▼" : "▲");
+					arrow.setAttribute("aria-hidden", "true");
+					b.appendChild(arrow);
+				}
+				th.appendChild(b);
 				tr.appendChild(th);
 			});
-			tr.appendChild(el("th", "", ""));
+			var actionsTh = el("th");
+			actionsTh.scope = "col";
+			actionsTh.appendChild(el("span", "visually-hidden", "Akcje"));
+			tr.appendChild(actionsTh);
 			thead.appendChild(tr);
+			if (focusedCol >= 0) {
+				var restore = thead.querySelectorAll("button.sort-btn")[focusedCol];
+				if (restore) restore.focus();
+			}
 			var shown = t.rows.filter(matches);
 			if (t.sortKey !== undefined) shown.sort(compare);
 			tbody.textContent = "";

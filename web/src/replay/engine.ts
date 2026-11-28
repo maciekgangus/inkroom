@@ -84,7 +84,7 @@ export class ReplayEngine {
 	) {
 		this.background = start.background;
 		this.board.setStrokes(start.strokes.slice());
-		this.events = [...events].sort((a, b) => a[0] - b[0]);
+		this.events = events.toSorted((a, b) => a[0] - b[0]);
 		this.buildIndexes();
 	}
 

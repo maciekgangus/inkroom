@@ -95,7 +95,7 @@ export function drawBackground(
 	ctx.fillStyle = color;
 	ctx.lineWidth = Math.max(1, Math.round(dpr));
 	// Finest level first, so the main level is painted on top at full strength.
-	for (const { spacing, alpha } of [...levels].reverse()) {
+	for (const { spacing, alpha } of levels.toReversed()) {
 		const xs = gridPositions(spacing, x, x + w / scale);
 		const ys = gridPositions(spacing, y, y + h / scale);
 		// On the grid the cells are lighter than the clusters drawn over them below.

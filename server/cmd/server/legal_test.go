@@ -30,7 +30,7 @@ func TestLegalPagesArePublicHTML(t *testing.T) {
 		if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
 			t.Errorf("%s Content-Type = %q", path, ct)
 		}
-		for _, want := range []string{`lang="pl"`, title, "Privacy", `href="/privacy"`, `href="/terms"`, `href="/"`} {
+		for _, want := range []string{`lang="pl"`, "color-scheme:light dark", title, "Privacy", `href="/privacy"`, `href="/terms"`, `href="/"`} {
 			if !strings.Contains(body, want) && !(path == "/terms" && want == "Privacy") {
 				t.Errorf("%s lacks %q", path, want)
 			}

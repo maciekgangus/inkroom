@@ -403,7 +403,7 @@ export class Board {
 	/** Replaces all strokes (server snapshot). */
 	setStrokes(strokes: Stroke[]): void {
 		for (const s of strokes) packStroke(s);
-		this.strokes = [...strokes].sort(byOrder);
+		this.strokes = strokes.toSorted(byOrder);
 		this.byId = new Map(this.strokes.map((s) => [s.id, s]));
 		this.index.clear();
 		for (const s of this.strokes) this.index.add(s);

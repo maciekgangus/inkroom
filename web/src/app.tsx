@@ -257,7 +257,17 @@ function NamePrompt({ onSubmit }: { onSubmit: (name: string) => void }) {
 				}}
 			>
 				<h1>Jak masz na imię?</h1>
-				<input name="name" placeholder="Imię" maxLength={40} />
+				<label class="visually-hidden" htmlFor="guest-name">
+					Imię
+				</label>
+				<input
+					id="guest-name"
+					name="name"
+					placeholder="Imię"
+					maxLength={40}
+					autoComplete="name"
+					required
+				/>
 				{refused && (
 					<p class="error" role="alert">
 						To imię jest zarezerwowane, wybierz inne.

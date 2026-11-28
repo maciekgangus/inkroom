@@ -22,8 +22,28 @@ export function currentTheme(): Theme {
 	return stored() ?? system;
 }
 
+const THEME_COLORS: Record<Theme, string> = {
+	light: "#f7f7f9",
+	dark: "#0e0f13",
+};
+
+function syncThemeColorMeta(theme: Theme): void {
+	const metas = [...document.querySelectorAll('meta[name="theme-color"]')];
+	let primary = metas[0] as HTMLMetaElement | undefined;
+	if (!primary) {
+		primary = document.createElement("meta");
+		primary.name = "theme-color";
+		document.head?.append(primary);
+	}
+	for (const extra of metas.slice(1)) extra.remove();
+	primary.removeAttribute("media");
+	primary.setAttribute("content", THEME_COLORS[theme]);
+}
+
 function apply(): void {
-	document.documentElement.dataset.theme = currentTheme();
+	const theme = currentTheme();
+	document.documentElement.dataset.theme = theme;
+	syncThemeColorMeta(theme);
 	for (const fn of listeners) fn();
 }
 

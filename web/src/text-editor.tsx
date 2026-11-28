@@ -103,6 +103,7 @@ export function TextEditor({
 				else el.rows = el.value.split("\n").length;
 			}}
 			onKeyDown={(e) => {
+				if (e.isComposing || e.keyCode === 229) return;
 				if (area) {
 					if (
 						e.key === "Escape" ||

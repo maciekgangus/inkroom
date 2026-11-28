@@ -201,6 +201,22 @@ describe("MarkdownTextEditor (R-101, R-102)", () => {
 		expect(e.defaultPrevented).toBe(false);
 	});
 
+	test("Enter with keyCode 229 during IME composition does not continue lists", async () => {
+		await mount({ width: 300 });
+		select("- a", 3);
+		const e = new KeyboardEvent("keydown", {
+			key: "Enter",
+			keyCode: 229,
+			bubbles: true,
+			cancelable: true,
+		});
+		await act(async () => {
+			field().dispatchEvent(e);
+		});
+		expect(e.defaultPrevented).toBe(false);
+		expect(field().value).toBe("- a");
+	});
+
 	test("the cheat sheet opens and closes", async () => {
 		await click(button("Ściąga Markdown"));
 		expect(root.querySelector(".tb-menu.help")?.textContent).toContain(

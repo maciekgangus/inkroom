@@ -88,4 +88,31 @@ describe("ShortcutsDialog (own shortcuts)", () => {
 		await act(async () => q(".shortcut-close")?.click());
 		expect(onClose).toHaveBeenCalledOnce();
 	});
+
+	test("uses a native dialog, closes on Escape when idle, and closes on backdrop click", async () => {
+		const dialog = q("dialog") as HTMLDialogElement | null;
+		expect(dialog).not.toBeNull();
+		await press("Escape");
+		// note: test helper sends code without key unless specified, so test real Escape key too:
+		expect(onClose).not.toHaveBeenCalled();
+		await act(async () => {
+			window.dispatchEvent(
+				new KeyboardEvent("keydown", {
+					key: "Escape",
+					code: "Escape",
+					bubbles: true,
+					cancelable: true,
+				}),
+			);
+		});
+		expect(onClose).toHaveBeenCalledTimes(1);
+		dialog?.dispatchEvent(
+			new MouseEvent("mousedown", {
+				bubbles: true,
+				clientX: -10,
+				clientY: -10,
+			}),
+		);
+		expect(onClose).toHaveBeenCalledTimes(2);
+	});
 });

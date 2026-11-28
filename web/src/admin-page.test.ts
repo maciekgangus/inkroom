@@ -118,6 +118,8 @@ const header = (view: string, label: string) =>
 	all<HTMLElement>(`#view-${view} th`).find(
 		(th) => th.textContent?.replace(/[▲▼]/g, "").trim() === label,
 	) as HTMLElement;
+const sortBtn = (view: string, label: string) =>
+	header(view, label).querySelector("button") as HTMLButtonElement;
 const names = (view: string, col = 0) => rows(view).map((r) => cells(r)[col]);
 const type = async (el: HTMLInputElement, value: string) => {
 	el.value = value;
@@ -164,6 +166,46 @@ describe("tabs", () => {
 		expect(q("#view-feedback").hasAttribute("hidden")).toBe(true);
 		expect(rows("users")).toHaveLength(3);
 	});
+
+	test("supports Arrow/Home/End keyboard navigation and proper tabpanel ARIA wiring", async () => {
+		await flush();
+		const tablist = q('[role="tablist"]');
+		const feedbackTab = tab("feedback");
+		const usersTab = tab("users");
+		const boardsTab = tab("boards");
+		expect(q("#view-feedback").getAttribute("role")).toBe("tabpanel");
+		expect(q("#view-feedback").getAttribute("aria-labelledby")).toBe(
+			feedbackTab.id,
+		);
+		expect(feedbackTab.getAttribute("aria-controls")).toBe("view-feedback");
+		expect(feedbackTab.getAttribute("tabindex")).toBe("0");
+		expect(usersTab.getAttribute("tabindex")).toBe("-1");
+
+		feedbackTab.focus();
+		const press = async (key: string) => {
+			tablist.dispatchEvent(
+				new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+			);
+			await flush();
+		};
+		await press("ArrowRight");
+		expect(usersTab.getAttribute("aria-selected")).toBe("true");
+		expect(usersTab.getAttribute("tabindex")).toBe("0");
+		expect(feedbackTab.getAttribute("tabindex")).toBe("-1");
+		expect(document.activeElement).toBe(usersTab);
+
+		await press("End");
+		expect(boardsTab.getAttribute("aria-selected")).toBe("true");
+		expect(document.activeElement).toBe(boardsTab);
+
+		await press("Home");
+		expect(feedbackTab.getAttribute("aria-selected")).toBe("true");
+		expect(document.activeElement).toBe(feedbackTab);
+
+		await press("ArrowLeft");
+		expect(boardsTab.getAttribute("aria-selected")).toBe("true");
+		expect(document.activeElement).toBe(boardsTab);
+	});
 });
 
 describe("users", () => {
@@ -188,29 +230,48 @@ describe("users", () => {
 	});
 
 	test("is sorted by a click on a column, and back by a second click", async () => {
-		await click(header("users", "Nazwa"));
+		const btn = sortBtn("users", "Nazwa");
+		expect(btn).not.toBeNull();
+		expect(btn.type).toBe("button");
+		expect(header("users", "Nazwa").onclick).toBeNull();
+		expect(header("users", "Nazwa").getAttribute("scope")).toBe("col");
+		expect(header("users", "Nazwa").getAttribute("aria-sort")).toBeNull();
+
+		await click(btn);
 		expect(names("users")).toEqual(["ann", "bob", "cleo"]);
 		expect(header("users", "Nazwa").getAttribute("aria-sort")).toBe(
 			"ascending",
 		);
-		await click(header("users", "Nazwa"));
+		expect(header("users", "E-mail").getAttribute("aria-sort")).toBeNull();
+		expect(
+			header("users", "Nazwa")
+				.querySelector(".arrow")
+				?.getAttribute("aria-hidden"),
+		).toBe("true");
+
+		await click(sortBtn("users", "Nazwa"));
 		expect(names("users")).toEqual(["cleo", "bob", "ann"]);
 		expect(header("users", "Nazwa").getAttribute("aria-sort")).toBe(
 			"descending",
 		);
+		expect(q("#view-users .wrap").getAttribute("tabindex")).toBe("0");
+		expect(q("#view-users .wrap").getAttribute("role")).toBe("region");
 	});
 
 	test("numbers are sorted as numbers and dates as dates", async () => {
-		await click(header("users", "Tablice"));
+		await click(sortBtn("users", "Tablice"));
 		expect(names("users")).toEqual(["cleo", "ann", "bob"]); // 2, 5, 12, not "12", "2", "5"
-		await click(header("users", "Ostatnia aktywność"));
+		await click(sortBtn("users", "Ostatnia aktywność"));
 		expect(names("users")).toEqual(["bob", "ann", "cleo"]);
-		await click(header("users", "Rozmiar"));
+		await click(sortBtn("users", "Rozmiar"));
 		expect(names("users")).toEqual(["cleo", "ann", "bob"]);
 	});
 
 	test("is searched by name and by e-mail, in any letter case", async () => {
 		const search = q<HTMLInputElement>("#view-users input[type=search]");
+		expect(search.getAttribute("autocorrect")).toBe("off");
+		expect(search.getAttribute("autocapitalize")).toBe("none");
+		expect(search.getAttribute("spellcheck")).toBe("false");
 		await type(search, "CLE");
 		expect(names("users")).toEqual(["cleo"]);
 		await type(search, "bob@exa");
@@ -312,9 +373,9 @@ describe("boards", () => {
 	});
 
 	test("are sorted and searched like the users", async () => {
-		await click(header("boards", "Nazwa"));
+		await click(sortBtn("boards", "Nazwa"));
 		expect(names("boards")[0]).toBe("<img src=x onerror=window.__pwned=1>");
-		await click(header("boards", "Elementy"));
+		await click(sortBtn("boards", "Elementy"));
 		expect(names("boards")).toEqual([
 			"<img src=x onerror=window.__pwned=1>",
 			"Matma",
