@@ -1,4 +1,5 @@
 :root {
+	color-scheme: light;
 	--bg: #f7f7f9;
 	--surface: #fff;
 	--surface-hover: #f1f1f4;
@@ -269,9 +270,23 @@ input::placeholder {
 	justify-content: space-between;
 }
 
+.visually-hidden:where(:not(:focus-within, :active)) {
+	position: absolute !important;
+	clip-path: inset(50%) !important;
+	overflow: hidden !important;
+	width: 1px !important;
+	height: 1px !important;
+	margin: -1px !important;
+	padding: 0 !important;
+	border: 0 !important;
+	white-space: nowrap !important;
+}
+
 /* Login, guest name and "no such board" pages */
 .center {
+	min-height: 100%;
 	height: 100%;
+	overflow-y: auto;
 	box-sizing: border-box;
 	padding: 16px;
 	display: flex;
@@ -283,6 +298,11 @@ input::placeholder {
 	background:
 		radial-gradient(circle, var(--border) 1px, transparent 1px) 0 0 / 22px 22px,
 		var(--bg);
+}
+@supports (justify-content: safe center) {
+	.center {
+		justify-content: safe center;
+	}
 }
 .center p {
 	margin: 0;
@@ -3338,7 +3358,7 @@ canvas {
 /* The shapes list is a grid of icons under the titles of the categories (R-039). */
 .shape-list {
 	min-width: 232px;
-	max-height: calc(100vh - 96px);
+	max-height: calc(100dvh - 96px);
 	overflow-y: auto;
 	padding: 8px;
 }
@@ -3858,7 +3878,7 @@ button.participant {
 	gap: 6px;
 	width: 292px;
 	box-sizing: border-box;
-	max-height: calc(100vh - 96px);
+	max-height: calc(100dvh - 96px);
 	overflow-y: auto;
 	padding: 12px;
 	border: 1px solid var(--border);
@@ -4339,7 +4359,6 @@ button.participant {
 	font-size: 14px;
 	-webkit-user-select: none;
 	user-select: none;
-	animation: update-banner-in 160ms ease-out;
 }
 .update-banner svg {
 	width: 18px;
@@ -4383,17 +4402,6 @@ button.participant {
 	.update-banner button {
 		min-height: 44px;
 		min-width: 44px;
-	}
-}
-@keyframes update-banner-in {
-	from {
-		opacity: 0;
-		transform: translate(-50%, 8px);
-	}
-}
-@media (prefers-reduced-motion: reduce) {
-	.update-banner {
-		animation: none;
 	}
 }
 
@@ -4983,6 +4991,9 @@ button.participant {
 	.toast {
 		animation: rise-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
 	}
+	.update-banner {
+		animation: rise-in 160ms ease-out;
+	}
 	/* The one entrance of a page: the card of the login, registration and guest name forms. */
 	.center form {
 		animation: rise-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -5445,5 +5456,42 @@ button.participant {
 	}
 	.video-stage {
 		inset: 124px 8px 84px; /* the chips of the top bar take two rows */
+	}
+}
+
+@media (forced-colors: active) {
+	button:focus-visible,
+	a:focus-visible,
+	input:focus-visible,
+	textarea:focus-visible,
+	select:focus-visible {
+		outline: 2px solid Highlight;
+		outline-offset: 2px;
+	}
+	button[aria-pressed="true"],
+	button[aria-selected="true"],
+	.toolbar button.active,
+	.backgrounds button.active,
+	.org-pill[aria-pressed="true"] {
+		border: 2px solid Highlight;
+	}
+	.swatch,
+	.settings-color,
+	.participant,
+	.cursor {
+		forced-color-adjust: none;
+	}
+	.swatch,
+	.settings-color {
+		border: 1px solid CanvasText;
+	}
+	.snap-check {
+		border: 1px solid ButtonText;
+	}
+	.snap-toggle.active .snap-check {
+		border-color: Highlight;
+	}
+	.snap-check::after {
+		border: 1px solid ButtonText;
 	}
 }
