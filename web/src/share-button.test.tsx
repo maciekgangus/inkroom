@@ -80,4 +80,14 @@ describe("ShareButton (R-083)", () => {
 		await flush();
 		expect(root.querySelector("[role='status']")).toBeNull();
 	});
+
+	test("reports failure via role=status when clipboard is unavailable or rejected", async () => {
+		vi.stubGlobal("navigator", {});
+		act(() => render(<ShareButton boardId="abc" />, root));
+		act(() => button().click());
+		await flush();
+		expect(root.querySelector("[role='status']")?.textContent).toBe(
+			"Nie udało się skopiować linku",
+		);
+	});
 });

@@ -23,15 +23,39 @@ export function ShortcutsDialog({
 	};
 	const [error, setError] = useState("");
 	const [, redraw] = useState(0);
+	const dialogRef = useRef<HTMLDialogElement>(null);
+
+	// Open in the browser top layer via showModal() (fallback attribute for jsdom) and restore focus on close.
+	useEffect(() => {
+		const before = document.activeElement as HTMLElement | null;
+		const el = dialogRef.current;
+		if (el) {
+			if (typeof el.showModal === "function") {
+				if (!el.open) el.showModal();
+			} else {
+				el.setAttribute("open", "");
+			}
+		}
+		return () => {
+			if (el?.open && typeof el.close === "function") el.close();
+			before?.focus?.();
+		};
+	}, []);
 
 	useEffect(() => {
 		const key = (e: KeyboardEvent) => {
 			const waitingFor = waitingNow.current;
-			if (!waitingFor) return;
+			if (!waitingFor) {
+				if (e.key === "Escape") {
+					e.preventDefault();
+					onClose();
+				}
+				return;
+			}
 			// Nothing else on the page may react to the key that is being chosen.
 			e.preventDefault();
 			e.stopPropagation();
-			if (e.code === "Escape") {
+			if (e.code === "Escape" || e.key === "Escape") {
 				setWaiting(null);
 				setError("");
 				return;
@@ -53,60 +77,78 @@ export function ShortcutsDialog({
 		};
 		addEventListener("keydown", key, true);
 		return () => removeEventListener("keydown", key, true);
-	}, [onChange]);
+	}, [onChange, onClose]);
 
 	return (
-		<div class="shortcuts-backdrop">
-			<div
-				class="shortcuts-dialog"
-				role="dialog"
-				aria-label="Skróty klawiszowe"
-			>
-				<h2>Skróty klawiszowe</h2>
-				<p class="muted">
-					Kliknij klawisz narzędzia i naciśnij nowy. Esc zdejmuje zaznaczenie
-					zawsze. Zapisuje się na tym urządzeniu, a po zalogowaniu także na
-					koncie.
-				</p>
-				{KEYED_TOOLS.map(({ tool, name }) => (
-					<div class="shortcut-row" key={tool}>
-						<span class="name">{name}</span>
-						<button
-							type="button"
-							class={waiting === tool ? "waiting" : ""}
-							onClick={() => {
-								setWaiting(tool);
-								setError("");
-							}}
-						>
-							{waiting === tool ? "Naciśnij klawisz…" : toolKey(tool)?.label}
-						</button>
-					</div>
-				))}
-				{error && (
-					<p class="shortcut-error" role="alert">
-						{error}
-					</p>
-				)}
-				<div class="row">
+		<dialog
+			ref={dialogRef}
+			class="shortcuts-dialog"
+			aria-label="Skróty klawiszowe"
+			onCancel={(e) => {
+				e.preventDefault();
+				if (waitingNow.current) {
+					setWaiting(null);
+					setError("");
+					return;
+				}
+				onClose();
+			}}
+			onMouseDown={(e) => {
+				if (e.target !== e.currentTarget) return;
+				const r = e.currentTarget.getBoundingClientRect();
+				const outside =
+					(r.width === 0 && r.height === 0) ||
+					e.clientX < r.left ||
+					e.clientX > r.right ||
+					e.clientY < r.top ||
+					e.clientY > r.bottom;
+				if (outside) onClose();
+			}}
+		>
+			<h2>Skróty klawiszowe</h2>
+			<p class="muted">
+				Kliknij klawisz narzędzia i naciśnij nowy. Esc zdejmuje zaznaczenie
+				zawsze. Zapisuje się na tym urządzeniu, a po zalogowaniu także na
+				koncie.
+			</p>
+			{KEYED_TOOLS.map(({ tool, name }) => (
+				<div class="shortcut-row" key={tool}>
+					<span class="name">{name}</span>
 					<button
 						type="button"
-						class="shortcut-reset"
+						class={waiting === tool ? "waiting" : ""}
 						onClick={() => {
-							resetShortcuts();
-							setWaiting(null);
+							setWaiting(tool);
 							setError("");
-							onChange();
-							redraw((n) => n + 1);
 						}}
 					>
-						Przywróć domyślne
-					</button>
-					<button type="button" class="shortcut-close" onClick={onClose}>
-						Zamknij
+						{waiting === tool ? "Naciśnij klawisz…" : toolKey(tool)?.label}
 					</button>
 				</div>
+			))}
+			{error && (
+				<p class="shortcut-error" role="alert">
+					{error}
+				</p>
+			)}
+			<div class="row">
+				<button
+					type="button"
+					class="shortcut-reset"
+					onClick={() => {
+						resetShortcuts();
+						setWaiting(null);
+						setError("");
+						onChange();
+						redraw((n) => n + 1);
+					}}
+				>
+					Przywróć domyślne
+				</button>
+				<button type="button" class="shortcut-close" onClick={onClose}>
+					Zamknij
+				</button>
 			</div>
-		</div>
+		</dialog>
 	);
 }

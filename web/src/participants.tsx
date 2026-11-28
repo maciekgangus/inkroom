@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "preact/hooks";
 import { avatarUrl } from "./avatars";
 import { cursorColor } from "./cursor-colors";
 import type { Peer } from "./sync/sync";
@@ -32,6 +33,37 @@ export function Participants({
 	onFollow,
 	following,
 }: Props) {
+	const [moreOpen, setMoreOpen] = useState(false);
+	const moreRef = useRef<HTMLButtonElement>(null);
+	const hasOverflow = peers.length > MAX_SHOWN;
+
+	useEffect(() => {
+		if (!hasOverflow && moreOpen) setMoreOpen(false);
+	}, [hasOverflow, moreOpen]);
+
+	useEffect(() => {
+		if (!moreOpen) return;
+		const onDown = (e: PointerEvent) => {
+			if (
+				moreRef.current &&
+				e.target instanceof Node &&
+				moreRef.current.contains(e.target)
+			) {
+				return;
+			}
+			setMoreOpen(false);
+		};
+		const onKey = (e: KeyboardEvent) => {
+			if (e.key === "Escape") setMoreOpen(false);
+		};
+		document.addEventListener("pointerdown", onDown, true);
+		document.addEventListener("keydown", onKey, true);
+		return () => {
+			document.removeEventListener("pointerdown", onDown, true);
+			document.removeEventListener("keydown", onKey, true);
+		};
+	}, [moreOpen]);
+
 	if (peers.length === 0) return null;
 	const ordered = [
 		...peers.filter((p) => p.id === selfId),
@@ -39,6 +71,7 @@ export function Participants({
 	];
 	const shown = ordered.slice(0, MAX_SHOWN);
 	const rest = ordered.slice(MAX_SHOWN);
+	const restNames = rest.map((p) => p.name).join(", ");
 	return (
 		<ul class="participants" aria-label="Uczestnicy">
 			{peers.some((p) => p.recording) && (
@@ -106,12 +139,19 @@ export function Participants({
 				);
 			})}
 			{rest.length > 0 && (
-				<li
-					class="participants-more"
-					title={rest.map((p) => p.name).join(", ")}
-					data-name={rest.map((p) => p.name).join(", ")}
-				>
-					+{rest.length}
+				<li class="participant-slot">
+					<button
+						ref={moreRef}
+						type="button"
+						class={`participants-more${moreOpen ? " open" : ""}`}
+						aria-label={`Pozostali uczestnicy: ${restNames}`}
+						aria-expanded={moreOpen}
+						title={restNames}
+						data-name={restNames}
+						onClick={() => setMoreOpen((v) => !v)}
+					>
+						+{rest.length}
+					</button>
 				</li>
 			)}
 		</ul>

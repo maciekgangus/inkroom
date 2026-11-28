@@ -4,9 +4,6 @@ import * as api from "./api";
 import { AVATARS, avatarUrl } from "./avatars";
 import { Icon } from "./icon";
 
-const FOCUSABLE =
-	'button:not(:disabled), input:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])';
-
 /** The Google "G", the same mark as on the sign-in pages. */
 function GoogleMark() {
 	return (
@@ -100,19 +97,33 @@ export function AccountDialog({
 	const [picking, setPicking] = useState(false);
 	const picture = avatarUrl(account.avatar);
 	const [confirm, setConfirm] = useState("");
-	const dialog = useRef<HTMLDivElement>(null);
+	const dialog = useRef<HTMLDialogElement>(null);
 
-	// Focus goes into the window and returns to where it came from.
+	// Open natively in the top layer so focus stays trapped, and return focus when unmounted.
 	useEffect(() => {
 		const before = document.activeElement as HTMLElement | null;
-		dialog.current?.focus();
-		return () => before?.focus?.();
+		const el = dialog.current;
+		if (el) {
+			if (typeof el.showModal === "function") {
+				if (!el.open) el.showModal();
+			} else {
+				el.setAttribute("open", "");
+			}
+			el.focus();
+		}
+		return () => {
+			if (el?.open && typeof el.close === "function") el.close();
+			before?.focus?.();
+		};
 	}, []);
 
-	// Escape works wherever the focus is (it may be on the page when a button it was on went away).
+	// Escape works wherever focus is (fallback when dispatched on document or unmounted triggers).
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
-			if (e.key === "Escape") onClose();
+			if (e.key === "Escape" && !e.defaultPrevented) {
+				e.preventDefault();
+				onClose();
+			}
 		};
 		document.addEventListener("keydown", onKey);
 		return () => document.removeEventListener("keydown", onKey);
@@ -125,22 +136,6 @@ export function AccountDialog({
 				?.querySelector<HTMLInputElement>("input[name=confirm]")
 				?.focus();
 	}, [deleting]);
-
-	const keys = (e: KeyboardEvent) => {
-		if (e.key !== "Tab" || !dialog.current) return;
-		const items = [...dialog.current.querySelectorAll<HTMLElement>(FOCUSABLE)];
-		if (items.length === 0) return;
-		const first = items[0];
-		const last = items[items.length - 1];
-		const active = document.activeElement;
-		if (e.shiftKey && (active === first || active === dialog.current)) {
-			e.preventDefault();
-			last.focus();
-		} else if (!e.shiftKey && active === last) {
-			e.preventDefault();
-			first.focus();
-		}
-	};
 
 	const changePassword = async () => {
 		setNote("");
@@ -179,191 +174,194 @@ export function AccountDialog({
 	const tooShort = next.length > 0 && next.length < 8;
 
 	return (
-		// biome-ignore lint/a11y/noStaticElementInteractions: the backdrop only closes on a click outside; Escape and the cross are the keyboard ways.
-		<div
-			class="shortcuts-backdrop"
-			role="presentation"
+		<dialog
+			ref={dialog}
+			class="shortcuts-dialog account-dialog"
+			aria-label="Konto"
+			tabIndex={-1}
+			onCancel={(e) => {
+				e.preventDefault();
+				onClose();
+			}}
 			onMouseDown={(e) => {
-				if (e.target === e.currentTarget) onClose();
+				if (e.target !== e.currentTarget) return;
+				const r = e.currentTarget.getBoundingClientRect();
+				const outside =
+					(r.width === 0 && r.height === 0) ||
+					e.clientX < r.left ||
+					e.clientX > r.right ||
+					e.clientY < r.top ||
+					e.clientY > r.bottom;
+				if (outside) onClose();
 			}}
 		>
-			<div
-				ref={dialog}
-				class="shortcuts-dialog account-dialog"
-				role="dialog"
-				aria-modal="true"
-				aria-label="Konto"
-				tabIndex={-1}
-				onKeyDown={keys}
-			>
-				<div class="account-head">
-					<span class="account-title">Konto</span>
-					<button
-						type="button"
-						class="account-close icon"
-						aria-label="Zamknij"
-						title="Zamknij"
-						onClick={onClose}
-					>
-						<Icon name="close" />
-					</button>
-				</div>
+			<div class="account-head">
+				<span class="account-title">Konto</span>
+				<button
+					type="button"
+					class="account-close icon"
+					aria-label="Zamknij"
+					title="Zamknij"
+					onClick={onClose}
+				>
+					<Icon name="close" />
+				</button>
+			</div>
 
-				<div class="account-who">
+			<div class="account-who">
+				<button
+					type="button"
+					class="account-avatar"
+					aria-label={picture ? "Zmień awatar" : "Wybierz awatar"}
+					title={picture ? "Zmień awatar" : "Wybierz awatar"}
+					aria-expanded={picking}
+					onClick={() => setPicking(!picking)}
+				>
+					{picture ? (
+						<img src={picture} alt="" />
+					) : (
+						account.username.charAt(0).toUpperCase()
+					)}
+					<span class="account-avatar-edit" aria-hidden="true">
+						<Icon name="pen" />
+					</span>
+				</button>
+				<div class="account-id">
+					<strong>{account.username}</strong>
+					{account.email && <span class="muted">{account.email}</span>}
+				</div>
+				<span class="account-method">
+					{hasPassword ? <Icon name="lock" /> : <GoogleMark />}
+					{hasPassword ? "Hasło" : "Konto Google"}
+				</span>
+			</div>
+
+			{picking && (
+				<div class="avatar-grid">
 					<button
 						type="button"
-						class="account-avatar"
-						aria-label={picture ? "Zmień awatar" : "Wybierz awatar"}
-						title={picture ? "Zmień awatar" : "Wybierz awatar"}
-						aria-expanded={picking}
-						onClick={() => setPicking(!picking)}
+						aria-label="Bez awatara"
+						title="Bez awatara (pierwsza litera)"
+						aria-pressed={!picture}
+						onClick={() => chooseAvatar("")}
 					>
-						{picture ? (
-							<img src={picture} alt="" />
-						) : (
-							account.username.charAt(0).toUpperCase()
-						)}
-						<span class="account-avatar-edit" aria-hidden="true">
-							<Icon name="pen" />
+						<span class="avatar-letter" aria-hidden="true">
+							{account.username.charAt(0).toUpperCase()}
 						</span>
 					</button>
-					<div class="account-id">
-						<strong>{account.username}</strong>
-						{account.email && <span class="muted">{account.email}</span>}
-					</div>
-					<span class="account-method">
-						{hasPassword ? <Icon name="lock" /> : <GoogleMark />}
-						{hasPassword ? "Hasło" : "Konto Google"}
-					</span>
+					{AVATARS.map((a) => (
+						<button
+							key={a.id}
+							type="button"
+							aria-label={a.label}
+							title={a.label}
+							aria-pressed={account.avatar === a.id}
+							onClick={() => chooseAvatar(a.id)}
+						>
+							<img src={`/avatars/${a.id}.svg`} alt="" loading="lazy" />
+						</button>
+					))}
 				</div>
+			)}
 
-				{picking && (
-					<div class="avatar-grid">
-						<button
-							type="button"
-							aria-label="Bez awatara"
-							title="Bez awatara (pierwsza litera)"
-							aria-pressed={!picture}
-							onClick={() => chooseAvatar("")}
-						>
-							<span class="avatar-letter" aria-hidden="true">
-								{account.username.charAt(0).toUpperCase()}
-							</span>
-						</button>
-						{AVATARS.map((a) => (
-							<button
-								key={a.id}
-								type="button"
-								aria-label={a.label}
-								title={a.label}
-								aria-pressed={account.avatar === a.id}
-								onClick={() => chooseAvatar(a.id)}
-							>
-								<img src={`/avatars/${a.id}.svg`} alt="" loading="lazy" />
-							</button>
-						))}
-					</div>
-				)}
-
-				{hasPassword && (
-					<form
-						class="password-form account-section"
-						onSubmit={(e) => {
-							e.preventDefault();
-							changePassword();
-						}}
-					>
-						<h3 class="account-label">Zmiana hasła</h3>
-						<PasswordField
-							name="current"
-							label="Obecne hasło"
-							autoComplete="current-password"
-							value={current}
-							onInput={setCurrent}
-						/>
-						<PasswordField
-							name="new"
-							label="Nowe hasło"
-							autoComplete="new-password"
-							value={next}
-							onInput={setNext}
-						/>
-						{tooShort && (
-							<p class="field-hint">Nowe hasło ma mieć co najmniej 8 znaków</p>
-						)}
-						<button
-							type="submit"
-							class="primary"
-							disabled={!current || next.length < 8}
-						>
-							Zmień hasło
-						</button>
-					</form>
-				)}
-				{note && (
-					<p class="account-note">
-						<Icon name="check" />
-						{note}
-					</p>
-				)}
-				{error && (
-					<p class="shortcut-error" role="alert">
-						{error}
-					</p>
-				)}
-
-				<div class="account-section account-zone">
-					<h3 class="account-label">Strefa zagrożenia</h3>
-					{deleting ? (
-						<div class="delete-confirm">
-							<p class="account-warning">
-								<Icon name="alert" />
-								<span>
-									Skasuje to konto, wszystkie Twoje tablice i sesje. To jest
-									nieodwracalne. Wpisz nazwę konta ({account.username}), żeby
-									potwierdzić.
-								</span>
-							</p>
-							<input
-								name="confirm"
-								placeholder={account.username}
-								aria-label="Nazwa konta do potwierdzenia"
-								autoComplete="off"
-								value={confirm}
-								onInput={(e) => setConfirm(e.currentTarget.value)}
-							/>
-							<div class="account-actions">
-								<button
-									type="button"
-									onClick={() => {
-										setDeleting(false);
-										setConfirm("");
-									}}
-								>
-									Anuluj
-								</button>
-								<button
-									type="button"
-									class="danger"
-									disabled={!matches}
-									onClick={remove}
-								>
-									Usuń na zawsze
-								</button>
-							</div>
-						</div>
-					) : (
-						<button
-							type="button"
-							class="danger-outline"
-							onClick={() => setDeleting(true)}
-						>
-							<Icon name="trash" />
-							Usuń konto…
-						</button>
+			{hasPassword && (
+				<form
+					class="password-form account-section"
+					onSubmit={(e) => {
+						e.preventDefault();
+						changePassword();
+					}}
+				>
+					<h3 class="account-label">Zmiana hasła</h3>
+					<PasswordField
+						name="current"
+						label="Obecne hasło"
+						autoComplete="current-password"
+						value={current}
+						onInput={setCurrent}
+					/>
+					<PasswordField
+						name="new"
+						label="Nowe hasło"
+						autoComplete="new-password"
+						value={next}
+						onInput={setNext}
+					/>
+					{tooShort && (
+						<p class="field-hint">Nowe hasło ma mieć co najmniej 8 znaków</p>
 					)}
-				</div>
+					<button
+						type="submit"
+						class="primary"
+						disabled={!current || next.length < 8}
+					>
+						Zmień hasło
+					</button>
+				</form>
+			)}
+			{note && (
+				<p class="account-note">
+					<Icon name="check" />
+					{note}
+				</p>
+			)}
+			{error && (
+				<p class="shortcut-error" role="alert">
+					{error}
+				</p>
+			)}
+
+			<div class="account-section account-zone">
+				<h3 class="account-label">Strefa zagrożenia</h3>
+				{deleting ? (
+					<div class="delete-confirm">
+						<p class="account-warning">
+							<Icon name="alert" />
+							<span>
+								Skasuje to konto, wszystkie Twoje tablice i sesje. To jest
+								nieodwracalne. Wpisz nazwę konta ({account.username}), żeby
+								potwierdzić.
+							</span>
+						</p>
+						<input
+							name="confirm"
+							placeholder={account.username}
+							aria-label="Nazwa konta do potwierdzenia"
+							autoComplete="off"
+							value={confirm}
+							onInput={(e) => setConfirm(e.currentTarget.value)}
+						/>
+						<div class="account-actions">
+							<button
+								type="button"
+								onClick={() => {
+									setDeleting(false);
+									setConfirm("");
+								}}
+							>
+								Anuluj
+							</button>
+							<button
+								type="button"
+								class="danger"
+								disabled={!matches}
+								onClick={remove}
+							>
+								Usuń na zawsze
+							</button>
+						</div>
+					</div>
+				) : (
+					<button
+						type="button"
+						class="danger-outline"
+						onClick={() => setDeleting(true)}
+					>
+						<Icon name="trash" />
+						Usuń konto…
+					</button>
+				)}
 			</div>
-		</div>
+		</dialog>
 	);
 }

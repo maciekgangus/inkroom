@@ -271,15 +271,15 @@ input::placeholder {
 }
 
 .visually-hidden:where(:not(:focus-within, :active)) {
-	position: absolute !important;
-	clip-path: inset(50%) !important;
-	overflow: hidden !important;
-	width: 1px !important;
-	height: 1px !important;
-	margin: -1px !important;
-	padding: 0 !important;
-	border: 0 !important;
-	white-space: nowrap !important;
+	position: absolute;
+	clip-path: inset(50%);
+	overflow: hidden;
+	width: 1px;
+	height: 1px;
+	margin: -1px;
+	padding: 0;
+	border: 0;
+	white-space: nowrap;
 }
 
 /* Login, guest name and "no such board" pages */
@@ -316,6 +316,16 @@ input::placeholder {
 	background: var(--surface);
 	box-shadow: var(--shadow);
 	text-align: left;
+}
+.auth-field {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+.auth-field label {
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--muted);
 }
 
 /* "Continue with Google" under the login and registration forms (R-063) */
@@ -3468,10 +3478,16 @@ canvas {
 .participants-more {
 	width: auto;
 	min-width: 28px;
+	height: 28px;
 	padding: 0 6px;
+	border: 0;
 	border-radius: 14px;
 	background: var(--surface-hover);
-	color: var(--muted);
+	color: var(--text);
+	font: inherit;
+	font-size: 13px;
+	font-weight: 600;
+	cursor: pointer;
 }
 
 /*
@@ -3593,8 +3609,17 @@ canvas {
 	pointer-events: none;
 	transition: opacity 80ms;
 }
+@supports (content: "a" / "") {
+	.participant::after,
+	.participants-more::after {
+		content: attr(data-name) / "";
+	}
+}
 .participant:hover::after,
-.participants-more:hover::after {
+.participant:focus-visible::after,
+.participants-more:hover::after,
+.participants-more:focus-visible::after,
+.participants-more.open::after {
 	opacity: 1;
 }
 
@@ -3804,6 +3829,21 @@ button.participant {
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
+}
+dialog.shortcuts-dialog {
+	margin: auto;
+	color: var(--text);
+	max-width: calc(100vw - 32px);
+	max-height: calc(100dvh - 32px);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+dialog.shortcuts-dialog:not([open]) {
+	display: none;
+}
+dialog.shortcuts-dialog::backdrop {
+	background: #0006;
+	overflow: hidden;
 }
 .shortcuts-dialog h2 {
 	margin: 0;
@@ -4982,7 +5022,8 @@ button.participant {
 	.feedback-thanks {
 		transform-origin: bottom left;
 	}
-	.shortcuts-backdrop {
+	.shortcuts-backdrop,
+	dialog.shortcuts-dialog::backdrop {
 		animation: fade-in 160ms ease-out;
 	}
 	.shortcuts-dialog {

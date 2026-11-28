@@ -48,6 +48,7 @@ import { Icon, type IconName } from "./icon";
 import { Logo } from "./logo";
 import { PanelSidebar } from "./panel-sidebar";
 import { PersonPopover, type PersonPopoverAction } from "./person-popover";
+import { forgetPreviews } from "./preview-cache";
 import { Segmented } from "./segmented";
 import { ThemeToggle } from "./theme";
 import { versionWatch } from "./version";
@@ -374,6 +375,7 @@ export function Panel({ account, navigate, onLogout, onAccount }: Props) {
 
 	const logout = async () => {
 		await api.logout().catch(() => {});
+		forgetPreviews();
 		onLogout();
 	};
 
@@ -1572,6 +1574,9 @@ export function Panel({ account, navigate, onLogout, onAccount }: Props) {
 								type="search"
 								aria-label="Szukaj tablic"
 								autoComplete="off"
+								autoCorrect="off"
+								autoCapitalize="none"
+								spellcheck={false}
 								placeholder="Szukaj tablic…"
 								value={filter.query}
 								onInput={(e) => patch({ query: e.currentTarget.value })}
@@ -1629,6 +1634,7 @@ export function Panel({ account, navigate, onLogout, onAccount }: Props) {
 								class="view-switch view-switch-segmented"
 								aria-label="Widok listy tablic"
 							>
+								<legend class="visually-hidden">Widok listy tablic</legend>
 								<button
 									type="button"
 									class="icon-btn"
@@ -1686,7 +1692,7 @@ export function Panel({ account, navigate, onLogout, onAccount }: Props) {
 
 					{/* Folded filter, sort & grouping panel */}
 					{filterOpen && (
-						<div class="filter-menu">
+						<search class="filter-menu">
 							<Segmented
 								label="Czyje"
 								value={filter.scope}
@@ -1761,7 +1767,7 @@ export function Panel({ account, navigate, onLogout, onAccount }: Props) {
 									)}
 								</div>
 							)}
-						</div>
+						</search>
 					)}
 
 					{/* Quiet, collapsed-by-default Smart Suggestions strip */}
@@ -2397,7 +2403,8 @@ function BoardRow({
 	const copyLink = async () => {
 		setMenuOpen(false);
 		try {
-			await navigator.clipboard?.writeText(link);
+			if (!navigator.clipboard?.writeText) throw new Error("unavailable");
+			await navigator.clipboard.writeText(link);
 			onNotify?.("Skopiowano link tablicy");
 		} catch {
 			onNotify?.("Nie udało się skopiować linku");

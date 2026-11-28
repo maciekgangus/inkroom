@@ -67,4 +67,47 @@ describe("ContextMenu", () => {
 		dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
 		expect(onClose).toHaveBeenCalledTimes(2);
 	});
+
+	test("focuses first enabled item and supports Arrow/Home/End navigation and focus restore", () => {
+		const trigger = document.createElement("button");
+		document.body.append(trigger);
+		trigger.focus();
+
+		const onThird = vi.fn();
+		const items: MenuItem[] = [
+			{ label: "Pierwszy", icon: "copy", onSelect: copy },
+			{ label: "Wyłączony", icon: "pen", onSelect: remove, disabled: true },
+			{ label: "Trzeci", icon: "trash", onSelect: onThird },
+		];
+		act(() =>
+			render(
+				<ContextMenu x={50} y={60} items={items} onClose={onClose} />,
+				root,
+			),
+		);
+		expect(document.activeElement).toBe(item("Pierwszy"));
+
+		const menu = root.querySelector('[role="menu"]') as HTMLElement;
+		const key = (k: string) =>
+			menu.dispatchEvent(
+				new KeyboardEvent("keydown", {
+					key: k,
+					bubbles: true,
+					cancelable: true,
+				}),
+			);
+		key("ArrowDown");
+		expect(document.activeElement).toBe(item("Trzeci"));
+		key("ArrowDown");
+		expect(document.activeElement).toBe(item("Pierwszy"));
+		key("ArrowUp");
+		expect(document.activeElement).toBe(item("Trzeci"));
+		key("Home");
+		expect(document.activeElement).toBe(item("Pierwszy"));
+		key("End");
+		expect(document.activeElement).toBe(item("Trzeci"));
+
+		act(() => render(null, root));
+		expect(document.activeElement).toBe(trigger);
+	});
 });

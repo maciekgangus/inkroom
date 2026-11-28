@@ -3,6 +3,7 @@ import { ImageCache, type ImageLike } from "./image-cache";
 
 class FakeImage implements ImageLike {
 	src = "";
+	decoding?: "async" | "sync" | "auto";
 	complete = false;
 	naturalWidth = 0;
 	naturalHeight = 0;
@@ -28,9 +29,10 @@ describe("ImageCache", () => {
 		return { cache, created, onLoad };
 	};
 
-	test("requests the image from the board's image endpoint", () => {
+	test("requests the image from the board's image endpoint with async decoding", () => {
 		const { cache, created } = make();
 		cache.get("abc");
+		expect(created[0].decoding).toBe("async");
 		expect(created[0].src).toBe("/api/boards/b1/images/abc");
 	});
 

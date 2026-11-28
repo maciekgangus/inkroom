@@ -250,4 +250,14 @@ describe("AccountDialog (R-085)", () => {
 		expect(open.textContent?.trim().length).toBeGreaterThan(0);
 		expect(open.classList.contains("danger")).toBe(false);
 	});
+
+	test("renders as a native dialog element and closes on cancel event", async () => {
+		await show();
+		const dialog = q<HTMLDialogElement>("dialog.account-dialog");
+		expect(dialog).not.toBeNull();
+		await act(async () => {
+			dialog?.dispatchEvent(new Event("cancel", { cancelable: true }));
+		});
+		expect(onClose).toHaveBeenCalledOnce();
+	});
 });

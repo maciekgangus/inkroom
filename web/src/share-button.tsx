@@ -16,12 +16,12 @@ export function ShareButton({
 	boardId: string;
 	title?: string;
 }) {
-	const [said, setSaid] = useState(false);
+	const [status, setStatus] = useState<"copied" | "failed" | null>(null);
 	useEffect(() => {
-		if (!said) return;
-		const t = setTimeout(() => setSaid(false), SAID_MS);
+		if (!status) return;
+		const t = setTimeout(() => setStatus(null), SAID_MS);
 		return () => clearTimeout(t);
-	}, [said]);
+	}, [status]);
 
 	const share = async () => {
 		const url = `${location.origin}/b/${boardId}`;
@@ -34,10 +34,12 @@ export function ShareButton({
 			return;
 		}
 		try {
-			await navigator.clipboard?.writeText(url);
-			setSaid(true);
+			if (!navigator.clipboard?.writeText) throw new Error("unavailable");
+			await navigator.clipboard.writeText(url);
+			setStatus("copied");
 		} catch {
-			// the clipboard is refused (no HTTPS, no permission): the panel's link stays
+			// the clipboard is refused (no HTTPS, no permission): announce so feedback isn't silent
+			setStatus("failed");
 		}
 	};
 
@@ -52,9 +54,11 @@ export function ShareButton({
 			>
 				<Icon name="share" />
 			</button>
-			{said && (
+			{status && (
 				<span class="share-said" role="status">
-					Skopiowano link
+					{status === "copied"
+						? "Skopiowano link"
+						: "Nie udało się skopiować linku"}
 				</span>
 			)}
 		</div>

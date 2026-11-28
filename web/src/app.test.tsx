@@ -255,6 +255,22 @@ describe("App", () => {
 			await click("Załóż konto");
 			expect(navigate).toHaveBeenCalledWith("/register");
 		});
+
+		test("login inputs have associated labels and disable identifier autocorrect", async () => {
+			mockApi({ "GET /api/me": LOGGED_OUT });
+			await mount({ path: "/" });
+			await waitText("Zaloguj");
+			const login = root.querySelector(
+				'input[name="login"]',
+			) as HTMLInputElement;
+			const pass = root.querySelector(
+				'input[name="password"]',
+			) as HTMLInputElement;
+			expect(login.labels).toHaveLength(1);
+			expect(pass.labels).toHaveLength(1);
+			expect(login.getAttribute("autocapitalize")).toBe("none");
+			expect(login.getAttribute("autocorrect")).toBe("off");
+		});
 	});
 
 	describe("register page (R-054)", () => {
@@ -353,6 +369,23 @@ describe("App", () => {
 			const { navigate } = await open();
 			await click("Mam już konto");
 			expect(navigate).toHaveBeenCalledWith("/");
+		});
+
+		test("registration inputs have associated labels and disable identifier autocorrect", async () => {
+			await open();
+			for (const name of ["email", "username", "password"]) {
+				const el = root.querySelector(
+					`input[name="${name}"]`,
+				) as HTMLInputElement;
+				expect(el.labels, name).toHaveLength(1);
+			}
+			for (const name of ["email", "username"]) {
+				const el = root.querySelector(
+					`input[name="${name}"]`,
+				) as HTMLInputElement;
+				expect(el.getAttribute("autocapitalize")).toBe("none");
+				expect(el.getAttribute("autocorrect")).toBe("off");
+			}
 		});
 
 		test("without a site key the page says registration is closed", async () => {
@@ -1226,7 +1259,11 @@ describe("App", () => {
 			expect(boardItem("Matma").textContent).toContain("Tablica: tomek");
 		});
 
-		test("logging out returns to the login forms", async () => {
+		test("logging out returns to the login forms and clears preview cache", async () => {
+			localStorage.setItem(
+				"inkroom.preview.abc",
+				JSON.stringify({ tag: "t1", url: "data:image/png;base64,AA", at: 1 }),
+			);
 			const api = mockApi({
 				"GET /api/me": LOGGED_IN,
 				"GET /api/boards": { body: boards },
@@ -1234,6 +1271,17 @@ describe("App", () => {
 			});
 			await mount({ path: "/" });
 			await waitText("Matma");
+			expect(
+				root.querySelector("fieldset.view-switch > legend"),
+			).not.toBeNull();
+			await act(async () => {
+				button("Filtr")?.click();
+			});
+			expect(root.querySelector("search.filter-menu")).not.toBeNull();
+			const searchInput = root.querySelector(
+				'input[name="search"]',
+			) as HTMLInputElement;
+			expect(searchInput.getAttribute("autocorrect")).toBe("off");
 			const calendar = root.querySelector(
 				'a[href="/calendar"]',
 			) as HTMLAnchorElement;
@@ -1245,6 +1293,7 @@ describe("App", () => {
 			await click("Wyloguj");
 			await waitText("Zaloguj");
 			expect(api.called("POST /api/logout")).toHaveLength(1);
+			expect(localStorage.getItem("inkroom.preview.abc")).toBeNull();
 		});
 	});
 
@@ -1270,6 +1319,12 @@ describe("App", () => {
 			await vi.waitFor(() =>
 				expect(root.querySelector('input[name="name"]')).not.toBeNull(),
 			);
+			const guestInput = root.querySelector(
+				'input[name="name"]',
+			) as HTMLInputElement;
+			expect(guestInput.labels).toHaveLength(1);
+			expect(guestInput.required).toBe(true);
+			expect(guestInput.getAttribute("autocomplete")).toBe("name");
 			expect(root.querySelector("canvas")).toBeNull();
 
 			fill("name", "Ola");
