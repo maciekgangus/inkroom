@@ -2310,6 +2310,18 @@ function BoardRow({
 		return () => document.removeEventListener("keydown", onKey);
 	}, [renaming, board.name]);
 
+	// A menu with no room below its button (the last tile on a phone) opens upwards instead.
+	useLayoutEffect(() => {
+		const pop =
+			menuWrapRef.current?.querySelector<HTMLElement>(".card-popover");
+		if (!menuOpen || !pop) return;
+		pop.classList.remove("popover-up");
+		const r = pop.getBoundingClientRect();
+		const btn = pop.parentElement?.getBoundingClientRect();
+		if (btn && r.bottom > innerHeight - 8 && btn.top - r.height - 4 >= 8)
+			pop.classList.add("popover-up");
+	}, [menuOpen, confirming]);
+
 	useEffect(() => {
 		if (!menuOpen) return;
 		const onDown = (e: MouseEvent) => {

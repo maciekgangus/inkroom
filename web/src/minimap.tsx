@@ -179,7 +179,10 @@ export function Minimap({
 		const f = frozen.current;
 		if (!el || !f) return;
 		const r = el.getBoundingClientRect();
-		const at = fromMap(f, e.clientX - r.left, e.clientY - r.top);
+		// The map can be drawn narrower than MAP_W on a phone (CSS): back to map pixels.
+		const kx = r.width ? MAP_W / r.width : 1;
+		const ky = r.height ? MAP_H / r.height : 1;
+		const at = fromMap(f, (e.clientX - r.left) * kx, (e.clientY - r.top) * ky);
 		centreOn(viewport, at, screen.w, screen.h);
 		onNavigate();
 	};

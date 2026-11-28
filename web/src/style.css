@@ -92,6 +92,7 @@ button,
 input {
 	font-family: inherit;
 	color: inherit;
+	text-overflow: ellipsis;
 }
 h1 {
 	margin: 0;
@@ -287,7 +288,18 @@ input::placeholder {
 .center p {
 	margin: 0;
 }
-.center form {
+/* A standalone message (missing board) sits on the same card as the forms. */
+.center-card {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 12px;
+}
+.center .center-card {
+	text-align: center;
+}
+.center form,
+.center-card {
 	width: min(340px, 100%);
 	box-sizing: border-box;
 	padding: 24px;
@@ -438,15 +450,28 @@ input::placeholder {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
+	box-sizing: border-box;
+	/* As tall as a head with its + button (32px + 4px), so a group without one is spaced alike. */
+	min-height: 36px;
 	padding: 0 4px 4px 10px;
 }
+@media (pointer: coarse) {
+	.sidebar-group-head {
+		min-height: 48px;
+	}
+}
 .sidebar-heading {
+	display: flex;
+	align-items: center;
+	box-sizing: border-box;
+	min-height: 36px;
 	font-size: 12px;
 	font-weight: 600;
 	color: var(--muted);
 	padding: 0 10px 4px;
 }
 .sidebar-group-head .sidebar-heading {
+	min-height: 0;
 	padding: 0;
 }
 .sidebar-add-btn {
@@ -558,8 +583,9 @@ input::placeholder {
 	opacity: 0;
 }
 @media (hover: none) {
-	.sidebar-item-row .sidebar-item {
-		padding-right: 42px;
+	/* Every row leaves room for the "…" button, so all counts stand in one column. */
+	.sidebar-nav .sidebar-item {
+		padding-right: 50px;
 	}
 	.sidebar-item-row:hover .org-count,
 	.sidebar-item-row:focus-within .org-count {
@@ -1022,12 +1048,11 @@ input::placeholder {
 	gap: 8px;
 	margin-top: 12px;
 	padding: 8px 14px;
-	border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+	border: 1px solid var(--border);
 	border-radius: var(--radius);
-	background: var(--accent-soft);
-	color: var(--accent-text);
+	background: var(--surface);
+	color: var(--muted);
 	font-size: 13px;
-	font-weight: 500;
 }
 .org-order-hint {
 	margin: 12px 0 0;
@@ -1186,9 +1211,6 @@ input::placeholder {
 	border-color: var(--border);
 	color: var(--text);
 	text-decoration: none;
-}
-.board-person-btn.is-friend {
-	text-decoration-color: color-mix(in srgb, var(--accent) 45%, transparent);
 }
 .sidebar-suggest-dot {
 	width: 6px;
@@ -1489,6 +1511,11 @@ a.open-link {
 }
 
 /* Action popover menu (cards & sidebar folders) */
+.action-popover.popover-up {
+	top: auto;
+	bottom: calc(100% + 4px);
+	transform-origin: bottom right;
+}
 .action-popover {
 	position: absolute;
 	top: calc(100% + 4px);
@@ -1740,9 +1767,9 @@ a.open-link {
 	animation: filter-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .bulk-island button {
-	height: 36px;
+	height: 40px;
 	padding: 0 12px;
-	font-size: 13px;
+	font-size: 14px;
 }
 .bulk-island .danger-outline {
 	border-color: var(--danger);
@@ -1800,9 +1827,9 @@ a.open-link {
 	height: 16px;
 }
 
-/* Organization dialogs — unified with DESIGN.md (460px, 17px title, hairline sections) */
+/* Organization dialogs — unified with DESIGN.md (420px, 17px title, hairline sections) */
 .shortcuts-dialog.org-dialog {
-	width: min(460px, calc(100vw - 24px));
+	width: min(420px, calc(100vw - 24px));
 	box-sizing: border-box;
 	max-height: calc(100dvh - 32px);
 	overflow-y: auto;
@@ -1852,10 +1879,9 @@ a.open-link {
 	gap: 6px;
 }
 .org-label {
-	font-size: 13px;
+	font-size: 12px;
 	font-weight: 600;
-	letter-spacing: -0.005em;
-	color: var(--text);
+	color: var(--muted);
 }
 .org-pill-group {
 	display: flex;
@@ -2025,8 +2051,8 @@ a.open-link {
 	font-weight: 600;
 	padding: 1px 7px;
 	border-radius: 999px;
-	background: var(--accent-soft);
-	color: var(--accent-text);
+	background: var(--surface-hover);
+	color: var(--muted);
 	flex: none;
 }
 .org-owner-row-actions,
@@ -2037,11 +2063,11 @@ a.open-link {
 .org-owner-remove,
 .org-owner-save,
 .org-contact-boards-btn {
-	height: 32px;
-	padding: 0 10px;
-	font-size: 13px;
+	height: 36px;
+	padding: 0 12px;
+	font-size: 14px;
 	gap: 5px;
-	color: var(--muted);
+	color: var(--text);
 }
 .org-contact-boards-btn {
 	color: var(--text);
@@ -2142,8 +2168,10 @@ a.open-link {
 	flex-wrap: wrap;
 }
 .org-inline-link {
+	align-self: flex-start;
 	height: auto;
 	min-height: 0;
+	margin-left: -6px;
 	padding: 2px 6px;
 	border-color: transparent;
 	background: transparent;
@@ -2170,7 +2198,7 @@ a.open-link {
 }
 .org-suggest-label {
 	font-size: 12px;
-	font-weight: 500;
+	font-weight: 600;
 	color: var(--muted);
 }
 .org-suggest-chips {
@@ -2240,9 +2268,9 @@ a.open-link {
 	flex: none;
 }
 .org-owner-row .row button {
-	height: 32px;
-	padding: 0 10px;
-	font-size: 13px;
+	height: 36px;
+	padding: 0 12px;
+	font-size: 14px;
 }
 .org-quick-row {
 	flex-wrap: nowrap;
@@ -2412,8 +2440,8 @@ a.open-link {
 		height: 44px;
 	}
 	.panel-search input[type="search"] {
-		min-height: 48px;
-		height: 48px;
+		min-height: 44px;
+		height: 44px;
 		padding-right: 54px;
 	}
 	.panel-search.has-query input[type="search"] {
@@ -2449,13 +2477,58 @@ a.open-link {
 		text-decoration: none;
 	}
 }
+/* The list/tiles switch is a framed pair: its buttons give way to the frame, so the whole switch is
+   as tall as the 44px buttons beside it. */
+@media (pointer: coarse) {
+	.view-switch-segmented button.icon-btn {
+		min-height: 38px;
+		height: 38px;
+		width: 40px;
+		min-width: 40px;
+	}
+}
 @media (max-width: 600px) {
+	.org-dialog-foot .org-privacy-inline {
+		flex: 1 1 100%;
+	}
+	.org-contact-row {
+		flex-wrap: wrap;
+	}
+	.org-contact-row .org-owner-id {
+		flex: 1 1 100%;
+	}
+	.org-contact-actions {
+		margin-left: 44px;
+	}
+	.bulk-island {
+		width: calc(100vw - 24px);
+	}
+	.bulk-island button {
+		flex: 1 1 auto;
+	}
+	.bulk-count {
+		flex: 1 1 100%;
+	}
 	.board {
 		flex-wrap: wrap;
 	}
+	/* A list row on a phone: owners on their own line, then date and size from the left, and the
+	   pin and menu on the right of the same line, so every row lines up. */
 	.board-list-right {
 		width: 100%;
-		justify-content: space-between;
+		justify-content: flex-start;
+	}
+	.board-list-right .owner {
+		flex: 1 1 100%;
+	}
+	.board-list-right .board-controls {
+		margin-left: auto;
+	}
+	/* The map gives way to the tool rail: 8px between them (rail 86px, map chrome 14px). */
+	.minimap canvas {
+		width: min(260px, calc(100vw - 120px)) !important;
+		height: auto !important;
+		aspect-ratio: 26 / 17;
 	}
 	.panel-toast {
 		left: 16px;
@@ -3625,11 +3698,11 @@ canvas {
 	opacity: 0.86;
 }
 
-/* The map of the board, above the zoom controls. */
+/* The map of the board, 8px above the zoom controls (54px tall, 50px with touch-size buttons). */
 .minimap {
 	position: fixed;
 	right: 12px;
-	bottom: 68px;
+	bottom: 74px;
 	z-index: 1;
 	padding: 6px;
 	border: 1px solid var(--border);
@@ -3639,6 +3712,11 @@ canvas {
 	backdrop-filter: blur(12px);
 	box-shadow: var(--shadow);
 	touch-action: none;
+}
+@media (pointer: coarse) {
+	.minimap {
+		bottom: 70px;
+	}
 }
 .minimap canvas {
 	position: static; /* not the full-screen board canvases */
@@ -3779,15 +3857,20 @@ button.participant {
 	border: 1px solid var(--border);
 	border-radius: var(--radius-lg);
 	box-shadow: var(--shadow);
-	padding: 18px 20px;
-	width: min(380px, 100%);
+	padding: 12px 20px 20px;
+	width: min(420px, 100%);
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
 }
-.shortcuts-dialog h2 {
-	margin: 0;
-	font-size: 18px;
+.shortcut-head {
+	padding-bottom: 4px;
+	border-bottom: 1px solid var(--border);
+}
+.shortcut-foot {
+	justify-content: flex-end;
+	padding-top: 12px;
+	border-top: 1px solid var(--border);
 }
 .shortcut-row {
 	display: flex;
@@ -3797,7 +3880,7 @@ button.participant {
 }
 .shortcut-row button {
 	min-width: 96px;
-	font-family: var(--mono);
+	font-variant-numeric: tabular-nums;
 }
 .shortcut-row button.waiting {
 	border-color: var(--accent);
@@ -3805,7 +3888,7 @@ button.participant {
 }
 .shortcut-error {
 	margin: 0;
-	color: #d32f2f;
+	color: var(--danger);
 	font-size: 13px;
 }
 
@@ -3950,9 +4033,9 @@ button.participant {
  * labels, 44px fields, and a folded danger zone (an outlined button, not a red slab).
  */
 .account-dialog {
-	width: min(420px, 100%);
+	width: min(420px, calc(100vw - 24px));
 	box-sizing: border-box;
-	padding: 6px 16px 16px;
+	padding: 12px 20px 20px;
 	gap: 0;
 	outline: none;
 }
@@ -3960,15 +4043,24 @@ button.participant {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	min-height: 40px;
-	padding-left: 2px;
+	min-height: 44px;
+	padding-bottom: 4px;
+	border-bottom: 1px solid var(--border);
 }
-.account-title,
 .account-label {
 	margin: 0;
 	font-size: 12px;
 	font-weight: 600;
 	color: var(--muted);
+}
+/* A dialog title, as in every other dialog (DESIGN.md: Title). */
+.account-title,
+.shortcuts-dialog h2 {
+	margin: 0;
+	font-size: 17px;
+	font-weight: 650;
+	letter-spacing: -0.01em;
+	color: var(--text);
 }
 .account-close {
 	display: grid;
@@ -4782,7 +4874,7 @@ button.participant {
 		bottom: 68px;
 	}
 	.minimap {
-		bottom: 124px;
+		bottom: 126px;
 	}
 	.panel {
 		padding-bottom: 120px;

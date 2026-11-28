@@ -976,6 +976,7 @@ export function BoardOrganizeDialog({
 
 				<div class="org-dialog-foot">
 					<span class="muted org-privacy-inline">
+						<Icon name="lock" />
 						Widoczne tylko dla Ciebie
 					</span>
 					<span class="org-spacer" />
