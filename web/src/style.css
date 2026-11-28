@@ -450,7 +450,15 @@ input::placeholder {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
+	box-sizing: border-box;
+	/* As tall as a head with its + button (32px + 4px), so a group without one is spaced alike. */
+	min-height: 36px;
 	padding: 0 4px 4px 10px;
+}
+@media (pointer: coarse) {
+	.sidebar-group-head {
+		min-height: 48px;
+	}
 }
 .sidebar-heading {
 	display: flex;
