@@ -31,6 +31,11 @@ PROD_R2_SECRET_ACCESS_KEY=$(env_get PROD_R2_SECRET_ACCESS_KEY)
 [ -n "$PROD_R2_ENDPOINT" ] || PROD_R2_ENDPOINT=$R2_ENDPOINT
 [ -n "$PROD_R2_ENDPOINT" ] || { [ -n "$R2_ACCOUNT_ID" ] || die "set R2_ACCOUNT_ID in .env"; PROD_R2_ENDPOINT=https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com; }
 
+# Hold update.sh's lock to the end: a timer run in between would start the app on a half-swapped
+# database (staging updates every 5 minutes).
+exec 9>.update.lock
+flock 9
+
 echo "stopping the app and the copying on staging"
 docker compose stop app litestream renderer 2>/dev/null || docker compose stop app litestream
 
@@ -49,6 +54,6 @@ docker compose run --rm \
 
 docker compose run --rm shell sh -c 'mv /data/inkroom.db.from-prod /data/inkroom.db'
 
-# Litestream starts a new generation in staging's own bucket for the new database.
+# Litestream copies the new database to staging's own bucket; read its logs after the first refresh.
 docker compose up -d
 echo "staging now runs on production's data of $(date -u +%Y-%m-%dT%H:%MZ); check: docker compose logs --tail 20 app litestream"

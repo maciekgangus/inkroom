@@ -16,6 +16,7 @@ __pycache__/
 *.sqlite-journal
 *.db
 data/
+.update.lock
 
 # editors and OS
 .idea/
