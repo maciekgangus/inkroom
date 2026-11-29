@@ -19,7 +19,7 @@ func person(r *Room, id, who string, owner bool) *Client {
 func drain(c *Client) {
 	for {
 		select {
-		case <-c.Send:
+		case <-c.send:
 		default:
 			return
 		}

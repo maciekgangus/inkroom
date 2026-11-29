@@ -308,11 +308,11 @@ func TestHubSavesAndRestoresRevokedDrawing(t *testing.T) {
 	ann2.SetPerson("g:ann", false)
 	r2, _ := h.Join("b1", owner2)
 	_, _ = h.Join("b1", ann2)
-	for len(owner2.Send) > 0 {
-		<-owner2.Send
+	for len(owner2.send) > 0 {
+		<-owner2.send
 	}
 	_ = r2.Handle(ann2, []byte(`{"t":"add","stroke":{"id":"s1","authorId":"x","color":"#111","size":4,"points":[[1,1,0.5]]}}`))
-	if len(owner2.Send) != 0 {
+	if len(owner2.send) != 0 {
 		t.Fatal("the saved revocation was not applied after a reload")
 	}
 }
