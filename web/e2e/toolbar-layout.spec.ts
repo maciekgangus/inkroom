@@ -55,6 +55,23 @@ test("upright, the list of settings opens beside the rail and fits the screen", 
 	);
 });
 
+test("the rows of the settings list span it, each with its icon, as on a computer (R-038, R-095)", async ({
+	page,
+}) => {
+	await page.locator("[aria-label='pen']").tap();
+	await page.locator("[aria-label='pen settings']").tap();
+	const list = await box(page, ".settings-styles");
+	for (const style of ["natural", "solid", "dashed", "dotted"]) {
+		const row = await box(page, `[aria-label='line style ${style}']`);
+		expect(row.width, style).toBeGreaterThan(list.width - 2);
+		const icon = await box(page, `[aria-label='line style ${style}'] svg`);
+		expect(icon.width, style).toBeGreaterThan(10);
+	}
+	const snap = await box(page, "[aria-label='snap shapes']");
+	expect(snap.width).toBeGreaterThan(list.width - 2);
+	expect((await box(page, ".snap-check")).width).toBeGreaterThan(20);
+});
+
 test("across, the narrow bar is one row with one settings button (R-082)", async ({
 	page,
 }) => {
