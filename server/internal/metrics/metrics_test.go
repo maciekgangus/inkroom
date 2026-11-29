@@ -125,9 +125,8 @@ func TestSniffTypeKnownAndUnknown(t *testing.T) {
 		`{"t":"nonsense"}`:              "other",
 		`not json`:                      "other",
 		`{"t":"cursor_drop","id":"a"}`:  "cursor_drop",
-		`{"id":"` + strings.Repeat("x", 200) + `","t":"add","z":"` + strings.Repeat("y", 200) + `"}`: "other",    // type in neither the head nor the tail
-		`{"background":"x","strokes":[` + strings.Repeat("1,", 500) + `2],"t":"snapshot"}`:           "snapshot", // the server's maps put "t" last
-		`{"t":"snapshot","background":"x","strokes":[` + strings.Repeat("1,", 500) + `2]}`:           "snapshot",
+		`{"id":"` + strings.Repeat("x", 200) + `","t":"add","z":"` + strings.Repeat("y", 200) + `"}`: "other",          // type in neither the head nor the tail
+		`{"background":"x","strokes":[` + strings.Repeat("1,", 500) + `2],"t":"snapshot"}`:           "snapshot",       // the server's maps put "t" last
 		`{"t":"snapshot_start","background":"x","total":3}`:                                          "snapshot_start", // R-120
 		`{"t":"snapshot_chunk","strokes":[` + strings.Repeat("1,", 500) + `2]}`:                      "snapshot_chunk",
 		`{"t":"snapshot_end"}`: "snapshot_end",

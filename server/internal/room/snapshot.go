@@ -35,7 +35,8 @@ func (r *Room) snapshotLocked() *snapshot {
 	return &snapshot{background: r.background, strokes: strokes}
 }
 
-// whole is the snapshot as the single message older clients expect.
+// whole is the snapshot as the single message older clients expect, with the keys in the order
+// json.Marshal of a map gave them ("t" last).
 func (s *snapshot) whole() []byte {
 	bg, _ := json.Marshal(s.background)
 	n := 64 + len(bg) + len(s.strokes)
@@ -43,7 +44,7 @@ func (s *snapshot) whole() []byte {
 		n += len(raw)
 	}
 	b := make([]byte, 0, n)
-	b = append(b, `{"t":"snapshot","background":`...)
+	b = append(b, `{"background":`...)
 	b = append(b, bg...)
 	b = append(b, `,"strokes":[`...)
 	for i, raw := range s.strokes {
@@ -52,7 +53,7 @@ func (s *snapshot) whole() []byte {
 		}
 		b = append(b, raw...)
 	}
-	return append(b, "]}"...)
+	return append(b, `],"t":"snapshot"}`...)
 }
 
 // chunks yields the snapshot as snapshot_start, its chunks and snapshot_end, reusing one buffer

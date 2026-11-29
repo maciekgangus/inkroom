@@ -214,3 +214,21 @@ func TestWithoutChunksTheSnapshotIsOneMessage(t *testing.T) {
 		t.Fatalf("got t=%v background=%v", m["t"], m["background"])
 	}
 }
+
+// The single message keeps the bytes json.Marshal of a map gave: tools that look for "t" at the
+// end of it keep working.
+func TestTheSingleSnapshotKeepsItsOldShape(t *testing.T) {
+	r := newPersisted([][]byte{[]byte(`{"id":"a"}`), []byte(`{"id":"b"}`)}, "grid", 0)
+	c := join(r)
+	select {
+	case it := <-c.send:
+		c.emit(it, func(b []byte) bool {
+			if want := `{"background":"grid","strokes":[{"id":"a"},{"id":"b"}],"t":"snapshot"}`; string(b) != want {
+				t.Fatalf("got %s, want %s", b, want)
+			}
+			return true
+		})
+	default:
+		t.Fatal("no snapshot")
+	}
+}
