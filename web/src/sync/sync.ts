@@ -1,5 +1,6 @@
 import { type Background, isBackground } from "../board/background";
 import type { Board, BoardOp, Point, Stroke } from "../board/board";
+import { packStroke } from "../board/points";
 import type { Rect } from "../board/viewport";
 
 /** The subset of WebSocket the client uses (lets tests supply a fake). */
@@ -84,6 +85,16 @@ interface LiveOut {
 	sent: number;
 }
 
+/** A change of the board as the server sends it. */
+type ServerOp = { t: string; stroke?: Stroke; id?: string };
+
+/** A snapshot arriving in chunks (R-120): its elements, packed, and the changes that came meanwhile. */
+interface IncomingSnapshot {
+	background: unknown;
+	strokes: Stroke[];
+	ops: ServerOp[];
+}
+
 const CURSOR_INTERVAL_MS = 33; // about 30 updates per second
 const VIEW_INTERVAL_MS = 50; // our view goes out about 20 times a second at most (R-093)
 const CURSOR_TTL_MS = 15_000; // a cursor that stopped updating disappears
@@ -117,6 +128,8 @@ export class SyncClient {
 	 * already carries a later edit (so a re-send creates the element with its latest content).
 	 */
 	private pending = new Map<string, { op: BoardOp; merged: boolean }>();
+	/** The snapshot being received in chunks; null outside one (R-120). */
+	private snapshotIn: IncomingSnapshot | null = null;
 	private liveOut = new Map<string, LiveOut>();
 	private liveIn = new Map<string, Stroke>();
 	private flushScheduled = false;
@@ -531,7 +544,17 @@ export class SyncClient {
 			return;
 		}
 		this.lastIn = this.now();
-		this.tap?.(m as unknown as { t: string } & Record<string, unknown>, false);
+		// A chunked snapshot and the changes that arrive during it reach the tap when it is complete.
+		const held =
+			typeof m.t === "string" &&
+			(m.t.startsWith("snapshot_") ||
+				(this.snapshotIn !== null &&
+					(m.t === "add" || m.t === "update" || m.t === "remove")));
+		if (!held)
+			this.tap?.(
+				m as unknown as { t: string } & Record<string, unknown>,
+				false,
+			);
 		switch (m.t) {
 			case "background":
 				if (isBackground(m.value)) this.opts.onBackground?.(m.value);
@@ -545,34 +568,42 @@ export class SyncClient {
 				if (typeof m.value === "string" && m.value) this.opts.onName?.(m.value);
 				return;
 			case "snapshot":
-				if (isBackground(m.background)) this.opts.onBackground?.(m.background);
-				this.board.setStrokes(m.strokes ?? []);
-				if (this.following) this.send({ t: "follow", id: this.following });
-				if (this.recording) this.send({ t: "recording", on: true });
-				for (const { op, merged } of this.pending.values()) {
-					this.board.applyRemote(op);
-					if (merged && op.t === "add")
-						this.board.applyRemote({ t: "update", stroke: op.stroke });
-					this.send(op);
-				}
+				this.snapshotIn = null; // the whole board in one message (older servers)
+				this.finishSnapshot(m.background, m.strokes ?? [], []);
 				break;
-			case "add": {
-				if (!m.stroke) return;
-				const added = this.board.applyRemote({ t: "add", stroke: m.stroke });
-				this.liveIn.delete(m.stroke.id);
-				this.acknowledge("add", m.stroke.id);
-				if (!added) return; // the echo of our own: it is on the board already, nothing to draw
+			case "snapshot_start":
+				// A start while another snapshot is incomplete begins it again.
+				this.snapshotIn = { background: m.background, strokes: [], ops: [] };
+				return;
+			case "snapshot_chunk": {
+				const s = this.snapshotIn;
+				if (!s || !Array.isArray(m.strokes)) return;
+				// Packed at once, so the point lists of a big board never sit on the heap together.
+				for (const stroke of m.strokes) {
+					packStroke(stroke);
+					s.strokes.push(stroke);
+				}
+				return;
+			}
+			case "snapshot_end": {
+				const s = this.snapshotIn;
+				if (!s) return;
+				this.snapshotIn = null;
+				this.tap?.(
+					{ t: "snapshot", strokes: s.strokes, background: s.background },
+					false,
+				);
+				this.finishSnapshot(s.background, s.strokes, s.ops);
 				break;
 			}
+			case "add":
 			case "update":
-				if (!m.stroke) return;
-				this.board.applyRemote({ t: "update", stroke: m.stroke });
-				this.acknowledge("update", m.stroke.id, m.stroke);
-				break;
 			case "remove":
-				if (!m.id) return;
-				this.board.applyRemote({ t: "remove", id: m.id });
-				this.acknowledge("remove", m.id);
+				if (this.snapshotIn) {
+					this.snapshotIn.ops.push(m); // applied on top of the snapshot when it is complete
+					return;
+				}
+				if (!this.applyServerOp(m)) return;
 				break;
 			case "full":
 				// The board has no room for our change: it is taken back and never sent again
@@ -667,6 +698,56 @@ export class SyncClient {
 		this.opts.onUpdate();
 	}
 
+	/**
+	 * Puts a complete snapshot on the board at once, then the changes that came during it, and
+	 * sends again what the server has not confirmed. The caller repaints.
+	 */
+	private finishSnapshot(
+		background: unknown,
+		strokes: Stroke[],
+		ops: ServerOp[],
+	): void {
+		if (isBackground(background)) this.opts.onBackground?.(background);
+		this.board.setStrokes(strokes);
+		for (const op of ops) {
+			this.tap?.(op as { t: string } & Record<string, unknown>, false);
+			this.applyServerOp(op);
+		}
+		if (this.following) this.send({ t: "follow", id: this.following });
+		if (this.recording) this.send({ t: "recording", on: true });
+		for (const { op, merged } of this.pending.values()) {
+			this.board.applyRemote(op);
+			if (merged && op.t === "add")
+				this.board.applyRemote({ t: "update", stroke: op.stroke });
+			this.send(op);
+		}
+	}
+
+	/** Applies an add, update or remove from the server; true when the board needs repainting. */
+	private applyServerOp(m: ServerOp): boolean {
+		switch (m.t) {
+			case "add": {
+				if (!m.stroke) return false;
+				const added = this.board.applyRemote({ t: "add", stroke: m.stroke });
+				this.liveIn.delete(m.stroke.id);
+				this.acknowledge("add", m.stroke.id);
+				return added; // the echo of our own is on the board already, nothing to draw
+			}
+			case "update":
+				if (!m.stroke) return false;
+				this.board.applyRemote({ t: "update", stroke: m.stroke });
+				this.acknowledge("update", m.stroke.id, m.stroke);
+				return true;
+			case "remove":
+				if (!m.id) return false;
+				this.board.applyRemote({ t: "remove", id: m.id });
+				this.acknowledge("remove", m.id);
+				return true;
+			default:
+				return false;
+		}
+	}
+
 	private addLive(m: Partial<Stroke> & { points?: Point[] }): void {
 		if (!m.id || !m.points) return;
 		const existing = this.liveIn.get(m.id);
@@ -708,6 +789,8 @@ export class SyncClient {
 
 	private dropped(): void {
 		this.isOpen = false;
+		this.snapshotIn = null; // a snapshot cut off halfway is thrown away; the next one is whole
+
 		this.stopBeat();
 		this.viewSent = null; // after a reconnect the followers need our view again
 		this.setPeers([]); // the server lists everyone again when we are back
