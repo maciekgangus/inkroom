@@ -95,15 +95,16 @@ export function displayColor(color: string, theme: Theme): string {
 }
 
 type WithTransition = Document & {
-	startViewTransition?: (update: () => Promise<void>) => unknown;
+	startViewTransition?: (update: () => void) => unknown;
 };
 
 /**
  * Switches the theme with a short cross-fade where the browser can (View Transitions), and at
  * once where it cannot, the user asked for less motion, or the board page is shown: there the
  * transition would snapshot the two full-screen canvases, which is the lag felt on a tablet,
- * and the canvas is repainted in the new colours at once anyway. The fade waits two frames, so
- * the canvas is already painted when it starts.
+ * and the canvas is repainted in the new colours at once anyway. The update must not wait for
+ * animation frames: rendering is paused while it runs, so they never come and the browser
+ * aborts the transition only after its 4 s timeout, with the page frozen until then.
  */
 function switchTheme(theme: Theme): void {
 	const doc = document as WithTransition;
@@ -115,13 +116,7 @@ function switchTheme(theme: Theme): void {
 		setTheme(theme);
 		return;
 	}
-	doc.startViewTransition(
-		() =>
-			new Promise<void>((done) => {
-				setTheme(theme);
-				requestAnimationFrame(() => requestAnimationFrame(() => done()));
-			}),
-	);
+	doc.startViewTransition(() => setTheme(theme));
 }
 
 /** A button that switches between the light and the dark theme. */
