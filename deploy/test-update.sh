@@ -91,4 +91,9 @@ echo A >"$STATE/latest"; echo A >"$STATE/next"; touch "$STATE/running"
 rc=0; out=$(update) || rc=$?
 check "the image of the tunnel is not mistaken for the app's" '[ $rc -eq 0 ] && echo "$out" | grep -q "inkroom:latest" && ! echo "$out" | grep -q cloudflared'
 
+run locked
+echo A >"$STATE/latest"; echo B >"$STATE/next"; touch "$STATE/running"; echo ok >"$STATE/health_B"
+rc=0; out=$(flock "$HERE/.update.lock" env PATH="$T/bin:$PATH" sh "$HERE/update.sh" 2>&1) || rc=$?
+check "a run that finds refresh-staging.sh holding the lock skips, touching nothing" '[ $rc -eq 0 ] && echo "$out" | grep -q skipping && ! has "^pull" && ! has "^up"'
+
 if [ "$fails" -eq 0 ]; then echo "all passed"; else echo "$fails failed"; exit 1; fi

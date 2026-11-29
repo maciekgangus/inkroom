@@ -1,0 +1,90 @@
+# Lets a release that was tried on staging reach production (ADR 0035). Run by hand:
+#   gh workflow run promote -R maciekgangus/inkroom -f version=1.2.3
+# It moves the :stable tag (what production follows) of the app's and the renderer's image to the
+# exact image of that release: the same digest staging ran, nothing is built again. The :stable
+# that was there before is kept as :stable-previous, for a rollback (docs/wydawanie-wersji.md).
+name: promote
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Wersja do wypuszczenia na produkcję, bez v (np. 1.2.3). Musi mieć obraz z tagu vX.Y.Z."
+        required: true
+        type: string
+
+# Two promotions at once would race for :stable; the second one waits.
+concurrency:
+  group: promote
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  promote:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      # The input goes through env, never into the script text (no injection through the version).
+      - name: Check the version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          echo "$VERSION" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+' || {
+            echo "::error::'$VERSION' nie jest wersją X.Y.Z (bez v, bez -rc)"; exit 1; }
+
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Move :stable to the release
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          # pipefail: the default shell is `bash -e`, so a missing image would pass through jq as "".
+          set -eu -o pipefail
+          # The digest of an image, or a failure when there is none (never an empty string).
+          digest() {
+            d=$(docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' | jq -r .digest)
+            case "$d" in sha256:*) echo "$d" ;; *) return 1 ;; esac
+          }
+          {
+            echo "## Promocja $VERSION na produkcję"
+            echo
+            echo "| Obraz | Było :stable | Jest :stable |"
+            echo "|---|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+          for image in "$IMAGE" "$IMAGE-renderer"; do
+            if ! new=$(digest "$image:$VERSION" 2>/dev/null); then
+              # The renderer has an image only for the releases since R-115; the app always has one.
+              [ "$image" = "$IMAGE" ] && { echo "::error::brak obrazu $image:$VERSION (czy tag v$VERSION się zbudował?)"; exit 1; }
+              echo "::warning::brak $image:$VERSION, renderer zostaje bez zmian"
+              continue
+            fi
+            old=$(digest "$image:stable" 2>/dev/null || echo "-")
+            if [ "$old" = "$new" ]; then
+              echo "$image:stable już jest $VERSION ($new)"
+            else
+              # Keep the outgoing :stable for a rollback before moving the tag.
+              if [ "$old" != "-" ]; then
+                docker buildx imagetools create --tag "$image:stable-previous" "$image@$old"
+              fi
+              docker buildx imagetools create --tag "$image:stable" "$image@$new"
+            fi
+            short() { echo "${1#sha256:}" | cut -c1-12; }
+            echo "| \`${image##*/}\` | \`$(short "$old")\` | \`$(short "$new")\` ($VERSION) |" >> "$GITHUB_STEP_SUMMARY"
+          done
+          {
+            echo
+            echo "Produkcja pobierze to o 4:00, albo od razu: \`sudo systemctl start inkroom-update.service\` na VM produkcji."
+          } >> "$GITHUB_STEP_SUMMARY"
