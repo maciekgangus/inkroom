@@ -8,6 +8,8 @@ merge do main ──► tag vX.Y.Z ──► :latest ──► staging (co 5 min
                      produkcja (4:00 albo od razu) ◄── :stable ◄── promote X.Y.Z
 ```
 
+Krok po kroku, z komendami na obie VM: `docs/promocja-na-produkcje.md`.
+
 ## 1. Wybierz numer
 
 Numeracja `vGŁÓWNA.POBOCZNA.POPRAWKA` (semver):
