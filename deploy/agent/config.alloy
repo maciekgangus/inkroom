@@ -93,10 +93,13 @@ loki.process "logs" {
   forward_to = [loki.write.local.receiver]
 }
 
+// env tells production from staging (ADR 0035) on every line and series; the stack's alerts ignore
+// env="staging". INKROOM_ENV comes from the agent's compose file (default prod).
 loki.write "local" {
   endpoint {
     url = coalesce(sys.env("LOKI_URL"), "http://loki:3100") + "/loki/api/v1/push"
   }
+  external_labels = { env = coalesce(sys.env("INKROOM_ENV"), "prod") }
 }
 
 // ---------------------------------------------------------------- metrics
@@ -136,4 +139,5 @@ prometheus.remote_write "local" {
   endpoint {
     url = coalesce(sys.env("PROMETHEUS_URL"), "http://prometheus:9090") + "/api/v1/write"
   }
+  external_labels = { env = coalesce(sys.env("INKROOM_ENV"), "prod") }
 }

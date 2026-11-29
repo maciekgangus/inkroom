@@ -406,6 +406,51 @@ Bez tych dwóch zmiennych nic się nie zmienia: aplikacja nie kolejkuje wideo, a
 (obraz bazowy Playwright niesie przeglądarkę). Wideo idzie do bucketu bez limitu rozmiaru po stronie
 aplikacji (około 300 MB na gęstą godzinę); przy limicie miejsca w R2 pilnuj reguły usuwania.
 
+## 13. Środowisko testowe: staging (ADR 0035)
+
+Każdy tag `vX.Y.Z` trafia najpierw na **staging**, a na produkcję dopiero po promocji (`docs/wydawanie-wersji.md`, sekcje 4 i 5). Staging to osobna VM `inkroom-staging` (`192.168.0.52`, 2 vCPU, 4 GB) na tym samym Proxmoxie, zakładana przez Terraform w repo `homelab-setup`. Działa na tym samym folderze `deploy/` co produkcja, więc sprawdza też samo wdrożenie.
+
+| | Produkcja | Staging |
+|---|---|---|
+| Obraz | `INKROOM_TAG=stable` | bez `INKROOM_TAG` (`:latest`) |
+| Aktualizacja | o 4:00 | co 5 minut (`staging/inkroom-update-staging.conf`) |
+| Adres | `inkroom.lesniakmaciek.dev` | `staging.inkroom.lesniakmaciek.dev`, za Cloudflare Access |
+| Kopie bazy (R2) | bucket produkcji | **osobny** bucket stagingu |
+| Nagrania (S3) | bucket produkcji | **osobny** bucket albo dysk VM |
+| Renderer | według potrzeby | wyłączony (`COMPOSE_PROFILES=` puste) |
+| Agent logów | `INKROOM_ENV=prod` (domyślnie) | `INKROOM_ENV=staging`: alerty go pomijają |
+
+### Jednorazowo w Cloudflare i Google
+
+1. **R2:** dwa nowe buckety (np. `inkroom-staging-backups` i `inkroom-staging-recordings`) z tokenem Object Read & Write tylko do nich, oraz **osobny token Object Read only** do bucketu z kopiami **produkcji** (dla `refresh-staging.sh`).
+2. **Tunel:** Zero Trust, Networks, Tunnels: nowy tunel (własny token, nie produkcji!) z hostname `staging.inkroom.lesniakmaciek.dev` na `http://app:8080`.
+3. **Access:** aplikacja Access na `staging.inkroom.lesniakmaciek.dev` (cała domena), polityka tylko z Twoim e-mailem. Staging ma prawdziwe dane z produkcji, więc nie może być publiczny.
+4. **Turnstile:** w widżecie dopisz hostname stagingu (albo na stagingu klucze testowe Turnstile).
+5. **Google OAuth:** w kliencie OAuth dopisz `https://staging.inkroom.lesniakmaciek.dev/api/auth/google/callback` do adresów przekierowania (albo zostaw Google puste: przycisk zniknie).
+
+### Na VM stagingu
+
+Jak w sekcjach 3 i 4 (logowanie do `ghcr.io`, folder `~/workdir`, jednostki systemd), z różnicami:
+
+```sh
+cp -r deploy/. ~/workdir/ && cd ~/workdir
+cp env.template .env   # wypełnij: tunel, buckety i klucze STAGINGU, PUBLIC_URL stagingu,
+                       # INKROOM_ENV=staging i PROD_R2_* (token tylko do odczytu), bez INKROOM_TAG
+sudo install -D -m 0644 staging/inkroom-update-staging.conf /etc/systemd/system/inkroom-update.timer.d/staging.conf
+sudo systemctl daemon-reload && sudo systemctl enable --now inkroom-update.timer
+./refresh-staging.sh   # pierwsze dane: kopia produkcji
+```
+
+Agent logów (sekcja 11): w `agent/.env` dopisz `INKROOM_ENV=staging`.
+
+### Przełączenie produkcji na `:stable` (raz)
+
+Kolejność ma znaczenie: tag `:stable` musi istnieć, zanim produkcja zacznie go śledzić, inaczej nocna aktualizacja nie pobierze obrazu.
+
+1. `gh workflow run promote -R maciekgangus/inkroom -f version=<wersja, która dziś działa na produkcji>`: tworzy `:stable` z obecnej wersji.
+2. Na VM produkcji: `INKROOM_TAG=stable` w `~/workdir/.env`, potem `sudo systemctl start inkroom-update.service` (ma być `already up to date` albo `updated to …:stable`, ta sama wersja).
+3. Agent produkcji: skopiuj nowy `deploy/agent/` i `docker compose up -d` w nim (etykieta `env=prod`).
+
 ## Gdy coś nie działa
 
 | Objaw | Co sprawdzić |
