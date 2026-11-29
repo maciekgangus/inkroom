@@ -212,6 +212,7 @@ export function PropertiesPanel({
 						step={0.25 * WIDTH_SHOWN}
 						value={now.size * WIDTH_SHOWN}
 						unit=" px"
+						editable
 						onInput={(v) => onPreview({ size: v / WIDTH_SHOWN })}
 						onChange={(v) => onChange({ size: v / WIDTH_SHOWN })}
 					/>

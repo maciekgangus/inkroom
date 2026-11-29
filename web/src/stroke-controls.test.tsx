@@ -37,14 +37,14 @@ describe("StrokeControls (R-038)", () => {
 	describe("quick settings: the three ready widths", () => {
 		test("show the current width and set another with one click", () => {
 			expect(el("size 2")?.classList.contains("active")).toBe(true);
-			press("size 4");
-			expect(onChange).toHaveBeenCalledWith({ size: 4 });
+			press("size 8");
+			expect(onChange).toHaveBeenCalledWith({ size: 8 });
 		});
 
 		test("a width set with the sliders that is not a preset marks none", () => {
 			settings.size = 17;
 			mount();
-			for (const s of [1, 2, 4])
+			for (const s of [1, 2, 8])
 				expect(el(`size ${s}`)?.classList.contains("active")).toBe(false);
 		});
 	});
@@ -63,10 +63,37 @@ describe("StrokeControls (R-038)", () => {
 			press("stroke settings");
 			expect((el("stroke width") as HTMLInputElement).value).toBe("34");
 			expect((el("stroke opacity") as HTMLInputElement).value).toBe("60");
+			expect((el("stroke width value") as HTMLInputElement).value).toBe("34");
 			const values = [...root.querySelectorAll(".stroke-popover .value")].map(
 				(v) => v.textContent,
 			);
-			expect(values).toEqual(["34 px", "60%"]);
+			expect(values).toEqual([" px", "60%"]);
+		});
+
+		test("the width can be typed: Enter sets it, in the pixels shown", () => {
+			press("stroke settings");
+			const field = el("stroke width value") as HTMLInputElement;
+			act(() => {
+				field.focus();
+				field.value = "16";
+				field.dispatchEvent(new Event("input", { bubbles: true }));
+			});
+			act(() => {
+				field.dispatchEvent(
+					new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+				);
+			});
+			expect(onChange).toHaveBeenLastCalledWith({ size: 8 });
+		});
+
+		test("the width can be typed in the list of the narrow bar too (R-082)", () => {
+			act(() =>
+				render(
+					<StrokeControls settings={settings} onChange={onChange} inline />,
+					root,
+				),
+			);
+			expect((el("stroke width value") as HTMLInputElement).value).toBe("4");
 		});
 
 		test("opacity is 100% when none was set", () => {

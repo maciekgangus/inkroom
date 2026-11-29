@@ -5,8 +5,11 @@ import { closeOnDismiss } from "./dismiss";
 import { Icon } from "./icon";
 import { Slider } from "./slider";
 
-/** The three ready widths of the quick settings: fine, so the middle one is comfortable to write with. */
-export const SIZES = [1, 2, 4];
+/**
+ * The three ready widths of the quick settings: fine, so the middle one is comfortable to write
+ * with, and a thick one that stands out clearly from it.
+ */
+export const SIZES = [1, 2, 8];
 
 /**
  * The width shown is this many times the width drawn: a line of 1 px reads as "2 px", so the
@@ -100,6 +103,7 @@ export function StrokeControls({ settings, onChange, inline }: Props) {
 				step={0.25 * WIDTH_SHOWN}
 				value={settings.size * WIDTH_SHOWN}
 				unit=" px"
+				editable
 				onInput={(v) => onChange({ size: v / WIDTH_SHOWN })}
 				onChange={(v) => onChange({ size: v / WIDTH_SHOWN })}
 			/>
@@ -179,6 +183,7 @@ export function StrokeControls({ settings, onChange, inline }: Props) {
 							step={0.25 * WIDTH_SHOWN}
 							value={settings.size * WIDTH_SHOWN}
 							unit=" px"
+							editable
 							onInput={(v) => onChange({ size: v / WIDTH_SHOWN })}
 							onChange={(v) => onChange({ size: v / WIDTH_SHOWN })}
 						/>
