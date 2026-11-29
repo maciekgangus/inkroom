@@ -54,13 +54,13 @@ Sprawdzenie, że obraz jest w rejestrze (pakiet jest prywatny, więc po `docker 
 ## 4. Staging: sprawdź wydanie
 
 - **Staging** (VM `inkroom-staging`, `192.168.0.52`) pobiera `:latest` **co 5 minut**, więc ok. 5 minut po zbudowaniu obrazu wydanie już tam jest. Od razu: na stagingu `sudo systemctl start inkroom-update.service`.
-- Adres: `https://inkroom-staging.lesniakmaciek.dev` (za Cloudflare Access, tylko właściciel) albo z LAN `http://192.168.0.52:8080`.
+- Adres: `https://inkroom-staging.lesniakmaciek.dev` (za Cloudflare Access, tylko właściciel). Port 8080 słucha tylko na `127.0.0.1` VM, więc z LAN go nie ma.
 - **Migracja bazy albo coś, co dotyka danych:** najpierw wgraj na staging świeżą kopię produkcji, potem sprawdź wydanie:
   ```sh
   cd ~/workdir && ./refresh-staging.sh
   ```
   Skrypt kasuje bazę stagingu i wgrywa najnowszą kopię produkcji z R2 kluczem tylko do odczytu. Produkcji nie dotyka. Nagrania lekcji nie są kopiowane.
-- Wersja na stagingu: `curl -s http://192.168.0.52:8080/api/config` (pole `version`, R-099) albo `docker compose images app`.
+- Wersja na stagingu: na VM stagingu `curl -s http://127.0.0.1:8080/api/config` (pole `version`, R-099) albo `docker compose images app`.
 
 ## 5. Promocja na produkcję
 
