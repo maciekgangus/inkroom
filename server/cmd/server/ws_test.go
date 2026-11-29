@@ -342,3 +342,57 @@ func TestWebSocketsAreCountedInTheMetrics(t *testing.T) {
 		t.Errorf("connections gauge = %d after both left, want %d", got, conns)
 	}
 }
+
+func dialURL(t *testing.T, srv *httptest.Server, path string) *websocket.Conn {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.CloseNow() })
+	return c
+}
+
+// A client that asks with ?chunks=1 gets the board as snapshot_start, chunks and snapshot_end
+// (R-120), then the list of people; each frame is counted by type.
+func TestChunkedSnapshotOverTheSocket(t *testing.T) {
+	srv, _, _ := testApp(t)
+	id := newBoard(t, srv)
+	a := dial(t, srv, id)
+	read(t, a)
+	write(t, a, stroke)
+	read(t, a)
+	start, chunk, end := metrics.WSMessageCount("snapshot_start", "out"), metrics.WSMessageCount("snapshot_chunk", "out"), metrics.WSMessageCount("snapshot_end", "out")
+
+	b := dialURL(t, srv, "/ws/"+id+"?id=b1&name=Bea&chunks=1")
+	if m := read(t, b); m["t"] != "snapshot_start" || m["total"] != 1.0 {
+		t.Fatalf("got %v, want snapshot_start of 1", m)
+	}
+	if m := read(t, b); m["t"] != "snapshot_chunk" || len(m["strokes"].([]any)) != 1 {
+		t.Fatalf("got %v, want a chunk with the stroke", m)
+	}
+	if m := read(t, b); m["t"] != "snapshot_end" {
+		t.Fatalf("got %v, want snapshot_end", m)
+	}
+	if m := read(t, b); m["t"] != "peers" {
+		t.Fatalf("got %v, want peers", m)
+	}
+	for name, before := range map[string]uint64{"snapshot_start": start, "snapshot_chunk": chunk, "snapshot_end": end} {
+		if got := metrics.WSMessageCount(name, "out") - before; got != 1 {
+			t.Errorf("%s out +%d, want +1", name, got)
+		}
+	}
+}
+
+// Only chunks=1 turns chunks on; anything else keeps the single snapshot older tabs expect.
+func TestOtherChunksValuesKeepTheSingleSnapshot(t *testing.T) {
+	srv, _, _ := testApp(t)
+	id := newBoard(t, srv)
+	for _, q := range []string{"", "?chunks=0", "?chunks=500"} {
+		if m := read(t, dialURL(t, srv, "/ws/"+id+q)); m["t"] != "snapshot" {
+			t.Fatalf("%q: got %v, want snapshot", q, m["t"])
+		}
+	}
+}

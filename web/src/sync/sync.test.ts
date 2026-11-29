@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { Board, type Stroke } from "../board/board";
+import { packedOf, packStroke } from "../board/points";
 import { type SocketLike, SyncClient } from "./sync";
+
+// The real packing, watched: a chunked snapshot must pack each chunk as it comes (R-120).
+vi.mock("../board/points", async (importOriginal) => {
+	const real = await importOriginal<typeof import("../board/points")>();
+	return { ...real, packStroke: vi.fn(real.packStroke) };
+});
 
 class FakeSocket implements SocketLike {
 	sent: Record<string, unknown>[] = [];
@@ -498,6 +505,150 @@ describe("SyncClient", () => {
 		expect((onUpdate as ReturnType<typeof vi.fn>).mock.calls.length).toBe(
 			before + 1,
 		);
+	});
+
+	describe("a snapshot in chunks (R-120)", () => {
+		const start = (total: number, background = "grid") =>
+			sock().receive({ t: "snapshot_start", background, total });
+		const chunk = (strokes: Stroke[]) =>
+			sock().receive({ t: "snapshot_chunk", strokes });
+		const end = () => sock().receive({ t: "snapshot_end" });
+		const ids = () => board.strokes.map((s) => s.id);
+		// A freehand stroke long enough to be packed into a Float32Array.
+		const long = (id: string): Stroke => ({
+			...stroke(id),
+			points: Array.from({ length: 10 }, (_, i) => [i, i, 0.5]),
+		});
+
+		test("puts the whole board on at the end, reporting the background and repainting once", () => {
+			const onBackground = vi.fn();
+			const c = new SyncClient(board, {
+				createSocket: () => {
+					const s = new FakeSocket();
+					sockets.push(s);
+					return s;
+				},
+				onUpdate,
+				onBackground,
+				schedule: () => {},
+			});
+			c.connect();
+			sock().open();
+			start(3);
+			chunk([stroke("1"), stroke("2")]);
+			chunk([stroke("3")]);
+			expect(ids()).toEqual([]); // nothing half-loaded is shown
+			expect(onUpdate).not.toHaveBeenCalled();
+			end();
+			expect(ids()).toEqual(["1", "2", "3"]);
+			expect(onBackground).toHaveBeenCalledWith("grid");
+			expect(onUpdate).toHaveBeenCalledTimes(1);
+		});
+
+		test("an empty board is a start and an end", () => {
+			connectAndJoin([stroke("1")]);
+			sock().drop();
+			vi.advanceTimersByTime(10_000);
+			sock().open();
+			start(0);
+			end();
+			expect(ids()).toEqual([]);
+		});
+
+		test("packs the points of each chunk as soon as it arrives", () => {
+			sock().open();
+			start(2);
+			vi.mocked(packStroke).mockClear();
+			chunk([long("1")]);
+			expect(vi.mocked(packStroke).mock.calls.map(([s]) => s.id)).toEqual([
+				"1",
+			]);
+			chunk([long("2")]);
+			end();
+			expect(board.strokes.every((s) => packedOf(s))).toBe(true);
+			expect(board.get("1")?.points).toEqual(long("1").points);
+		});
+
+		test("changes arriving during the snapshot are applied after it", () => {
+			connectAndJoin([stroke("0")]);
+			const updates = vi.mocked(onUpdate).mock.calls.length;
+			start(2);
+			chunk([stroke("1"), stroke("2")]);
+			sock().receive({ t: "add", stroke: stroke("3", 3, "other") });
+			sock().receive({ t: "remove", id: "1" });
+			sock().receive({
+				t: "update",
+				stroke: { ...stroke("2"), color: "#f00" },
+			});
+			expect(ids()).toEqual(["0"]); // the old board stays until the end
+			expect(vi.mocked(onUpdate).mock.calls.length).toBe(updates);
+			end();
+			expect(ids()).toEqual(["2", "3"]);
+			expect(board.get("2")?.color).toBe("#f00");
+			expect(vi.mocked(onUpdate).mock.calls.length).toBe(updates + 1);
+		});
+
+		test("a connection lost in the middle throws the half-received snapshot away", () => {
+			sock().open();
+			start(2);
+			chunk([stroke("1")]);
+			sock().receive({ t: "add", stroke: stroke("7", 7, "other") });
+			sock().drop();
+			vi.advanceTimersByTime(10_000);
+			sock().open();
+			start(1);
+			chunk([stroke("2")]);
+			end();
+			expect(ids()).toEqual(["2"]);
+		});
+
+		test("a new start begins the snapshot again", () => {
+			sock().open();
+			start(2);
+			chunk([stroke("1")]);
+			start(1);
+			chunk([stroke("2")]);
+			end();
+			expect(ids()).toEqual(["2"]);
+		});
+
+		test("chunks or an end without a start are ignored", () => {
+			connectAndJoin([stroke("1")]);
+			chunk([stroke("2")]);
+			end();
+			expect(ids()).toEqual(["1"]);
+		});
+
+		test("operations made offline are sent after the end, not before", () => {
+			connectAndJoin();
+			sock().drop();
+			board.addStroke(stroke("5"));
+			vi.advanceTimersByTime(10_000);
+			sock().open();
+			start(1);
+			chunk([stroke("1")]);
+			expect(sock().sent).toEqual([]);
+			end();
+			expect(sock().sent).toEqual([{ t: "add", stroke: stroke("5") }]);
+			expect(ids()).toEqual(["1", "5"]);
+		});
+
+		test("a recorded lesson sees the snapshot as one message (R-113)", () => {
+			const seen: { t: string; strokes?: unknown }[] = [];
+			client.setTap((m, outgoing) => {
+				if (!outgoing) seen.push(m);
+			});
+			sock().open();
+			start(2);
+			chunk([stroke("1")]);
+			chunk([stroke("2")]);
+			end();
+			expect(seen.map((m) => m.t)).toEqual(["snapshot"]);
+			expect((seen[0].strokes as Stroke[]).map((s) => s.id)).toEqual([
+				"1",
+				"2",
+			]);
+		});
 	});
 
 	describe("a full board", () => {

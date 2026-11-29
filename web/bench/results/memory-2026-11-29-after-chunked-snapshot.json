@@ -1,0 +1,225 @@
+{
+	"date": "2026-11-29T22:17:19.945Z",
+	"window": [1600, 900],
+	"chromium": "158.0.8127.18",
+	"sizes": {
+		"5000": {
+			"id": "b7a63be9134666bce2fd6af1337aee42",
+			"n": 5000,
+			"parsedOnly": {
+				"count": 5000,
+				"textBytes": 22684288,
+				"heapString": 74388,
+				"anonString": 46977024,
+				"heapParsed": 49368296,
+				"anonParsed": 53886976
+			},
+			"load": {
+				"snapshotBytes": 22685811,
+				"loadMs": 2070,
+				"heapPeakTotal": 43847680
+			},
+			"home": {
+				"heap": 7247496,
+				"heapTotal": 8003584,
+				"rendererRss": 280317952,
+				"rendererAnon": 78671872,
+				"gpuRss": 131506176,
+				"gpuAnon": 18466816
+			},
+			"homePanFrames": {
+				"n": 120,
+				"p50": 16.7,
+				"p95": 16.8,
+				"max": 33.3,
+				"over33ms": 2
+			},
+			"homeAfterPan": {
+				"heap": 7682612,
+				"heapTotal": 8265728,
+				"rendererRss": 311607296,
+				"rendererAnon": 79216640,
+				"gpuRss": 152903680,
+				"gpuAnon": 19609600
+			},
+			"zoomOut": {
+				"heap": 8452876,
+				"heapTotal": 8790016,
+				"rendererRss": 288174080,
+				"rendererAnon": 86337536,
+				"gpuRss": 131207168,
+				"gpuAnon": 18485248
+			},
+			"zoomOutPanFrames": {
+				"n": 120,
+				"p50": 16.7,
+				"p95": 466.7,
+				"max": 616.7,
+				"over33ms": 35
+			},
+			"eraseHitMs": {
+				"n": 624,
+				"p50": 0.1,
+				"p95": 0.2,
+				"max": 6.2,
+				"over33ms": 0
+			},
+			"afterSweeps": {
+				"heap": 9269884,
+				"heapTotal": 9838592,
+				"rendererRss": 329605120,
+				"rendererAnon": 97839104,
+				"gpuRss": 149135360,
+				"gpuAnon": 19632128
+			},
+			"beforeEraseAll": {
+				"heap": 8343536,
+				"heapTotal": 8790016,
+				"rendererRss": 287137792,
+				"rendererAnon": 85106688,
+				"gpuRss": 131059712,
+				"gpuAnon": 18475008
+			},
+			"remainingBeforeEraseAll": 4877,
+			"eraseAllMs": 212,
+			"afterEraseAll": {
+				"heap": 8241400,
+				"heapTotal": 8925184,
+				"rendererRss": 325148672,
+				"rendererAnon": 92073984,
+				"gpuRss": 147832832,
+				"gpuAnon": 18049024
+			},
+			"remainingAfterEraseAll": 0,
+			"afterUndo": {
+				"heap": 11576824,
+				"heapTotal": 14168064,
+				"rendererRss": 375304192,
+				"rendererAnon": 142716928,
+				"gpuRss": 146329600,
+				"gpuAnon": 17815552
+			},
+			"afterNextStep": {
+				"heap": 10294100,
+				"heapTotal": 18993152,
+				"rendererRss": 355700736,
+				"rendererAnon": 143122432,
+				"gpuRss": 147451904,
+				"gpuAnon": 18372608
+			}
+		},
+		"20000": {
+			"id": "69bea05adacba912d827bff994ce1f23",
+			"n": 20000,
+			"parsedOnly": {
+				"count": 20000,
+				"textBytes": 90562296,
+				"heapString": 74388,
+				"anonString": 183345152,
+				"heapParsed": 196902320,
+				"anonParsed": 208875520
+			},
+			"load": {
+				"snapshotBytes": 90568240,
+				"loadMs": 6050,
+				"heapPeakTotal": 54448128
+			},
+			"home": {
+				"heap": 18398984,
+				"heapTotal": 18894848,
+				"rendererRss": 336494592,
+				"rendererAnon": 134852608,
+				"gpuRss": 130482176,
+				"gpuAnon": 18495488
+			},
+			"homePanFrames": {
+				"n": 120,
+				"p50": 16.7,
+				"p95": 33.3,
+				"max": 83.3,
+				"over33ms": 6
+			},
+			"homeAfterPan": {
+				"heap": 18984272,
+				"heapTotal": 19419136,
+				"rendererRss": 369725440,
+				"rendererAnon": 137261056,
+				"gpuRss": 152629248,
+				"gpuAnon": 19650560
+			},
+			"zoomOut": {
+				"heap": 23636796,
+				"heapTotal": 23949312,
+				"rendererRss": 394698752,
+				"rendererAnon": 163547136,
+				"gpuRss": 147988480,
+				"gpuAnon": 18489344
+			},
+			"zoomOutPanFrames": {
+				"n": 120,
+				"p50": 733.4,
+				"p95": 1133.3,
+				"max": 1283.2,
+				"over33ms": 119
+			},
+			"eraseHitMs": {
+				"n": 624,
+				"p50": 0.2,
+				"p95": 0.4,
+				"max": 1.4,
+				"over33ms": 0
+			},
+			"afterSweeps": {
+				"heap": 24186640,
+				"heapTotal": 24997888,
+				"rendererRss": 407629824,
+				"rendererAnon": 175376384,
+				"gpuRss": 147423232,
+				"gpuAnon": 17305600
+			},
+			"beforeEraseAll": {
+				"heap": 23528944,
+				"heapTotal": 23949312,
+				"rendererRss": 392757248,
+				"rendererAnon": 162691072,
+				"gpuRss": 148361216,
+				"gpuAnon": 18495488
+			},
+			"remainingBeforeEraseAll": 19865,
+			"eraseAllMs": 594,
+			"afterEraseAll": {
+				"heap": 29117004,
+				"heapTotal": 35622912,
+				"rendererRss": 245002240,
+				"rendererAnon": 185239552,
+				"gpuRss": 149143552,
+				"gpuAnon": 18348032
+			},
+			"remainingAfterEraseAll": 15867,
+			"afterUndo": {
+				"heap": 32149920,
+				"heapTotal": 33140736,
+				"rendererRss": 453042176,
+				"rendererAnon": 221878272,
+				"gpuRss": 147378176,
+				"gpuAnon": 17602560
+			},
+			"afterNextStep": {
+				"heap": 19080556,
+				"heapTotal": 25137152,
+				"rendererRss": 330452992,
+				"rendererAnon": 146618368,
+				"gpuRss": 148140032,
+				"gpuAnon": 17487872
+			}
+		}
+	},
+	"empty": {
+		"heap": 2942216,
+		"heapTotal": 3284992,
+		"rendererRss": 253300736,
+		"rendererAnon": 56528896,
+		"gpuRss": 131321856,
+		"gpuAnon": 18481152
+	}
+}

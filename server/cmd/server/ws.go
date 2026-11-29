@@ -55,6 +55,9 @@ func (a *app) serveWS(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	client := room.NewClient(sendBuffer)
+	// A client that asks for it gets the board in small frames (R-120); the size of a frame is the
+	// server's to choose.
+	client.Chunks = r.URL.Query().Get("chunks") == "1"
 	user, loggedIn := a.auth.User(r)
 	// Who is connecting, so the others can see who is on the board (R-046).
 	// The Administrator is told apart by a ticket the admin panel signed, never by the name given.
@@ -96,7 +99,9 @@ func (a *app) serveWS(w http.ResponseWriter, r *http.Request) {
 	go func() {
 		defer cancel()
 		defer logx.Recover("ws-writer") // a panic here would otherwise take the whole process down
-		for msg := range client.Send {
+		// One frame at a time, in order: a snapshot is encoded here, outside the room's lock, and
+		// every frame gets its own write timeout.
+		for msg := range client.Frames() {
 			metrics.WSMessage(metrics.DirOut, msg) // counted when handed to the socket
 			wctx, wcancel := context.WithTimeout(ctx, writeTimeout)
 			err := conn.Write(wctx, websocket.MessageText, msg)

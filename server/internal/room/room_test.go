@@ -1,34 +1,24 @@
 package room
 
 import (
-	"encoding/json"
 	"strings"
 	"testing"
 )
 
 func recv(t *testing.T, c *Client) map[string]any {
 	t.Helper()
-	select {
-	case b, ok := <-c.Send:
-		if !ok {
-			t.Fatal("client channel closed")
-		}
-		var m map[string]any
-		if err := json.Unmarshal(b, &m); err != nil {
-			t.Fatalf("bad json %q: %v", b, err)
-		}
-		return m
-	default:
-		t.Fatal("expected a message, got none")
-		return nil
+	fs := frames(t, c)
+	if len(fs) != 1 {
+		t.Fatalf("expected one message, got %d: %v", len(fs), fs)
 	}
+	return fs[0]
 }
 
 // closed reports whether c's queue has been closed, i.e. the client was dropped.
 func closed(c *Client) bool {
 	for {
 		select {
-		case _, ok := <-c.Send:
+		case _, ok := <-c.send:
 			if !ok {
 				return true
 			}
@@ -41,8 +31,8 @@ func closed(c *Client) bool {
 func none(t *testing.T, c *Client) {
 	t.Helper()
 	select {
-	case b := <-c.Send:
-		t.Fatalf("unexpected message: %s", b)
+	case it := <-c.send:
+		t.Fatalf("unexpected message: %s (snapshot %v)", it.msg, it.snap != nil)
 	default:
 	}
 }

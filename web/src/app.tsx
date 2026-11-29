@@ -185,7 +185,7 @@ function BoardPage({
 	const name = ticket ? ADMIN_NAME : account ? account.username : guestName;
 	const connect = useMemo(() => {
 		const scheme = location.protocol === "https:" ? "wss" : "ws";
-		const url = `${scheme}://${location.host}/ws/${id}?name=${encodeURIComponent(name ?? "")}&id=${encodeURIComponent(authorId)}${ticket ? `&admin=${encodeURIComponent(ticket)}` : ""}`;
+		const url = `${scheme}://${location.host}/ws/${id}?name=${encodeURIComponent(name ?? "")}&id=${encodeURIComponent(authorId)}${ticket ? `&admin=${encodeURIComponent(ticket)}` : ""}&chunks=1`;
 		return () => createSocket(url);
 	}, [id, name, authorId, ticket, createSocket]);
 

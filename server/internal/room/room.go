@@ -5,6 +5,7 @@ package room
 import (
 	"encoding/json"
 	"errors"
+	"iter"
 	"sort"
 	"strings"
 	"sync"
@@ -18,10 +19,15 @@ const maxIDLen = 64
 // maxNameLen is the longest participant name kept, in characters.
 const maxNameLen = 40
 
-// Client is one connected participant. Messages for it are queued on Send.
+// Client is one connected participant. What goes out to it is queued in order and read with
+// Frames.
 type Client struct {
-	// Send carries outgoing JSON messages; it is closed when the client is dropped.
-	Send chan []byte
+	// send carries what goes out, in order; it is closed when the client is dropped.
+	send chan outgoing
+
+	// Chunks says the client takes the board in small frames (snapshot_start, snapshot_chunk,
+	// snapshot_end; R-120, ADR 0033) instead of one snapshot message. Set it before Join.
+	Chunks bool
 
 	// ID and Name say who is behind the connection; they are empty for an anonymous client.
 	// Only identified clients are listed to the others as participants (R-046).
@@ -75,19 +81,56 @@ func (c *Client) SetPerson(person string, owner bool) {
 	c.Person, c.Owner = person, owner
 }
 
-// NewClient returns a client whose outgoing queue holds up to buffer messages.
+// outgoing is one item of a client's queue: a ready message, or a snapshot of the board that is
+// encoded only when it is sent, so a whole board takes one place in the queue.
+type outgoing struct {
+	msg  []byte
+	snap *snapshot
+}
+
+// NewClient returns a client whose outgoing queue holds up to buffer messages. A snapshot of the
+// board counts as one message, however big the board.
 func NewClient(buffer int) *Client {
-	return &Client{Send: make(chan []byte, buffer)}
+	return &Client{send: make(chan outgoing, buffer)}
+}
+
+// Frames yields the client's outgoing messages in the order they were queued, until the client
+// is dropped. A snapshot of the board is encoded here, outside the room's lock, one frame at a
+// time; a yielded slice is valid only until the next one is asked for.
+func (c *Client) Frames() iter.Seq[[]byte] {
+	return func(yield func([]byte) bool) {
+		for it := range c.send {
+			if !c.emit(it, yield) {
+				return
+			}
+		}
+	}
+}
+
+// emit yields the frames of one queued item; it reports false once yield asks to stop.
+func (c *Client) emit(it outgoing, yield func([]byte) bool) bool {
+	switch {
+	case it.snap == nil:
+		return yield(it.msg)
+	case c.Chunks:
+		return it.snap.chunks(yield)
+	default:
+		return yield(it.snap.whole())
+	}
 }
 
 func (c *Client) drop() {
-	c.once.Do(func() { close(c.Send) })
+	c.once.Do(func() { close(c.send) })
 }
 
 // trySend queues msg without blocking; it reports false if the queue is full.
 func (c *Client) trySend(msg []byte) bool {
+	return c.queue(outgoing{msg: msg})
+}
+
+func (c *Client) queue(it outgoing) bool {
 	select {
-	case c.Send <- msg:
+	case c.send <- it:
 		return true
 	default:
 		return false
@@ -218,7 +261,7 @@ func (r *Room) Join(c *Client) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.clients[c] = newPresence()
-	if !c.trySend(r.snapshotLocked()) {
+	if !c.queue(outgoing{snap: r.snapshotLocked()}) {
 		r.leaveLocked(c)
 		return
 	}
@@ -332,7 +375,7 @@ func (r *Room) Handle(c *Client, raw []byte) error {
 		if !r.canDraw(c) {
 			// Its screen already shows the change: send the truth back (not for live strokes).
 			if m.T != "live" {
-				c.trySend(r.snapshotLocked())
+				c.queue(outgoing{snap: r.snapshotLocked()})
 			}
 			return nil
 		}
@@ -634,20 +677,6 @@ func (r *Room) peersLocked() []byte {
 		return peers[i].ID < peers[j].ID
 	})
 	b, _ := json.Marshal(map[string]any{"t": "peers", "peers": peers})
-	return b
-}
-
-func (r *Room) snapshotLocked() []byte {
-	entries := make([]entry, 0, len(r.strokes))
-	for _, e := range r.strokes {
-		entries = append(entries, e)
-	}
-	sort.Slice(entries, func(i, j int) bool { return entries[i].seq < entries[j].seq })
-	strokes := make([]json.RawMessage, len(entries))
-	for i, e := range entries {
-		strokes[i] = e.raw
-	}
-	b, _ := json.Marshal(map[string]any{"t": "snapshot", "strokes": strokes, "background": r.background})
 	return b
 }
 

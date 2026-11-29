@@ -1357,6 +1357,19 @@ describe("App", () => {
 			expect(createSocket).not.toHaveBeenCalled();
 		});
 
+		test("the board socket asks for the snapshot in chunks (R-120)", async () => {
+			mockApi({
+				"GET /api/me": LOGGED_IN,
+				[`GET /api/boards/${ID}`]: { body: { id: ID, name: "Matma" } },
+			});
+			const createSocket = vi.fn((_url: string) => fakeSocket());
+			await mount({ path: `/b/${ID}`, createSocket });
+			await vi.waitFor(() => expect(createSocket).toHaveBeenCalledOnce());
+			const url = new URL(createSocket.mock.calls[0][0]);
+			expect(url.pathname).toBe(`/ws/${ID}`);
+			expect(url.searchParams.get("chunks")).toBe("1");
+		});
+
 		describe("entering as the Administrator with a ticket from the admin panel (R-065)", () => {
 			const ticket = "?admin=123.abcdef";
 
