@@ -414,7 +414,7 @@ Każdy tag `vX.Y.Z` trafia najpierw na **staging**, a na produkcję dopiero po p
 |---|---|---|
 | Obraz | `INKROOM_TAG=stable` | bez `INKROOM_TAG` (`:latest`) |
 | Aktualizacja | o 4:00 | co 5 minut (`staging/inkroom-update-staging.conf`) |
-| Adres | `inkroom.lesniakmaciek.dev` | `staging.inkroom.lesniakmaciek.dev`, za Cloudflare Access |
+| Adres | `inkroom.lesniakmaciek.dev` | `inkroom-staging.lesniakmaciek.dev`, za Cloudflare Access |
 | Kopie bazy (R2) | bucket produkcji | **osobny** bucket stagingu |
 | Nagrania (S3) | bucket produkcji | **osobny** bucket albo dysk VM |
 | Renderer | według potrzeby | wyłączony (`COMPOSE_PROFILES=` puste) |
@@ -422,11 +422,11 @@ Każdy tag `vX.Y.Z` trafia najpierw na **staging**, a na produkcję dopiero po p
 
 ### Jednorazowo w Cloudflare i Google
 
-1. **R2:** dwa nowe buckety (np. `inkroom-staging-backups` i `inkroom-staging-recordings`) z tokenem Object Read & Write tylko do nich, oraz **osobny token Object Read only** do bucketu z kopiami **produkcji** (dla `refresh-staging.sh`).
-2. **Tunel:** Zero Trust, Networks, Tunnels: nowy tunel (własny token, nie produkcji!) z hostname `staging.inkroom.lesniakmaciek.dev` na `http://app:8080`.
-3. **Access:** aplikacja Access na `staging.inkroom.lesniakmaciek.dev` (cała domena), polityka tylko z Twoim e-mailem. Staging ma prawdziwe dane z produkcji, więc nie może być publiczny.
-4. **Turnstile:** w widżecie dopisz hostname stagingu (albo na stagingu klucze testowe Turnstile).
-5. **Google OAuth:** w kliencie OAuth dopisz `https://staging.inkroom.lesniakmaciek.dev/api/auth/google/callback` do adresów przekierowania (albo zostaw Google puste: przycisk zniknie).
+1. **R2:** dwa nowe buckety (np. `inkroom-staging-backups` i `inkroom-staging-recordings`) z tokenem Object Read & Write tylko do nich, oraz **osobny token Object Read only** do bucketu z kopiami **produkcji** (dla `refresh-staging.sh`). Na obu bucketach reguła cyklu życia kasuje stare pliki (kopie po 3 dniach, nagrania po 7), żeby produkcja i staging razem zmieściły się w darmowych 10 GB R2.
+2. **Tunel:** Zero Trust, Networks, Tunnels: nowy tunel (własny token, nie produkcji!) z hostname `inkroom-staging.lesniakmaciek.dev` na `http://app:8080`. Tylko jeden poziom subdomeny: darmowy certyfikat obejmuje `*.lesniakmaciek.dev`, a nie `*.inkroom.lesniakmaciek.dev`.
+3. **Access:** aplikacja Access na `inkroom-staging.lesniakmaciek.dev` (cała domena), polityka tylko z Twoim e-mailem. Staging ma prawdziwe dane z produkcji, więc nie może być publiczny.
+4. **Turnstile:** nic do zmiany, widżet ma domenę `lesniakmaciek.dev`, która obejmuje też subdomeny.
+5. **Google OAuth:** w kliencie OAuth dopisz `https://inkroom-staging.lesniakmaciek.dev/api/auth/google/callback` do adresów przekierowania (albo zostaw Google puste: przycisk zniknie).
 
 ### Na VM stagingu
 

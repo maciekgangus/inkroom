@@ -1,6 +1,6 @@
 # Wydawanie nowej wersji aplikacji (obraz i tagi)
 
-Krótko: **merge do `main` niczego nie wdraża.** Tag `vX.Y.Z` buduje obraz, który w ciągu 5 minut ląduje na **stagingu** (`staging.inkroom.lesniakmaciek.dev`). Na **produkcję** idzie dopiero po ręcznej **promocji** (`gh workflow run promote`), w nocy albo od razu (ADR 0014, ADR 0035).
+Krótko: **merge do `main` niczego nie wdraża.** Tag `vX.Y.Z` buduje obraz, który w ciągu 5 minut ląduje na **stagingu** (`inkroom-staging.lesniakmaciek.dev`). Na **produkcję** idzie dopiero po ręcznej **promocji** (`gh workflow run promote`), w nocy albo od razu (ADR 0014, ADR 0035).
 
 ```
 merge do main ──► tag vX.Y.Z ──► :latest ──► staging (co 5 min) ──► sprawdzasz
@@ -54,7 +54,7 @@ Sprawdzenie, że obraz jest w rejestrze (pakiet jest prywatny, więc po `docker 
 ## 4. Staging: sprawdź wydanie
 
 - **Staging** (VM `inkroom-staging`, `192.168.0.52`) pobiera `:latest` **co 5 minut**, więc ok. 5 minut po zbudowaniu obrazu wydanie już tam jest. Od razu: na stagingu `sudo systemctl start inkroom-update.service`.
-- Adres: `https://staging.inkroom.lesniakmaciek.dev` (za Cloudflare Access, tylko właściciel) albo z LAN `http://192.168.0.52:8080`.
+- Adres: `https://inkroom-staging.lesniakmaciek.dev` (za Cloudflare Access, tylko właściciel) albo z LAN `http://192.168.0.52:8080`.
 - **Migracja bazy albo coś, co dotyka danych:** najpierw wgraj na staging świeżą kopię produkcji, potem sprawdź wydanie:
   ```sh
   cd ~/workdir && ./refresh-staging.sh
