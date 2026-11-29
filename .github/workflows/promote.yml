@@ -51,8 +51,13 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
         run: |
-          set -eu
-          digest() { docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' | jq -r .digest; }
+          # pipefail: the default shell is `bash -e`, so a missing image would pass through jq as "".
+          set -eu -o pipefail
+          # The digest of an image, or a failure when there is none (never an empty string).
+          digest() {
+            d=$(docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' | jq -r .digest)
+            case "$d" in sha256:*) echo "$d" ;; *) return 1 ;; esac
+          }
           {
             echo "## Promocja $VERSION na produkcję"
             echo
@@ -71,7 +76,9 @@ jobs:
               echo "$image:stable już jest $VERSION ($new)"
             else
               # Keep the outgoing :stable for a rollback before moving the tag.
-              [ "$old" != "-" ] && docker buildx imagetools create --tag "$image:stable-previous" "$image@$old"
+              if [ "$old" != "-" ]; then
+                docker buildx imagetools create --tag "$image:stable-previous" "$image@$old"
+              fi
               docker buildx imagetools create --tag "$image:stable" "$image@$new"
             fi
             short() { echo "${1#sha256:}" | cut -c1-12; }
