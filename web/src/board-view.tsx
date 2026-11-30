@@ -85,6 +85,11 @@ const VIEW_SETTLE_MS = 200;
 
 const ZOOM_STEP = 1.25;
 const LINE_HEIGHT_PX = 16;
+/** A press of a finger or the pen this short and still is a tap; two close together a double tap (R-126). */
+const TAP_MS = 300;
+const TAP_SLOP = 10;
+const DOUBLE_TAP_MS = 400;
+const DOUBLE_TAP_SLOP = 30;
 
 interface Props {
 	/** The board's id, needed to upload and load its images. */
@@ -551,12 +556,18 @@ export function BoardView({
 		setOverTurn.current = (v) => {
 			overTurn = v;
 		};
+		/** Whether the pointer rests on the sheet of the plane in graph mode (R-126). */
+		let overGraph = false;
 		applyCursor.current = () => {
-			const want = toolCursor(
-				settings.tool,
-				controller.panning,
-				controller.rotating || overTurn,
-			);
+			const want = controller.graphDragging
+				? "grabbing"
+				: overGraph
+					? "grab"
+					: toolCursor(
+							settings.tool,
+							controller.panning,
+							controller.rotating || overTurn,
+						);
 			if (want === shownCursor) return;
 			shownCursor = want;
 			live.style.cursor = want;
@@ -781,17 +792,83 @@ export function BoardView({
 		addEventListener("online", alive);
 		addEventListener("pageshow", alive);
 
+		/** Fingers that went down on the sheet in graph mode move its graph, not the board (R-126). */
+		const graphTouches = new Map<number, [number, number]>();
+		const moveGraph = () => {
+			if (graphTouches.size > 0)
+				controller.graphPoints([...graphTouches.values()]);
+			else {
+				controller.graphRelease();
+				bump();
+			}
+		};
+		/** A finger or the pen pressed, and the last short tap: a second tap close by is a double tap. */
+		let tapDown: { id: number; x: number; y: number; t: number } | null = null;
+		let lastTap: { x: number; y: number; t: number } | null = null;
+		/** A double tap with a finger or the pen on a plane puts it in graph mode (R-126). */
+		const tapped = (e: PointerEvent) => {
+			const d = tapDown;
+			tapDown = null;
+			if (
+				!d ||
+				d.id !== e.pointerId ||
+				e.timeStamp - d.t > TAP_MS ||
+				Math.hypot(e.clientX - d.x, e.clientY - d.y) > TAP_SLOP
+			)
+				return;
+			const prev = lastTap;
+			lastTap = { x: e.clientX, y: e.clientY, t: e.timeStamp };
+			if (
+				!prev ||
+				e.timeStamp - prev.t > DOUBLE_TAP_MS ||
+				Math.hypot(e.clientX - prev.x, e.clientY - prev.y) > DOUBLE_TAP_SLOP
+			)
+				return;
+			lastTap = null;
+			if (
+				settings.tool === "select" &&
+				controller.enterGraphAt(e.clientX, e.clientY)
+			)
+				bump();
+		};
 		const down = (e: PointerEvent) => {
 			penDown = true;
+			if (e.pointerType !== "mouse")
+				tapDown = {
+					id: e.pointerId,
+					x: e.clientX,
+					y: e.clientY,
+					t: e.timeStamp,
+				};
 			if (e.pointerType === "pen") gestures.penSeen();
-			if (e.pointerType === "touch") return gestures.down(e);
+			if (e.pointerType === "touch") {
+				// In graph mode a finger on the sheet, and every finger after it, moves the graph.
+				if (
+					graphTouches.size > 0 ||
+					(!gestures.active &&
+						gestures.fingerAllowed &&
+						controller.overGraph(e.clientX, e.clientY))
+				) {
+					graphTouches.set(e.pointerId, [e.clientX, e.clientY]);
+					moveGraph();
+					return;
+				}
+				return gestures.down(e);
+			}
 			live.setPointerCapture(e.pointerId);
 			controller.pointerDown(e);
 			applyCursor.current();
 		};
 		const move = (e: PointerEvent) => {
 			if (e.pointerType === "pen") gestures.penSeen(); // also while it hovers
-			if (e.pointerType === "touch") return gestures.move(e);
+			if (e.pointerType === "touch") {
+				if (graphTouches.has(e.pointerId)) {
+					graphTouches.set(e.pointerId, [e.clientX, e.clientY]);
+					moveGraph();
+					return;
+				}
+				return gestures.move(e);
+			}
 			// Mouse and pen are shared as a cursor, also while hovering without pressing.
 			const [x, y] = viewport.toWorld(e.clientX, e.clientY);
 			lastPointer = [x, y];
@@ -806,6 +883,7 @@ export function BoardView({
 				userMovedView();
 			}
 			setOverTurn.current(controller.overRotate(e.clientX, e.clientY));
+			overGraph = controller.overGraph(e.clientX, e.clientY);
 			applyCursor.current(); // a safety net: whichever way the tool changed, it shows
 		};
 		const leave = (e: PointerEvent) => {
@@ -817,13 +895,24 @@ export function BoardView({
 		const up = (e: PointerEvent) => {
 			penDown = false;
 			if (e.pointerType === "pen") gestures.penSeen();
-			if (e.pointerType === "touch") return gestures.up(e);
+			if (e.pointerType === "touch") {
+				const graph = graphTouches.delete(e.pointerId);
+				if (graph) moveGraph();
+				else gestures.up(e);
+				tapped(e);
+				return;
+			}
 			controller.pointerUp(e);
+			if (e.pointerType === "pen") tapped(e);
 			applyCursor.current();
 		};
 		const cancel = (e: PointerEvent) => {
 			penDown = false;
-			if (e.pointerType === "touch") return gestures.cancel(e);
+			tapDown = null;
+			if (e.pointerType === "touch") {
+				if (graphTouches.delete(e.pointerId)) return moveGraph();
+				return gestures.cancel(e);
+			}
 			controller.pointerCancel(e);
 			applyCursor.current();
 		};
@@ -836,6 +925,15 @@ export function BoardView({
 				changed();
 				return;
 			}
+			// In graph mode the wheel over the sheet zooms the graph, not the board (R-126).
+			if (
+				controller.zoomGraph(
+					e.clientX,
+					e.clientY,
+					wheelZoomFactor(e.deltaY, e.deltaMode),
+				)
+			)
+				return;
 			zoomAnim.current.to(
 				zoomAnim.current.target() * wheelZoomFactor(e.deltaY, e.deltaMode),
 				e.clientX,
@@ -845,8 +943,13 @@ export function BoardView({
 		const prevent = (e: Event) => e.preventDefault();
 		// A middle-button press would start the browser's autoscroll instead of panning the board.
 		const dblclick = (e: MouseEvent) => {
-			if (settings.tool === "select")
-				controller.editTextAt(e.clientX, e.clientY);
+			if (settings.tool !== "select") return;
+			// A text is edited; a plane shows its graph to be moved around (R-126).
+			if (
+				!controller.editTextAt(e.clientX, e.clientY) &&
+				controller.enterGraphAt(e.clientX, e.clientY)
+			)
+				bump();
 		};
 		const middle = (e: MouseEvent) => {
 			if (e.button === 1) e.preventDefault();
@@ -921,6 +1024,11 @@ export function BoardView({
 		};
 		const key = (e: KeyboardEvent) => {
 			if (typing(e)) return; // typing, not undoing the board
+			if (e.key === "Escape" && controller.graphId) {
+				controller.exitGraph(); // the plane keeps its frame again (R-126)
+				e.preventDefault();
+				return;
+			}
 			if (
 				!e.repeat &&
 				applyToolShortcut(e, settings, () => controller.select(null))
@@ -1072,7 +1180,10 @@ export function BoardView({
 	useEffect(() => {
 		if (toolSeen.current === settings.tool) return;
 		toolSeen.current = settings.tool;
-		if (settings.tool !== "select") ctl.current?.clearHover();
+		if (settings.tool !== "select") {
+			ctl.current?.clearHover();
+			ctl.current?.exitGraph(); // graph mode belongs to the select tool (R-126)
+		}
 	});
 
 	// The ink colours depend on the theme (black and white swap in dark mode).
@@ -1684,6 +1795,18 @@ export function BoardView({
 					total={pdfJob.total}
 					onCancel={() => pdfAbort.current?.abort()}
 				/>
+			)}
+			{ctl.current?.graphId && settings.tool === "select" && (
+				<div class="toast notice graph-bar" role="status">
+					<span>Przeciągnij, aby przesunąć wykres</span>
+					<button
+						type="button"
+						class="toast-undo"
+						onClick={() => ctl.current?.exitGraph()}
+					>
+						Gotowe
+					</button>
+				</div>
 			)}
 			{pdfNote && (
 				<div class="toast notice" role="status">
