@@ -397,16 +397,31 @@ describe("the coordinate plane's own settings (R-084)", () => {
 			showAxes: true,
 			numbering: "numbers",
 			fns: [],
+			view: [0, 0],
 		});
 		expect(
-			planeOf([{ ...plane, cell: 80, grid: false, showAxes: false }]),
+			planeOf([
+				{ ...plane, cell: 80, grid: false, showAxes: false, view: [2, -1] },
+			]),
 		).toEqual({
 			cell: 80,
 			grid: false,
 			showAxes: false,
 			numbering: "numbers",
 			fns: [],
+			view: [2, -1],
 		});
+	});
+
+	test("the view of its graph is kept within a limit, and the origin in the middle is not stored (R-126)", () => {
+		expect(applyStyle(plane, { view: [2.5, -1] }).view).toEqual([2.5, -1]);
+		expect(applyStyle(plane, { view: [1e9, -1e9] }).view).toEqual([
+			10000, -10000,
+		]);
+		const moved = { ...plane, view: [3, 4] } as Stroke;
+		expect(applyStyle(moved, { view: [0, 0] }).view).toBeUndefined();
+		expect(applyStyle(plane, { view: [Number.NaN, 1] }).view).toBeUndefined();
+		expect(applyStyle(rect, { view: [1, 1] }).view).toBeUndefined();
 	});
 });
 
