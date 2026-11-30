@@ -353,6 +353,13 @@ describe("Toolbar", () => {
 		expect(onRedo).toHaveBeenCalledOnce();
 	});
 
+	test("undo and redo buttons show their shortcuts in tooltips", () => {
+		const title = (label: string) =>
+			(root.querySelector(`[aria-label="${label}"]`) as HTMLElement).title;
+		expect(title("undo")).toBe("Cofnij (Ctrl+Z)");
+		expect(title("redo")).toBe("Ponów (Ctrl+Y / Ctrl+Shift+Z)");
+	});
+
 	test("keeps colour and size in place, dimmed, while something is selected (the panel owns them then)", () => {
 		expect(root.querySelector('[aria-label="size 8"]')).not.toBeNull();
 		act(() =>
