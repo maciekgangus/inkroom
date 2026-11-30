@@ -17,6 +17,7 @@ import {
 	formatMonthTitle,
 	monthMatrix,
 	sameDay,
+	unionRange,
 	weekStart,
 } from "./grid";
 import { LessonDetails } from "./lesson-details";
@@ -41,22 +42,28 @@ const VIEW_KEY = "inkroom.calendarView";
 const startOfDay = (d: Date) =>
 	new Date(d.getFullYear(), d.getMonth(), d.getDate());
 
-/** The range the current view needs from the range-based calendar API (R-104). */
-function neededRange(view: View, cursor: Date): { from: Date; to: Date } {
-	if (view === "month") {
-		const m = monthMatrix(cursor);
-		return { from: m[0][0], to: addDays(m[5][6], 1) };
-	}
-	if (view === "week") {
-		const s = weekStart(cursor);
-		return { from: s, to: addDays(s, 7) };
-	}
-	if (view === "day") {
-		const s = startOfDay(cursor);
-		return { from: s, to: addDays(s, 1) };
-	}
+/** The 90-day "upcoming" window, so the list and unavailability always have their data. */
+function listRange(): { from: Date; to: Date } {
 	const now = startOfDay(new Date());
 	return { from: addDays(now, -7), to: addDays(now, 90) };
+}
+
+/** The range the current view needs from the range-based calendar API (R-104), always plus the upcoming window. */
+function neededRange(view: View, cursor: Date): { from: Date; to: Date } {
+	let r: { from: Date; to: Date };
+	if (view === "month") {
+		const m = monthMatrix(cursor);
+		r = { from: m[0][0], to: addDays(m[5][6], 1) };
+	} else if (view === "week") {
+		const s = weekStart(cursor);
+		r = { from: s, to: addDays(s, 7) };
+	} else if (view === "day") {
+		const s = startOfDay(cursor);
+		r = { from: s, to: addDays(s, 1) };
+	} else {
+		r = listRange();
+	}
+	return unionRange(r, listRange());
 }
 
 const readView = (): View => {

@@ -28,6 +28,9 @@ interface Props {
 
 interface Down {
 	day: Date;
+	/** Where the pointer went down. */
+	y0: number;
+	/** The latest pointer position. */
 	y: number;
 	moved: boolean;
 }
@@ -68,17 +71,18 @@ export function TimeGrid({
 
 	const onPointerDown = (day: Date) => (e: PointerEvent) => {
 		if (e.button !== 0 && e.pointerType === "mouse") return;
-		down.current = { day, y: yOf(e.clientY), moved: false };
+		const y = yOf(e.clientY);
+		down.current = { day, y0: y, y, moved: false };
 		if (e.pointerType === "mouse") {
 			(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-			setDrag({ dayKey: dayKey(day), y0: down.current.y, y1: down.current.y });
+			setDrag({ dayKey: dayKey(day), y0: y, y1: y });
 		}
 	};
 	const onPointerMove = (e: PointerEvent) => {
 		const d = down.current;
 		if (!d) return;
 		const y = yOf(e.clientY);
-		if (Math.abs(y - d.y) > TAP_PX) d.moved = true;
+		if (Math.abs(y - d.y0) > TAP_PX) d.moved = true;
 		d.y = y;
 		if (drag && e.pointerType === "mouse") {
 			setDrag({ ...drag, y1: y });
@@ -90,25 +94,25 @@ export function TimeGrid({
 		setDrag(null);
 		if (!d) return;
 		const y = yOf(e.clientY);
-		const { h, m } = yToTime(Math.min(d.y, y));
-		const start = snapDown(
-			new Date(d.day.getFullYear(), d.day.getMonth(), d.day.getDate(), h, m),
-		);
-		if (d.moved && e.pointerType === "mouse") {
-			// Drag: the dragged range, at least 15 minutes.
-			const t1 = yToTime(Math.max(d.y, y));
-			let end = new Date(
+		const at = (yy: number) => {
+			const { h, m } = yToTime(yy);
+			return new Date(
 				d.day.getFullYear(),
 				d.day.getMonth(),
 				d.day.getDate(),
-				t1.h,
-				t1.m,
+				h,
+				m,
 			);
-			end = snapDown(end);
+		};
+		if (d.moved && e.pointerType === "mouse") {
+			// Drag: the dragged range, snapped, at least 15 minutes.
+			const start = snapDown(at(Math.min(d.y0, y)));
+			let end = snapDown(at(Math.max(d.y0, y)));
 			if (end <= start) end = new Date(start.getTime() + 15 * 60000);
 			onCreate(start, end);
 		} else if (!d.moved) {
 			// Click or tap: one hour from the tapped slot.
+			const start = snapDown(at(Math.min(d.y0, y)));
 			onCreate(start, new Date(start.getTime() + 60 * 60000));
 		}
 		// moved && touch: the finger scrolled the grid — nothing to create.
@@ -130,14 +134,14 @@ export function TimeGrid({
 			<div
 				class="cal-time-body"
 				ref={bodyRef}
-				style={{ height: 24 * HOUR_HEIGHT }}
+				style={{ height: `${24 * HOUR_HEIGHT}px` }}
 			>
 				<div class="cal-time-gutter">
 					{HOURS.map((h) => (
 						<div
 							class="cal-hour-label"
 							key={h}
-							style={{ top: h * HOUR_HEIGHT }}
+							style={{ top: `${h * HOUR_HEIGHT}px` }}
 						>
 							{h === 0 ? "" : `${String(h).padStart(2, "0")}:00`}
 						</div>
@@ -165,14 +169,14 @@ export function TimeGrid({
 								<div
 									class="cal-hour-line"
 									key={h}
-									style={{ top: h * HOUR_HEIGHT }}
+									style={{ top: `${h * HOUR_HEIGHT}px` }}
 								/>
 							))}
 							{isToday && (
 								<div
 									class="cal-now-line"
 									style={{
-										top: (now.getHours() + now.getMinutes() / 60) * HOUR_HEIGHT,
+										top: `${(now.getHours() + now.getMinutes() / 60) * HOUR_HEIGHT}px`,
 									}}
 								/>
 							)}
@@ -180,8 +184,8 @@ export function TimeGrid({
 								<div
 									class="cal-drag"
 									style={{
-										top: Math.min(drag.y0, drag.y1),
-										height: Math.max(4, Math.abs(drag.y1 - drag.y0)),
+										top: `${Math.min(drag.y0, drag.y1)}px`,
+										height: `${Math.max(4, Math.abs(drag.y1 - drag.y0))}px`,
 									}}
 								/>
 							)}
@@ -194,8 +198,8 @@ export function TimeGrid({
 										key={l.id}
 										class={`cal-block cal-ev-${l.status}`}
 										style={{
-											top,
-											height: Math.max(18, height),
+											top: `${top}px`,
+											height: `${Math.max(18, height)}px`,
 											left: `${(lane.lane * 100) / lane.lanes}%`,
 											width: `${100 / lane.lanes}%`,
 										}}

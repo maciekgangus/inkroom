@@ -203,6 +203,21 @@ export function blockGeom(
 	return { top, height: Math.max(0, ((m1 - m0) / 60) * hourHeight) };
 }
 
+/**
+ * Union of two ranges, clamped to the server's 400-day calendar limit (R-104 API). The calendar
+ * always loads the visible range plus the 90-day "upcoming" window, so the list and the
+ * unavailability section have their data in every view.
+ */
+export function unionRange(
+	a: { from: Date; to: Date },
+	b: { from: Date; to: Date },
+): { from: Date; to: Date } {
+	const from = new Date(Math.min(a.from.getTime(), b.from.getTime()));
+	const to = new Date(Math.max(a.to.getTime(), b.to.getTime()));
+	const maxTo = new Date(from.getTime() + 400 * DAY_MS);
+	return { from, to: to > maxTo ? maxTo : to };
+}
+
 /** The value of a `datetime-local` input for a local date: "2026-11-05T09:05". */
 export function toLocalInput(d: Date): string {
 	return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;

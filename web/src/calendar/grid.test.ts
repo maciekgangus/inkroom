@@ -16,6 +16,7 @@ import {
 	snapDown,
 	timeToY,
 	toLocalInput,
+	unionRange,
 	weekdayNames,
 	weekStart,
 	yToTime,
@@ -191,6 +192,26 @@ describe("labels (R-130)", () => {
 	});
 	test("toLocalInput is the datetime-local value", () => {
 		expect(toLocalInput(new Date(2026, 10, 5, 9, 5))).toBe("2026-11-05T09:05");
+	});
+});
+
+describe("unionRange (R-130)", () => {
+	test("merges overlapping and disjoint ranges", () => {
+		const u = unionRange(
+			{ from: new Date(2026, 10, 1), to: new Date(2026, 10, 30) },
+			{ from: new Date(2026, 11, 5), to: new Date(2027, 1, 20) },
+		);
+		expect(u.from).toEqual(new Date(2026, 10, 1));
+		expect(u.to).toEqual(new Date(2027, 1, 20));
+	});
+	test("clamps to the 400-day server limit", () => {
+		const u = unionRange(
+			{ from: new Date(2026, 0, 1), to: new Date(2026, 0, 31) },
+			{ from: new Date(2027, 0, 1), to: new Date(2027, 5, 1) },
+		);
+		expect(u.to.getTime() - u.from.getTime()).toBeLessThanOrEqual(
+			400 * 24 * 3600 * 1000,
+		);
 	});
 });
 
