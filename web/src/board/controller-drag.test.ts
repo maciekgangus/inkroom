@@ -71,6 +71,49 @@ describe("dragging on a layer of its own (performance)", () => {
 		board.onOp = (op) => ops.push(op);
 	});
 
+	describe("the inside of the selection's frame (R-127)", () => {
+		// r1 and r3 together: frame (100,100)-(650,200); (500,180) is empty, below r2.
+		test("a drag on its empty inside moves the selection, as one undo step", () => {
+			c.select(["r1", "r3"]);
+			c.pointerDown(ev(500, 180));
+			c.pointerMove(ev(540, 200));
+			c.pointerUp(ev(540, 200));
+			expect(get("r1").points[0].slice(0, 2)).toEqual([140, 120]);
+			expect(get("r3").points[0].slice(0, 2)).toEqual([640, 120]);
+			expect(get("r2").points[0].slice(0, 2)).toEqual([400, 100]);
+			expect(c.selection.map((s) => s.id).sort()).toEqual(["r1", "r3"]);
+			board.undo("me");
+			expect(get("r1").points[0].slice(0, 2)).toEqual([100, 100]);
+			expect(get("r3").points[0].slice(0, 2)).toEqual([600, 100]);
+		});
+
+		test("a click on its empty inside, without moving, still lets go of the selection", () => {
+			c.select(["r1", "r3"]);
+			c.pointerDown(ev(500, 180));
+			c.pointerUp(ev(500, 180));
+			expect(c.selection).toEqual([]);
+			expect(ops).toEqual([]);
+		});
+
+		test("with Shift it still draws a frame that adds to the selection", () => {
+			c.select(["r1", "r3"]);
+			c.pointerDown({ ...ev(500, 180), shiftKey: true });
+			c.pointerMove({ ...ev(380, 90), shiftKey: true });
+			c.pointerUp({ ...ev(380, 90), shiftKey: true });
+			expect(c.selection.map((s) => s.id).sort()).toEqual(["r1", "r2", "r3"]);
+			expect(get("r1").points[0].slice(0, 2)).toEqual([100, 100]);
+		});
+
+		test("outside the frame an empty drag lets go and draws a frame, as before", () => {
+			c.select(["r1"]);
+			c.pointerDown(ev(500, 180));
+			c.pointerMove(ev(540, 200));
+			c.pointerUp(ev(540, 200));
+			expect(c.selection).toEqual([]);
+			expect(get("r1").points[0].slice(0, 2)).toEqual([100, 100]);
+		});
+	});
+
 	test("moving hands the renderer the originals and the offset, and leaves the board alone", () => {
 		c.select(["r1", "r2"]);
 		c.pointerDown(ev(150, 150));

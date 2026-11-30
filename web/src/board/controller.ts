@@ -147,7 +147,14 @@ type Vec = [number, number];
 
 /** A gesture in progress on the selection; `drafts` is the preview currently on the board. */
 type Edit =
-	| { mode: "move"; start: Vec; originals: Stroke[]; drafts: Stroke[] }
+	| {
+			mode: "move";
+			start: Vec;
+			originals: Stroke[];
+			drafts: Stroke[];
+			/** Pressed on the empty inside of the frame: a click without moving lets go (R-127). */
+			fromFrame?: boolean;
+	  }
 	| {
 			mode: "scale";
 			originals: Stroke[];
@@ -1510,6 +1517,22 @@ export class Controller {
 			if (!this.selectedIds.includes(hit.id)) this.select(hit.id);
 			const now = this.selection;
 			this.edit = { mode: "move", start: p, originals: now, drafts: now };
+		} else if (
+			frame &&
+			!e.shiftKey &&
+			!e.ctrlKey &&
+			!e.metaKey &&
+			pointInFrame(frame, p)
+		) {
+			// The empty inside of the frame grabs the selection too, so a drawing with a hollow
+			// middle can be taken where it was pasted (R-127).
+			this.edit = {
+				mode: "move",
+				start: p,
+				originals: sel,
+				drafts: sel,
+				fromFrame: true,
+			};
 		} else {
 			if (!e.shiftKey) this.select(null);
 			if (e.ctrlKey || e.metaKey) {
@@ -1753,7 +1776,9 @@ export class Controller {
 		);
 		if (unchanged) {
 			this.renderer.setDrag?.(null);
-			this.showFrame(); // pressed and released without really moving: bring the frame back
+			// A click on the empty inside of the frame lets go, as a click beside it does.
+			if (edit.mode === "move" && edit.fromFrame) this.select(null);
+			else this.showFrame(); // pressed and released without really moving: bring the frame back
 			return;
 		}
 		// Put the originals back, then record the change once: one undo step, one update each.
