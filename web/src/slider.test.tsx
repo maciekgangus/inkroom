@@ -1,4 +1,5 @@
 import { render } from "preact";
+import { act } from "preact/test-utils";
 import { describe, expect, test, vi } from "vitest";
 import { Slider } from "./slider";
 
@@ -74,5 +75,107 @@ describe("Slider steps", () => {
 		expect(mountStep(17, 0.25).querySelector(".value")?.textContent).toBe(
 			"17 px",
 		);
+	});
+});
+
+describe("Slider typed value (R-031, R-038)", () => {
+	const mountTyped = (value: number, editable = true) => {
+		const root = document.createElement("div");
+		document.body.replaceChildren(root);
+		const onInput = vi.fn();
+		const onChange = vi.fn();
+		act(() =>
+			render(
+				<Slider
+					label="width"
+					min={0.5}
+					max={100}
+					step={0.5}
+					value={value}
+					unit=" px"
+					editable={editable}
+					onInput={onInput}
+					onChange={onChange}
+				/>,
+				root,
+			),
+		);
+		const field = root.querySelector(
+			'input[aria-label="width value"]',
+		) as HTMLInputElement | null;
+		return { root, field, onInput, onChange };
+	};
+	const type = (field: HTMLInputElement, text: string) =>
+		act(() => {
+			field.focus();
+			field.value = text;
+			field.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+	const key = (field: HTMLInputElement, k: string) =>
+		act(() => {
+			field.dispatchEvent(
+				new KeyboardEvent("keydown", { key: k, bubbles: true }),
+			);
+		});
+
+	test("is only a number to read unless asked for", () => {
+		const { root, field } = mountTyped(16, false);
+		expect(field).toBeNull();
+		expect(root.querySelector(".value")?.textContent).toBe("16 px");
+	});
+
+	test("shows the current value in a field, with the unit next to it", () => {
+		const { root, field } = mountTyped(16);
+		expect(field?.value).toBe("16");
+		expect(field?.getAttribute("inputmode")).toBe("decimal");
+		expect(root.querySelector(".value")?.textContent).toBe(" px");
+	});
+
+	test("Enter sets the typed value once, a decimal comma too", () => {
+		const { field, onChange, onInput } = mountTyped(16);
+		type(field as HTMLInputElement, "12,5");
+		expect(onChange).not.toHaveBeenCalled();
+		key(field as HTMLInputElement, "Enter");
+		expect(onChange).toHaveBeenCalledOnce();
+		expect(onChange).toHaveBeenCalledWith(12.5);
+		expect(onInput).not.toHaveBeenCalled();
+	});
+
+	test("leaving the field sets the typed value", () => {
+		const { field, onChange } = mountTyped(16);
+		type(field as HTMLInputElement, "30");
+		act(() => field?.blur());
+		expect(onChange).toHaveBeenCalledOnce();
+		expect(onChange).toHaveBeenCalledWith(30);
+	});
+
+	test("a value outside the slider's range is clamped to it", () => {
+		const big = mountTyped(16);
+		type(big.field as HTMLInputElement, "500");
+		key(big.field as HTMLInputElement, "Enter");
+		expect(big.onChange).toHaveBeenCalledWith(100);
+		const small = mountTyped(16);
+		type(small.field as HTMLInputElement, "0");
+		key(small.field as HTMLInputElement, "Enter");
+		expect(small.onChange).toHaveBeenCalledWith(0.5);
+	});
+
+	test("Escape brings back the value and sets nothing", () => {
+		const { field, onChange } = mountTyped(16);
+		type(field as HTMLInputElement, "40");
+		key(field as HTMLInputElement, "Escape");
+		expect(field?.value).toBe("16");
+		act(() => field?.blur());
+		expect(onChange).not.toHaveBeenCalled();
+	});
+
+	test("an empty field, not a number or the same value sets nothing", () => {
+		for (const text of ["", "abc", "16"]) {
+			const { field, onChange } = mountTyped(16);
+			type(field as HTMLInputElement, text);
+			key(field as HTMLInputElement, "Enter");
+			expect(onChange).not.toHaveBeenCalled();
+			expect(field?.value).toBe("16");
+		}
 	});
 });

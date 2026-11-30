@@ -1,3 +1,4 @@
+import { useState } from "preact/hooks";
 import { clamp } from "./board/clamp";
 import { Icon, type IconName } from "./icon";
 
@@ -10,6 +11,7 @@ export function Slider({
 	step = 1,
 	value,
 	unit,
+	editable,
 	onInput,
 	onChange,
 }: {
@@ -22,6 +24,11 @@ export function Slider({
 	step?: number;
 	value: number;
 	unit: string;
+	/**
+	 * The value can be typed (R-031, R-038): Enter or leaving the field sets it once, through
+	 * `onChange`, clamped to the range; Escape brings the old value back.
+	 */
+	editable?: boolean;
 	onInput: (v: number) => void;
 	onChange: (v: number) => void;
 }) {
@@ -29,6 +36,17 @@ export function Slider({
 	// is drawn to that point: `--p` is the position along that travel (see the CSS).
 	const span = max - min;
 	const p = span > 0 ? clamp((value - min) / span, 0, 1) : 0;
+	const shown = String(Number(value.toFixed(2)));
+	// What is being typed; null when the field shows the value.
+	const [draft, setDraft] = useState<string | null>(null);
+	const commit = (text: string) => {
+		setDraft(null);
+		// A Polish keyboard types a decimal comma.
+		const typed = Number(text.replace(",", "."));
+		if (text === shown || text.trim() === "" || !Number.isFinite(typed)) return;
+		const v = clamp(typed, min, max);
+		if (v !== value) onChange(v);
+	};
 	return (
 		<label class="slider">
 			{icon && (
@@ -48,7 +66,25 @@ export function Slider({
 				onChange={(e) => onChange(Number(e.currentTarget.value))}
 			/>
 			<span class="value">
-				{Number(value.toFixed(2))}
+				{editable ? (
+					<input
+						class="slider-field"
+						type="text"
+						inputMode="decimal"
+						aria-label={`${label} value`}
+						value={draft ?? shown}
+						onFocus={(e) => e.currentTarget.select()}
+						onInput={(e) => setDraft(e.currentTarget.value)}
+						onBlur={(e) => commit(e.currentTarget.value)}
+						onKeyDown={(e) => {
+							if (e.key === "Escape") e.currentTarget.value = shown;
+							if (e.key === "Enter" || e.key === "Escape")
+								e.currentTarget.blur();
+						}}
+					/>
+				) : (
+					shown
+				)}
 				{unit}
 			</span>
 		</label>

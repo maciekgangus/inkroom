@@ -36,8 +36,8 @@ describe("Toolbar", () => {
 		expect(SIZES).toHaveLength(3);
 	});
 
-	test("the ready widths: 1, 2 and 4 px drawn, shown as 2, 4 and 8", () => {
-		expect(SIZES).toEqual([1, 2, 4]); // shown as 2, 4 and 8 px
+	test("the ready widths: 1, 2 and 8 px drawn, shown as 2, 4 and 16", () => {
+		expect(SIZES).toEqual([1, 2, 8]); // shown as 2, 4 and 16 px
 	});
 
 	test("tool buttons show an icon and a Polish tooltip instead of a text label", () => {
@@ -354,7 +354,7 @@ describe("Toolbar", () => {
 	});
 
 	test("keeps colour and size in place, dimmed, while something is selected (the panel owns them then)", () => {
-		expect(root.querySelector('[aria-label="size 4"]')).not.toBeNull();
+		expect(root.querySelector('[aria-label="size 8"]')).not.toBeNull();
 		act(() =>
 			render(
 				<Toolbar
@@ -367,7 +367,7 @@ describe("Toolbar", () => {
 			),
 		);
 		expect(root.querySelector('[aria-label^="color "]')).not.toBeNull();
-		expect(root.querySelector('[aria-label="size 4"]')).not.toBeNull();
+		expect(root.querySelector('[aria-label="size 8"]')).not.toBeNull();
 		expect(root.querySelectorAll(".group.dimmed").length).toBe(2);
 		expect(root.querySelector('[aria-label="select"]')).not.toBeNull();
 		expect(root.querySelector('[aria-label="undo"]')).not.toBeNull();
@@ -486,7 +486,7 @@ describe("Toolbar", () => {
 		for (const label of [
 			"size 1",
 			"size 2",
-			"size 4",
+			"size 8",
 			"stroke settings",
 			"line style",
 		])
@@ -506,7 +506,7 @@ describe("Toolbar", () => {
 				root,
 			),
 		);
-		expect(root.querySelector('[aria-label="size 4"]')).not.toBeNull();
+		expect(root.querySelector('[aria-label="size 8"]')).not.toBeNull();
 		expect(root.querySelector(".group.dimmed")).not.toBeNull();
 	});
 

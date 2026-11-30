@@ -635,12 +635,44 @@ describe("PropertiesPanel", () => {
 		const s = slider("prop size") as HTMLInputElement;
 		// the number shown is twice the width drawn (the scale of the pens)
 		expect(s.value).toBe("14");
-		expect(root.querySelector(".slider .value")?.textContent).toBe("14 px");
+		expect(
+			(root.querySelector('[aria-label="prop size value"]') as HTMLInputElement)
+				.value,
+		).toBe("14");
+		expect(root.querySelector(".slider .value")?.textContent).toBe(" px");
 		move(s, 46, "input");
 		expect(onPreview).toHaveBeenLastCalledWith({ size: 23 });
 		expect(onChange).not.toHaveBeenCalled();
 		move(s, 46, "change");
 		expect(onChange).toHaveBeenCalledWith({ size: 23 });
+	});
+
+	test("the width can be typed, and Enter commits it once without a preview (one undo step)", () => {
+		document.body.replaceChildren(root);
+		act(() => mount([{ ...rect, size: 7 }]));
+		const field = root.querySelector(
+			'[aria-label="prop size value"]',
+		) as HTMLInputElement;
+		act(() => {
+			field.focus();
+			field.value = "20";
+			field.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		act(() => {
+			field.dispatchEvent(
+				new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+			);
+		});
+		expect(onChange).toHaveBeenCalledOnce();
+		expect(onChange).toHaveBeenCalledWith({ size: 10 });
+		expect(onPreview).not.toHaveBeenCalled();
+	});
+
+	test("a text's font size stays a number to read", () => {
+		mount([{ ...text, fontSize: 30 }]);
+		expect(
+			root.querySelector('[aria-label="prop font size value"]'),
+		).toBeNull();
 	});
 
 	test("the opacity slider is in percent", () => {
@@ -960,7 +992,7 @@ describe("the object menu in the language of the wide bar", () => {
 		const { root, onChange } = show([
 			{ ...base, kind: "line", size: 2, points: pts([0, 0], [5, 5]) } as Stroke,
 		]);
-		for (const s of [1, 2, 4])
+		for (const s of [1, 2, 8])
 			expect(
 				root.querySelector(`[aria-label="prop size ${s}"] .dot`),
 			).not.toBeNull();
@@ -970,9 +1002,9 @@ describe("the object menu in the language of the wide bar", () => {
 				?.getAttribute("aria-pressed"),
 		).toBe("true");
 		act(() =>
-			(root.querySelector('[aria-label="prop size 4"]') as HTMLElement).click(),
+			(root.querySelector('[aria-label="prop size 8"]') as HTMLElement).click(),
 		);
-		expect(onChange).toHaveBeenLastCalledWith({ size: 4 });
+		expect(onChange).toHaveBeenLastCalledWith({ size: 8 });
 		expect(
 			show([text]).root.querySelector('[aria-label="prop size 1"]'),
 		).toBeNull();
