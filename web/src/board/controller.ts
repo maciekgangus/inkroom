@@ -147,7 +147,16 @@ type Vec = [number, number];
 
 /** A gesture in progress on the selection; `drafts` is the preview currently on the board. */
 type Edit =
-	| { mode: "move"; start: Vec; originals: Stroke[]; drafts: Stroke[] }
+	| {
+			mode: "move";
+			start: Vec;
+			originals: Stroke[];
+			drafts: Stroke[];
+			/** Pressed on the empty inside of the frame: a click without moving lets go (R-127). */
+			fromFrame?: boolean;
+			/** The picture pressed on there, which a click selects as it would beside the frame (R-128). */
+			tap?: Tap;
+	  }
 	| {
 			mode: "scale";
 			originals: Stroke[];
@@ -1011,8 +1020,8 @@ export class Controller {
 	}
 
 	/**
-	 * Adds copies of the clipboard on top, as one undo step, and selects them. Their top-left
-	 * corner lands on `at` (board coordinates), or a little below and right of the originals.
+	 * Adds copies of the clipboard on top, as one undo step, and selects them. Their middle lands
+	 * on `at` (board coordinates, R-127), or they go a little below and right of the originals.
 	 * Returns the new ids (empty if the clipboard is empty).
 	 */
 	paste(at?: [number, number]): string[] {
@@ -1086,8 +1095,10 @@ export class Controller {
 		if (source.length === 0) return [];
 		let box: Rect | null = null;
 		for (const s of source) box = unionRect(box, worldBounds(s));
-		const { minX: left, minY: top } = box as Rect;
-		const [dx, dy] = at ? [at[0] - left, at[1] - top] : [20, 20];
+		const { minX, minY, maxX, maxY } = box as Rect;
+		const [dx, dy] = at
+			? [at[0] - (minX + maxX) / 2, at[1] - (minY + maxY) / 2]
+			: [20, 20];
 		const copies = source.map((s) => ({
 			...translateEl(s, dx, dy),
 			id: this.newId(),
@@ -1520,6 +1531,23 @@ export class Controller {
 			if (!this.selectedIds.includes(hit.id)) this.select(hit.id);
 			const now = this.selection;
 			this.edit = { mode: "move", start: p, originals: now, drafts: now };
+		} else if (
+			frame &&
+			!e.shiftKey &&
+			!e.ctrlKey &&
+			!e.metaKey &&
+			pointInFrame(frame, p)
+		) {
+			// The empty inside of the frame grabs the selection too, so a drawing with a hollow
+			// middle can be taken where it was pasted (R-127).
+			this.edit = {
+				mode: "move",
+				start: p,
+				originals: sel,
+				drafts: sel,
+				fromFrame: true,
+				tap,
+			};
 		} else {
 			if (!e.shiftKey) this.select(null);
 			if (e.ctrlKey || e.metaKey) {
@@ -1775,7 +1803,11 @@ export class Controller {
 		);
 		if (unchanged) {
 			this.renderer.setDrag?.(null);
-			this.showFrame(); // pressed and released without really moving: bring the frame back
+			// A click on the inside of the frame does what it does beside it: lets go, or selects the
+			// picture under it (R-128).
+			if (edit.mode === "move" && edit.fromFrame)
+				this.select(edit.tap ? edit.tap.id : null);
+			else this.showFrame(); // pressed and released without really moving: bring the frame back
 			return;
 		}
 		// Put the originals back, then record the change once: one undo step, one update each.

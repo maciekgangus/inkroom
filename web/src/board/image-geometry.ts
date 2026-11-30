@@ -41,13 +41,15 @@ export function defaultSize(
 	return { w: naturalW * k, h: naturalH * k };
 }
 
-/** Top-left corner that centres an image of `size` in the view. */
+/** Top-left corner that centres an image of `size` on `at` (R-127), or in the view without it. */
 export function placeCentered(
 	size: { w: number; h: number },
 	view: Rect,
+	at?: [number, number],
 ): [number, number] {
-	return [
-		(view.minX + view.maxX) / 2 - size.w / 2,
-		(view.minY + view.maxY) / 2 - size.h / 2,
+	const [x, y] = at ?? [
+		(view.minX + view.maxX) / 2,
+		(view.minY + view.maxY) / 2,
 	];
+	return [x - size.w / 2, y - size.h / 2];
 }
