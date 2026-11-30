@@ -1006,8 +1006,8 @@ export class Controller {
 	}
 
 	/**
-	 * Adds copies of the clipboard on top, as one undo step, and selects them. Their top-left
-	 * corner lands on `at` (board coordinates), or a little below and right of the originals.
+	 * Adds copies of the clipboard on top, as one undo step, and selects them. Their middle lands
+	 * on `at` (board coordinates, R-127), or they go a little below and right of the originals.
 	 * Returns the new ids (empty if the clipboard is empty).
 	 */
 	paste(at?: [number, number]): string[] {
@@ -1081,8 +1081,10 @@ export class Controller {
 		if (source.length === 0) return [];
 		let box: Rect | null = null;
 		for (const s of source) box = unionRect(box, worldBounds(s));
-		const { minX: left, minY: top } = box as Rect;
-		const [dx, dy] = at ? [at[0] - left, at[1] - top] : [20, 20];
+		const { minX, minY, maxX, maxY } = box as Rect;
+		const [dx, dy] = at
+			? [at[0] - (minX + maxX) / 2, at[1] - (minY + maxY) / 2]
+			: [20, 20];
 		const copies = source.map((s) => ({
 			...translateEl(s, dx, dy),
 			id: this.newId(),

@@ -295,8 +295,13 @@ export function BoardView({
 			// private mode: the choice is just not remembered
 		}
 	};
-	/** Adds a picked, pasted or dropped image to the board (set up by the effect below). */
-	const insertImage = useRef<(file: Blob) => void>(() => {});
+	/**
+	 * Adds a picked, pasted or dropped image to the board, centred on `at` or in the view (set up
+	 * by the effect below).
+	 */
+	const insertImage = useRef<(file: Blob, at?: [number, number]) => void>(
+		() => {},
+	);
 	/** Puts the pages of a picked or dropped PDF on the board (set up by the effect below). */
 	const startPdf = useRef<(file: File) => void>(() => {});
 	const pdfAbort = useRef<AbortController | null>(null);
@@ -341,6 +346,8 @@ export function BoardView({
 	const pasteClip = useRef<(clip: ParsedClip, at?: [number, number]) => void>(
 		() => {},
 	);
+	/** Pastes what was copied on this board, centred on `at` (set up by the effect below). */
+	const pasteCopied = useRef<(at: [number, number]) => void>(() => {});
 	/** Shows the cursor of the active tool on the board (set up by the effect below). */
 	const applyCursor = useRef<() => void>(() => {});
 	const setOverTurn = useRef<(over: boolean) => void>(() => {});
@@ -720,7 +727,7 @@ export function BoardView({
 			}
 		};
 
-		insertImage.current = async (file) => {
+		insertImage.current = async (file, at) => {
 			if (ctl.current?.readOnly) return;
 			setImageError("");
 			try {
@@ -734,6 +741,7 @@ export function BoardView({
 				const [x, y] = placeCentered(
 					size,
 					viewport.worldRect(innerWidth, innerHeight),
+					at,
 				);
 				controller.addImage(src, {
 					minX: x,
@@ -770,8 +778,21 @@ export function BoardView({
 				setImageError(e instanceof Error ? e.message : "Nie udało się wkleić");
 			}
 		};
-		/** Where the pointer last was on the board: pasted elements land there. */
-		let lastPointer: [number, number] | undefined;
+		pasteCopied.current = (at) => {
+			if (controller.paste(at).length === 0) return;
+			settings.tool = "select"; // the copies are selected, ready to move (R-127)
+			bump();
+		};
+		/** Where the mouse or pen is over the board, on the screen; null once it has left it. */
+		let pointer: { x: number; y: number } | null = null;
+		/**
+		 * Where a paste lands (R-127): under the pointer while it is over the board, otherwise in
+		 * the middle of the view. Read at the paste, so a view moved since then still counts.
+		 */
+		const pasteAt = (): [number, number] =>
+			pointer
+				? viewport.toWorld(pointer.x, pointer.y)
+				: viewport.toWorld(innerWidth / 2, innerHeight / 2);
 		/** The text of the last copy made here, to know our own copy when it comes back. */
 		let lastCopy = "";
 
@@ -871,7 +892,7 @@ export function BoardView({
 			}
 			// Mouse and pen are shared as a cursor, also while hovering without pressing.
 			const [x, y] = viewport.toWorld(e.clientX, e.clientY);
-			lastPointer = [x, y];
+			pointer = { x: e.clientX, y: e.clientY };
 			sync.cursorMove(x, y);
 			controller.pointerMove(e);
 			controller.pointerHover(e); // at rest in the select tool: what a click would grab (R-112)
@@ -888,6 +909,7 @@ export function BoardView({
 		};
 		const leave = (e: PointerEvent) => {
 			if (e.pointerType !== "touch") {
+				pointer = null;
 				sync.cursorHide();
 				controller.clearHover(); // the cursor left the board: no hover left hanging (R-112)
 			}
@@ -959,13 +981,14 @@ export function BoardView({
 				(e.target as HTMLElement | null)?.tagName ?? "",
 			);
 		const pasteNow = (e: ClipboardEvent) => {
+			const at = pasteAt();
 			const item = Array.from(e.clipboardData?.items ?? []).find((i) =>
 				i.type.startsWith("image/"),
 			);
 			const file = item?.getAsFile();
 			if (file) {
 				e.preventDefault();
-				insertImage.current(file);
+				insertImage.current(file, at);
 				return;
 			}
 			// Elements copied on a board, on this one or another, travel as JSON text (R-035).
@@ -974,19 +997,19 @@ export function BoardView({
 			// checking every point of it, which takes seconds for a big selection.
 			if (text !== "" && text === lastCopy && controller.hasClipboard) {
 				e.preventDefault();
-				controller.paste(lastPointer);
+				pasteCopied.current(at);
 				return;
 			}
 			const clip = parseClipboard(text);
 			if (clip) {
 				e.preventDefault();
-				pasteClip.current(clip, lastPointer);
+				pasteClip.current(clip, at);
 				return;
 			}
 			// Nothing of ours in the system clipboard: paste what was copied on this board.
 			if (controller.hasClipboard) {
 				e.preventDefault();
-				controller.paste(lastPointer);
+				pasteCopied.current(at);
 			}
 		};
 		const paste = (e: ClipboardEvent) => {
@@ -1211,26 +1234,27 @@ export function BoardView({
 		!!navigator.clipboard?.read;
 	/**
 	 * Pastes from the system clipboard (R-035): a picture, or elements copied on a board as JSON,
-	 * here or elsewhere; failing that, what was last copied on this board.
+	 * here or elsewhere; failing that, what was last copied on this board. It is centred on `at`,
+	 * the point right-clicked, or in the middle of the view (R-127).
 	 */
 	const pasteFromClipboard = async (at?: [number, number]) => {
 		if (pasteBusy()) return;
 		pasteDone();
 		setImageError("");
+		const where = at ?? viewport.toWorld(innerWidth / 2, innerHeight / 2);
 		const internal = () => {
-			const ctrl = ctl.current;
-			if (!ctrl?.hasClipboard) return false;
-			ctrl.paste(at);
+			if (!ctl.current?.hasClipboard) return false;
+			pasteCopied.current(where);
 			return true;
 		};
 		try {
 			for (const item of await navigator.clipboard.read()) {
 				const type = item.types.find((t) => t.startsWith("image/"));
-				if (type) return insertImage.current(await item.getType(type));
+				if (type) return insertImage.current(await item.getType(type), where);
 				if (item.types.includes("text/plain")) {
 					const text = await (await item.getType("text/plain")).text();
 					const clip = parseClipboard(text);
-					if (clip) return pasteClip.current(clip, at);
+					if (clip) return pasteClip.current(clip, where);
 				}
 			}
 			if (!internal())
@@ -1279,7 +1303,9 @@ export function BoardView({
 			icon: "paste",
 			disabled: !ctrl.hasClipboard && !canReadClipboard,
 			onSelect: () =>
-				canReadClipboard ? pasteFromClipboard(menu.at) : ctrl.paste(menu.at),
+				canReadClipboard
+					? pasteFromClipboard(menu.at)
+					: pasteCopied.current(menu.at),
 		};
 		if (!menu.onObject) {
 			return [
