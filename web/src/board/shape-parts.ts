@@ -34,6 +34,8 @@ export interface PlaneOptions {
 	axisWidth: number;
 	/** The x axis is in multiples of π, its cells a twelfth of π (R-084). */
 	pi?: boolean;
+	/** The point of the plane in the middle of the sheet (R-126); missing means the origin. */
+	view?: [number, number];
 }
 
 /** The size of a cell of a coordinate plane, in board units. */
@@ -592,10 +594,12 @@ export interface PlaneLook {
 const planeNumber = (n: number): string => (n < 0 ? `\u2212${-n}` : String(n));
 
 /**
- * A coordinate plane (R-084), a sheet of graph paper: a grid of cells from the middle with every
- * second line a little stronger, axes with filled arrow heads and numbers through the middle, and
- * the x and y at their tips. Stretching the box adds cells; their size stays. The sheet itself
- * (its frame, the heads, the text) is in `plane`; the renderer paints it.
+ * A coordinate plane (R-084), a sheet of graph paper: a grid of cells from the origin with every
+ * second line a little stronger, axes with filled arrow heads and numbers through the origin, and
+ * the x and y at their tips. Stretching the box adds cells; their size stays. The origin is the
+ * middle unless the view shows another point of the plane there (R-126); an axis that leaves the
+ * sheet is not drawn, and its numbers stay along the nearer edge. The sheet itself (its frame, the
+ * heads, the text) is in `plane`; the renderer paints it.
  */
 function planeParts(
 	b: Box,
@@ -614,20 +618,35 @@ function planeParts(
 	const cluster: Vec[][] = [];
 	// In π mode the cells along x are a twelfth of π and every sixth line, a half π, is stronger.
 	const dx = options.pi ? (Math.PI * step) / 12 : step;
+	const [vx, vy] = options.view ?? [0, 0];
+	// Where the origin of the plane is on the board (it may be off the sheet).
+	const ox = b.cx - vx * step;
+	const oy = b.cy + vy * step;
+	// The heads sit a little in from the edge; the axes stop under them.
+	const a = Math.min(clamp(6 + 2 * options.axisWidth, 8, 18), b.w / 6, b.h / 6);
+	// An axis is drawn while it is on the sheet, clear of its edges by half a head.
+	const xAxis = options.axes && oy >= b.y0 + a / 2 && oy <= b.y1 - a / 2;
+	const yAxis = options.axes && ox >= b.x0 + a / 2 && ox <= b.x1 - a / 2;
+	/** The whole numbers i with `o + i * d` between `lo` and `hi`. */
+	const steps = (o: number, d: number, lo: number, hi: number): number[] => {
+		const out: number[] = [];
+		for (let i = Math.ceil((lo - o) / d); i <= Math.floor((hi - o) / d); i++)
+			out.push(i);
+		return out;
+	};
 	if (options.grid) {
-		const across = Math.floor(b.w / 2 / dx);
-		for (let i = -across; i <= across; i++) {
-			if (i === 0 && options.axes) continue; // the axis is drawn there
-			const x = b.cx + i * dx;
+		// Counted from the origin, so the stronger lines stay on the same values when the view moves.
+		for (const i of steps(ox, dx, b.x0, b.x1)) {
+			if (i === 0 && yAxis) continue; // the axis is drawn there
+			const x = ox + i * dx;
 			((options.pi ? i % 6 === 0 : i % 2 === 0) ? cluster : grid).push([
 				[x, b.y0],
 				[x, b.y1],
 			]);
 		}
-		const up = Math.floor(b.h / 2 / step);
-		for (let i = -up; i <= up; i++) {
-			if (i === 0 && options.axes) continue;
-			const y = b.cy + i * step;
+		for (const i of steps(oy, step, b.y0, b.y1)) {
+			if (i === 0 && xAxis) continue;
+			const y = oy + i * step;
 			(i % 2 === 0 ? cluster : grid).push([
 				[b.x0, y],
 				[b.x1, y],
@@ -638,167 +657,196 @@ function planeParts(
 	const heads: Vec[][] = [];
 	const text: PlaneLook["text"] = [];
 	if (options.axes) {
-		// The heads sit a little in from the edge; the axes stop under them.
-		const a = Math.min(
-			clamp(6 + 2 * options.axisWidth, 8, 18),
-			b.w / 6,
-			b.h / 6,
-		);
 		const xt = b.x1 - 3;
 		const yt = b.y0 + 3;
 		const gap = 3 + options.axisWidth / 2;
-		lines.push(
-			[
-				[b.x0, b.cy],
-				[xt - a * 0.7, b.cy],
-			],
-			[
-				[b.cx, b.y1],
-				[b.cx, yt + a * 0.7],
-			],
-		);
-		heads.push(
-			closed([
-				[xt, b.cy],
-				[xt - a, b.cy - a * 0.42],
-				[xt - a * 0.8, b.cy],
-				[xt - a, b.cy + a * 0.42],
-			]),
-			closed([
-				[b.cx, yt],
-				[b.cx - a * 0.42, yt + a],
-				[b.cx, yt + a * 0.8],
-				[b.cx + a * 0.42, yt + a],
-			]),
-		);
+		if (xAxis) {
+			lines.push([
+				[b.x0, oy],
+				[xt - a * 0.7, oy],
+			]);
+			heads.push(
+				closed([
+					[xt, oy],
+					[xt - a, oy - a * 0.42],
+					[xt - a * 0.8, oy],
+					[xt - a, oy + a * 0.42],
+				]),
+			);
+		}
+		if (yAxis) {
+			lines.push([
+				[ox, b.y1],
+				[ox, yt + a * 0.7],
+			]);
+			heads.push(
+				closed([
+					[ox, yt],
+					[ox - a * 0.42, yt + a],
+					[ox, yt + a * 0.8],
+					[ox + a * 0.42, yt + a],
+				]),
+			);
+		}
+		// Marks and numbers keep clear of the heads and of the edges.
+		const left = b.x0 + a + px;
+		const right = b.x1 - a - px;
+		const top = b.y0 + a + px;
+		const bottom = b.y1 - a - px;
+		const alongX = steps(ox, step, left, right);
+		const alongY = steps(oy, step, top, bottom);
 		if (!options.grid && !options.pi) {
 			// Without the grid the units are marked on the axes.
-			for (let i = 1; i <= Math.floor((b.w / 2 - a - px) / step); i++)
-				for (const s of [-1, 1])
-					fine.push([
-						[b.cx + s * i * step, b.cy - 4],
-						[b.cx + s * i * step, b.cy + 4],
-					]);
-			for (let i = 1; i <= Math.floor((b.h / 2 - a - px) / step); i++)
-				for (const s of [-1, 1])
-					fine.push([
-						[b.cx - 4, b.cy + s * i * step],
-						[b.cx + 4, b.cy + s * i * step],
-					]);
+			if (xAxis)
+				for (const i of alongX)
+					if (i !== 0)
+						fine.push([
+							[ox + i * step, oy - 4],
+							[ox + i * step, oy + 4],
+						]);
+			if (yAxis)
+				for (const i of alongY)
+					if (i !== 0)
+						fine.push([
+							[ox - 4, oy + i * step],
+							[ox + 4, oy + i * step],
+						]);
 		}
 		if (numbered) {
 			// A narrow cell has room for a number only at every k-th line.
 			const every =
 				[1, 2, 5, 10, 20, 50].find((n) => step * n >= 2.6 * px) ?? 100;
-			const nx = Math.floor((b.w / 2 - a - px) / step);
-			const ny = Math.floor((b.h / 2 - a - px) / step);
+			// The numbers of x run under their axis, or along the nearer edge when it is off the
+			// sheet; above it where there is no room below.
+			const ay = clamp(oy, b.y0, b.y1);
+			const below = ay + gap + px <= b.y1;
+			const rowY = below ? ay + gap : ay - gap;
+			const rowBase = below ? "top" : "bottom";
+			const rowDir = below ? 1 : -1;
+			// The numbers of y stand left of their axis, or right of it where there is no room.
+			const ax = clamp(ox, b.x0, b.x1);
+			const leftOf = ax - gap - px * 2.4 >= b.x0;
+			const colX = leftOf ? ax - gap : ax + gap;
+			const colAlign = leftOf ? "right" : "left";
+			// Where both axes cross on the sheet a single 0 stands in their corner.
+			const origin = xAxis && yAxis;
 			if (!options.pi)
-				for (let i = every; i <= nx; i += every)
-					for (const s of [-1, 1])
-						text.push({
-							t: planeNumber(s * i),
-							x: b.cx + s * i * step,
-							y: b.cy + gap,
-							align: "center",
-							base: "top",
-						});
-			// up is up on the screen: the positive numbers are above the middle
-			for (let i = every; i <= ny; i += every)
-				for (const s of [-1, 1])
+				for (const i of alongX) {
+					if (i % every !== 0 || (i === 0 && origin)) continue;
 					text.push({
-						t: planeNumber(-s * i),
-						x: b.cx - gap,
-						y: b.cy + s * i * step,
-						align: "right",
-						base: "middle",
+						t: planeNumber(i),
+						x: ox + i * step,
+						y: rowY,
+						align: "center",
+						base: rowBase,
 					});
+				}
+			// up is up on the screen: the positive numbers are above the origin
+			for (const i of alongY) {
+				if (i % every !== 0 || (i === 0 && origin)) continue;
+				text.push({
+					t: planeNumber(-i),
+					x: colX,
+					y: oy + i * step,
+					align: colAlign,
+					base: "middle",
+				});
+			}
 			if (options.pi) {
 				// The x axis in π: every full π, every half π, and the small fractions of the first
 				// quarter (π/6, π/4, π/3) on both sides. Where the cells are narrow, the fractions go.
-				const reach = b.w / 2 - a - px;
 				const room = Math.PI * step; // the length of π along x
 				const small = px * 0.62;
-				for (let k = 6; k * dx <= reach; k += 6) {
-					const n = k / 6; // halves of π
+				for (const k of steps(ox, dx, left, right)) {
+					if (k === 0 || k % 6 !== 0) continue;
+					const n = Math.abs(k / 6); // halves of π
 					if (n % 2 === 1 && room < 50) continue;
 					const half = n % 2 === 1;
 					const name = half
 						? `${n === 1 ? "" : n}\u03c0/2`
 						: `${n / 2 === 1 ? "" : n / 2}\u03c0`;
-					for (const s of [-1, 1]) {
-						const x = b.cx + s * k * dx;
-						text.push({
-							t: s < 0 ? `\u2212${name}` : name,
-							x,
-							y: b.cy + gap,
-							align: "center",
-							base: "top",
-							...(half ? { scale: 0.85 } : {}),
-						});
+					const x = ox + k * dx;
+					text.push({
+						t: k < 0 ? `\u2212${name}` : name,
+						x,
+						y: rowY,
+						align: "center",
+						base: rowBase,
+						...(half ? { scale: 0.85 } : {}),
+					});
+					if (xAxis)
 						fine.push([
-							[x, b.cy - (half ? 4.5 : 6)],
-							[x, b.cy + (half ? 4.5 : 6)],
+							[x, oy - (half ? 4.5 : 6)],
+							[x, oy + (half ? 4.5 : 6)],
 						]);
-					}
 				}
 				if (room >= 100)
 					for (const [k, name, row] of [
 						[2, "\u03c0/6", 0],
 						[3, "\u03c0/4", 1],
 						[4, "\u03c0/3", 0],
-					] as const) {
-						if (k * dx > reach) continue;
+					] as const)
 						for (const s of [-1, 1]) {
-							const x = b.cx + s * k * dx;
+							const x = ox + s * k * dx;
+							if (x < left || x > right) continue;
 							text.push({
 								t: s < 0 ? `\u2212${name}` : name,
 								x,
-								y: b.cy + gap + row * small * 1.15,
+								y: rowY + rowDir * row * small * 1.15,
 								align: "center",
-								base: "top",
+								base: rowBase,
 								scale: 0.62,
 							});
-							fine.push([
-								[x, b.cy - 3],
-								[x, b.cy + 3],
-							]);
+							if (xAxis)
+								fine.push([
+									[x, oy - 3],
+									[x, oy + 3],
+								]);
 						}
-					}
 			}
-			text.push(
-				// In π mode the fractions crowd the place under the origin, so the 0 stands above.
-				options.pi
-					? {
-							t: "0",
-							x: b.cx - gap,
-							y: b.cy - gap,
-							align: "right",
-							base: "bottom",
-						}
-					: {
-							t: "0",
-							x: b.cx - gap,
-							y: b.cy + gap,
-							align: "right",
-							base: "top",
-						},
-				{
+			if (origin)
+				text.push(
+					// In π mode the fractions crowd the place by the row, so the 0 stands on the other side.
+					!!options.pi === below
+						? {
+								t: "0",
+								x: colX,
+								y: oy - gap,
+								align: colAlign,
+								base: "bottom",
+							}
+						: {
+								t: "0",
+								x: colX,
+								y: oy + gap,
+								align: colAlign,
+								base: "top",
+							},
+				);
+			if (xAxis) {
+				// Above the axis, or under it where the sheet ends above.
+				const up = oy - gap - a * 0.42 - px * 1.3 >= b.y0;
+				text.push({
 					t: "x",
 					x: xt,
-					y: b.cy - gap - a * 0.42,
+					y: up ? oy - gap - a * 0.42 : oy + gap + a * 0.42,
 					align: "right",
-					base: "bottom",
+					base: up ? "bottom" : "top",
 					letter: true,
-				},
-				{
+				});
+			}
+			if (yAxis) {
+				// Right of the axis, or left of it where the sheet ends on the right.
+				const r = ox + gap + a * 0.42 + px * 1.3 <= b.x1;
+				text.push({
 					t: "y",
-					x: b.cx + gap + a * 0.42,
+					x: r ? ox + gap + a * 0.42 : ox - gap - a * 0.42,
 					y: yt,
-					align: "left",
+					align: r ? "left" : "right",
 					base: "top",
 					letter: true,
-				},
-			);
+				});
+			}
 		}
 	}
 	const look: PlaneLook = {
@@ -896,6 +944,7 @@ export function partsOf(s: Stroke): ShapeParts | null {
 								axes: s.showAxes !== false,
 								axisWidth: s.size,
 								pi: s.pi === true,
+								view: s.view,
 							}
 						: undefined,
 				)

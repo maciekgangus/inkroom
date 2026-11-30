@@ -310,12 +310,26 @@ export function PropertiesPanel({
 							min={10}
 							max={200}
 							step={5}
-							value={plane.cell}
+							// The wheel and the fingers zoom a graph by any amount (R-126): shown whole.
+							value={Math.round(plane.cell)}
 							unit=" j."
 							onInput={(v) => onPreview({ cell: v })}
 							onChange={(v) => onChange({ cell: v })}
 						/>
 						{sizeAndOpacity}
+					</Group>
+				)}
+				{can.plane && (plane.view[0] !== 0 || plane.view[1] !== 0) && (
+					<Group>
+						<button
+							type="button"
+							class="plane-home"
+							aria-label="prop view home"
+							title="Początek układu z powrotem na środku arkusza"
+							onClick={() => onChange({ view: [0, 0] })}
+						>
+							Wróć do (0, 0)
+						</button>
 					</Group>
 				)}
 				{can.color && (

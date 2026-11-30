@@ -3350,6 +3350,17 @@ canvas {
 	border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
 	background: var(--accent-soft);
 }
+/* Graph mode of a plane (R-126): at the top, clear of the panel and the map at the bottom. */
+.toast.graph-bar {
+	top: 76px;
+	bottom: auto;
+	max-width: calc(100vw - 32px);
+	box-sizing: border-box;
+}
+.toast.graph-bar .toast-undo {
+	height: 36px;
+	padding: 0 14px;
+}
 .toast.notice .toast-close {
 	width: 30px;
 	min-width: 30px;

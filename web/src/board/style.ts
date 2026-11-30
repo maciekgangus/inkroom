@@ -1,6 +1,7 @@
 import type { Stroke } from "./board";
 import { clamp } from "./clamp";
 import { type PlaneFn, sanitizeFns } from "./functions";
+import { CELL_MAX, CELL_MIN, clampView, type PlaneView } from "./plane-view";
 import { hasInside, isPolygonKind } from "./shapes";
 import { fontSizeFor, fontSizeOf } from "./text";
 import { FONT_KEYS, type FontKey, fontKeyOf } from "./text-wrap";
@@ -33,6 +34,8 @@ export interface StylePatch {
 	numbering?: "numbers" | "pi" | "none";
 	/** For a coordinate plane (R-092): the whole list of its function graphs, replacing the old one. */
 	fns?: PlaneFn[];
+	/** For a coordinate plane (R-126): the point of the plane in the middle of its sheet. */
+	view?: PlaneView;
 }
 
 const isShape = (el: Stroke) =>
@@ -100,7 +103,14 @@ export function applyStyle(el: Stroke, patch: StylePatch): Stroke {
 			if (patch.showAxes) delete out.showAxes;
 			else out.showAxes = false;
 		}
-		if (patch.cell !== undefined) out.cell = clamp(patch.cell, 10, 200);
+		if (patch.cell !== undefined)
+			out.cell = clamp(patch.cell, CELL_MIN, CELL_MAX);
+		const v = patch.view;
+		if (v && Number.isFinite(v[0]) && Number.isFinite(v[1])) {
+			// The origin in the middle is the usual view, so it is not stored.
+			if (v[0] === 0 && v[1] === 0) delete out.view;
+			else out.view = clampView(v);
+		}
 		if (patch.fns !== undefined) {
 			const fns = sanitizeFns(patch.fns);
 			if (fns?.length === 0) delete out.fns;
@@ -176,6 +186,7 @@ export function planeOf(els: Stroke[]): {
 	showAxes: boolean;
 	numbering: "numbers" | "pi" | "none";
 	fns: PlaneFn[];
+	view: PlaneView;
 } {
 	const e = els.find((x) => x.kind === "plane");
 	return {
@@ -184,5 +195,6 @@ export function planeOf(els: Stroke[]): {
 		showAxes: e?.showAxes !== false,
 		numbering: !e?.numbered ? "none" : e.pi ? "pi" : "numbers",
 		fns: e?.fns ?? [],
+		view: e?.view ?? [0, 0],
 	};
 }

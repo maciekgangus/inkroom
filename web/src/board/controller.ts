@@ -3,6 +3,7 @@ import { contains, intersects } from "./bounds";
 import type { ClipElement } from "./clipboard";
 import { constrainEnd } from "./draw-aids";
 import { findHit, findObjectHit, loopTouches } from "./hit";
+import { onSheet, pinchView, sheetOffset } from "./plane-view";
 import {
 	type Frame,
 	frameOf,
@@ -137,6 +138,8 @@ const HOVER_MAX_SELECTION = 50;
 const MIN_SELECTION_PX = 24;
 /** The least side a coordinate plane is scaled down to, in board units: four cells (R-084). */
 const PLANE_MIN_SCALE_SIDE = 160;
+/** How long (ms) the wheel must rest before its zoom of a graph is recorded and sent (R-126). */
+const GRAPH_WHEEL_MS = 400;
 const SNAP_STEP = Math.PI / 12; // 15 degrees, with Shift
 const SOFT_SNAP = (3 * Math.PI) / 180; // pulls onto right angles
 
@@ -254,6 +257,26 @@ export class Controller {
 		square: boolean;
 		fixed: boolean;
 	} | null = null;
+	/** The plane whose graph is being looked around (R-126): a drag on its sheet moves the graph. */
+	private graph: string | null = null;
+	/**
+	 * A drag or a pinch of the graph in progress: the plane before it (for the undo step), the
+	 * preview at the last change in the number of pointers and now, and where that change was.
+	 */
+	private graphMove: {
+		base: Stroke;
+		start: Stroke;
+		draft: Stroke;
+		from: Vec;
+		spread: number;
+		n: number;
+	} | null = null;
+	/** The wheel's zoom of the graph, shown at once and recorded as one step once the wheel rests. */
+	private graphWheel: {
+		base: Stroke;
+		draft: Stroke;
+		timer: ReturnType<typeof setTimeout>;
+	} | null = null;
 	/** Called when the selected image changes, so the UI can show or hide its controls. */
 	onSelectionChange: (() => void) | null = null;
 	/** Called with a text element when it is double-clicked, so the UI can edit its content. */
@@ -290,6 +313,8 @@ export class Controller {
 			// The hovered object may be gone, or a new version of it (erased or changed remotely).
 			const h = this.hovered;
 			if (h && this.board.get(h.id) !== h) this.setHovered(null);
+			// The plane in graph mode was erased (here or by someone else): the mode ends with it.
+			if (this.graph && !this.board.get(this.graph)) this.dropGraph();
 		});
 	}
 
@@ -386,7 +411,14 @@ export class Controller {
 			return;
 		}
 		if (this.settings.tool === "select") {
-			this.startSelect(e);
+			if (this.graph) {
+				// In graph mode a press on the sheet moves the graph; anywhere else it leaves the mode
+				// and is a usual click (R-126).
+				if (this.overGraph(e.clientX, e.clientY))
+					this.graphPoints([[e.clientX, e.clientY]]);
+				else this.exitGraph();
+			}
+			if (!this.graphMove) this.startSelect(e);
 			this.onSelectionChange?.(); // the panel of tools steps aside while the pointer is down
 			return;
 		}
@@ -452,6 +484,10 @@ export class Controller {
 		}
 		if (this.laserOn) {
 			this.onLaser?.(this.viewport.toWorld(e.clientX, e.clientY), false);
+			return;
+		}
+		if (this.graphMove) {
+			this.graphPoints([[e.clientX, e.clientY]]);
 			return;
 		}
 		if (this.edit) {
@@ -530,6 +566,10 @@ export class Controller {
 			} else {
 				this.onTextRequest?.(here);
 			}
+			return;
+		}
+		if (this.graphMove) {
+			this.graphRelease();
 			return;
 		}
 		if (this.edit) {
@@ -728,6 +768,8 @@ export class Controller {
 		)
 			return false;
 		if (this.selection.length > HOVER_MAX_SELECTION) return false;
+		// Over the sheet in graph mode a press moves the graph: nothing there would be grabbed.
+		if (this.overGraph(e.clientX, e.clientY)) return false;
 		return true;
 	}
 
@@ -930,6 +972,12 @@ export class Controller {
 		this.groupRot = 0; // a new selection starts with an upright frame
 		this.selectedIds =
 			ids === null ? [] : Array.isArray(ids) ? [...ids] : [ids];
+		// Graph mode belongs to the plane alone being selected (R-126).
+		if (
+			this.graph &&
+			!(this.selectedIds.length === 1 && this.selectedIds[0] === this.graph)
+		)
+			this.dropGraph();
 		this.setHovered(null); // what is selected now glows already, no hover on it (R-112)
 		this.showFrame();
 		this.onSelectionChange?.();
@@ -1091,9 +1139,9 @@ export class Controller {
 		return true;
 	}
 
-	/** Tells the UI which text sits under a (double-clicked) screen position, if any. */
-	editTextAt(clientX: number, clientY: number): void {
-		if (this.readOnly) return;
+	/** Tells the UI which text sits under a (double-clicked) screen position; false if none. */
+	editTextAt(clientX: number, clientY: number): boolean {
+		if (this.readOnly) return false;
 		const [x, y] = this.viewport.toWorld(clientX, clientY);
 		const reach = HIT_PX / this.viewport.scale;
 		const texts = this.board
@@ -1101,6 +1149,170 @@ export class Controller {
 			.filter((s) => s.kind === "text");
 		const hit = findObjectHit(texts, x, y, reach);
 		if (hit) this.onTextEdit?.(hit);
+		return !!hit;
+	}
+
+	/** The plane in graph mode, if any (R-126). */
+	get graphId(): string | null {
+		return this.graph;
+	}
+
+	/** True while the graph of the plane in graph mode is being dragged or pinched. */
+	get graphDragging(): boolean {
+		return this.graphMove !== null;
+	}
+
+	/**
+	 * Puts the topmost plane under a (double-clicked) screen position in graph mode (R-126): it is
+	 * selected without its frame, and a drag on its sheet moves the graph. False if there is none.
+	 */
+	enterGraphAt(clientX: number, clientY: number): boolean {
+		if (this.readOnly) return false;
+		const p = this.viewport.toWorld(clientX, clientY);
+		const plane = this.board
+			.queryPoint(p[0], p[1], 0)
+			.filter((s) => s.kind === "plane" && onSheet(s, p))
+			.at(-1);
+		if (!plane) return false;
+		this.select(plane.id);
+		this.graph = plane.id;
+		this.showFrame();
+		this.onSelectionChange?.();
+		return true;
+	}
+
+	/** Leaves graph mode: what was being moved is recorded, and the plane keeps its frame again. */
+	exitGraph(): void {
+		if (!this.graph) return;
+		this.dropGraph();
+		this.showFrame();
+		this.onSelectionChange?.();
+	}
+
+	/** Ends graph mode, recording a gesture or a zoom of the wheel still in progress. */
+	private dropGraph(): void {
+		this.graphRelease();
+		this.flushGraphWheel();
+		this.graph = null;
+	}
+
+	/** The plane in graph mode, while it is still on the board. */
+	private graphPlane(): Stroke | null {
+		if (this.settings.tool !== "select") return null;
+		const el = this.graph ? this.board.get(this.graph) : undefined;
+		return el?.kind === "plane" ? el : null;
+	}
+
+	/** True when a screen position is on the sheet of the plane in graph mode. */
+	overGraph(clientX: number, clientY: number): boolean {
+		const el = this.graphPlane();
+		return !!el && onSheet(el, this.viewport.toWorld(clientX, clientY));
+	}
+
+	/**
+	 * Moves the graph with one or two pointers on the sheet (screen px): the point of the plane
+	 * under them stays under them, and two of them spread apart zoom it. When their number changes
+	 * the gesture goes on from where the graph is. Only this window sees it until `graphRelease`.
+	 */
+	graphPoints(points: Vec[]): void {
+		const el = this.graphPlane();
+		if (!el || this.readOnly || points.length === 0) return;
+		this.flushGraphWheel();
+		const local = points
+			.slice(0, 2)
+			.map((q) => sheetOffset(el, this.viewport.toWorld(q[0], q[1])));
+		const [a, b = a] = local;
+		const mid: Vec = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+		const spread = Math.max(1e-6, Math.hypot(a[0] - b[0], a[1] - b[1]));
+		const g = this.graphMove;
+		if (!g || g.n !== local.length) {
+			this.graphMove = {
+				base: g?.base ?? el,
+				start: el,
+				draft: el,
+				from: mid,
+				spread,
+				n: local.length,
+			};
+			return;
+		}
+		const cell = g.start.cell ?? PLANE_CELL;
+		const next = pinchView(
+			g.start.view ?? [0, 0],
+			cell,
+			g.from,
+			mid,
+			g.n > 1 ? spread / g.spread : 1,
+		);
+		g.draft = applyStyle(g.start, {
+			view: next.view,
+			...(next.cell !== cell ? { cell: next.cell } : {}),
+		});
+		this.previewGraph(g.draft);
+	}
+
+	/** Records the drag or pinch of the graph as one undo step and sends it. */
+	graphRelease(): void {
+		const g = this.graphMove;
+		this.graphMove = null;
+		if (g) this.commitGraph(g.base, g.draft);
+	}
+
+	/**
+	 * Zooms the graph by `factor` around a screen position on its sheet (the wheel); false when the
+	 * position is not on the sheet of a plane in graph mode, so the board zooms instead.
+	 */
+	zoomGraph(clientX: number, clientY: number, factor: number): boolean {
+		const el = this.graphPlane();
+		if (!el || this.readOnly) return false;
+		const p = this.viewport.toWorld(clientX, clientY);
+		if (!onSheet(el, p)) return false;
+		if (this.graphMove) return true; // a drag is on: the wheel waits
+		const at = sheetOffset(el, p);
+		const next = pinchView(
+			el.view ?? [0, 0],
+			el.cell ?? PLANE_CELL,
+			at,
+			at,
+			factor,
+		);
+		const draft = applyStyle(el, { view: next.view, cell: next.cell });
+		const w = this.graphWheel;
+		if (w) clearTimeout(w.timer);
+		this.graphWheel = {
+			base: w?.base ?? el,
+			draft,
+			timer: setTimeout(() => this.flushGraphWheel(), GRAPH_WHEEL_MS),
+		};
+		this.previewGraph(draft);
+		return true;
+	}
+
+	/** Records a zoom of the wheel that has not been recorded yet. */
+	private flushGraphWheel(): void {
+		const w = this.graphWheel;
+		if (!w) return;
+		this.graphWheel = null;
+		clearTimeout(w.timer);
+		this.commitGraph(w.base, w.draft);
+	}
+
+	/** Shows a moved graph here only: nothing is sent and no history is written. */
+	private previewGraph(draft: Stroke): void {
+		this.board.applyRemote({ t: "update", stroke: draft });
+		this.renderer.setHighlight?.([draft]);
+		this.renderer.redraw(this.board.strokes);
+	}
+
+	/** Puts the plane back as it was, then records the moved graph once: one step, one update. */
+	private commitGraph(base: Stroke, draft: Stroke): void {
+		if (draft === base) return;
+		this.board.applyRemote({ t: "update", stroke: base });
+		if (JSON.stringify(draft) !== JSON.stringify(base))
+			this.board.updateMany(this.authorId, [draft]);
+		this.showFrame();
+		this.renderer.redraw(this.board.strokes);
+		this.onSelectionChange?.(); // the panel shows the new cell
 	}
 
 	/** Sets a text element's content; blank content deletes it. */
@@ -1195,7 +1407,9 @@ export class Controller {
 		this.renderer.setEndpoints?.(lone ? lineEnds(els[0]) : null);
 		this.renderer.setAdjust?.(this.adjustAt(els));
 		this.renderer.setVertices?.(this.vertexDots(els));
-		this.renderer.setSelection?.(this.frameFor(els, rot));
+		// A plane in graph mode glows but has no frame: a drag on it moves its graph (R-126).
+		const graph = els.length === 1 && els[0].id === this.graph;
+		this.renderer.setSelection?.(graph ? null : this.frameFor(els, rot));
 	}
 
 	private startSelect(e: PointerInput): void {

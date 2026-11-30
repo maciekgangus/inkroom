@@ -94,6 +94,8 @@ export interface Stroke {
 	pi?: boolean;
 	/** For a coordinate plane (R-092): the function graphs on it, each a formula with coefficients. */
 	fns?: PlaneFn[];
+	/** For a coordinate plane (R-126): the point of the plane in the middle of its sheet; missing means (0, 0). */
+	view?: [number, number];
 	/** Width of a text area in board units: the text wraps to it (R-044); missing for a text at a point. */
 	width?: number;
 	id: string;

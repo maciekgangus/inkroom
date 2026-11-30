@@ -41,8 +41,13 @@ export class TouchGestures {
 		return this.baseline !== null;
 	}
 
+	/** False while the pen draws or was just seen: a finger now is a resting palm. */
+	get fingerAllowed(): boolean {
+		return !this.penActive() && this.now() - this.lastPen >= PALM_MS;
+	}
+
 	down(e: PointerInput): void {
-		if (this.penActive() || this.now() - this.lastPen < PALM_MS) return;
+		if (!this.fingerAllowed) return;
 		this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
 		this.rebase();
 	}
