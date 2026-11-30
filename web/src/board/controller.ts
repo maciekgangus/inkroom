@@ -191,13 +191,18 @@ type Edit =
 			additive: boolean;
 			base: string[];
 			rect: Rect | null;
+			tap?: Tap;
 	  }
 	| {
 			mode: "lasso";
 			additive: boolean;
 			base: string[];
 			path: Vec[];
+			tap?: Tap;
 	  };
+
+/** A picture pressed on (R-128): selected on release if the pointer stayed where it was pressed. */
+type Tap = { id: string; sx: number; sy: number };
 
 const withRect = (el: Stroke, r: Rect): Stroke => ({
 	...el,
@@ -207,7 +212,7 @@ const withRect = (el: Stroke, r: Rect): Stroke => ({
 	],
 });
 
-/** How far (px) the text tool may move and still count as a click, not a dragged area. */
+/** How far (px) the text tool, or a press on a picture (R-128), may move and still count as a click. */
 const TEXT_DRAG_SLOP = 6;
 
 /** The narrowest a text area made by dragging is, in board units. */
@@ -1496,7 +1501,14 @@ export class Controller {
 			}
 		}
 		// The same hit test the hover uses, so what glows under the cursor is what a click grabs.
-		const hit = this.pickObject(p[0], p[1]);
+		let hit = this.pickObject(p[0], p[1]);
+		// A picture (a PDF page, a plane) is a page to write on (R-128): a drag from it selects what
+		// is on it, a click selects the picture, and only a selected picture is moved by dragging.
+		let tap: Tap | undefined;
+		if (hit && isBlockKind(hit.kind) && !this.selectedIds.includes(hit.id)) {
+			tap = { id: hit.id, sx: e.clientX, sy: e.clientY };
+			hit = null;
+		}
 		if (hit && e.shiftKey) {
 			const on = this.selectedIds.includes(hit.id);
 			this.select(
@@ -1516,6 +1528,7 @@ export class Controller {
 					additive: !!e.shiftKey,
 					base: [...this.selectedIds],
 					path: [p],
+					tap,
 				};
 				return;
 			}
@@ -1525,6 +1538,7 @@ export class Controller {
 				additive: !!e.shiftKey,
 				base: [...this.selectedIds],
 				rect: null,
+				tap,
 			};
 		}
 	}
@@ -1532,6 +1546,11 @@ export class Controller {
 	private dragEdit(e: PointerInput): void {
 		const edit = this.edit;
 		if (!edit) return;
+		if ((edit.mode === "marquee" || edit.mode === "lasso") && edit.tap) {
+			const { sx, sy } = edit.tap;
+			if (Math.hypot(e.clientX - sx, e.clientY - sy) <= TEXT_DRAG_SLOP) return;
+			edit.tap = undefined; // left the spot: a frame or a loop after all, not a click
+		}
 		let p = this.viewport.toWorld(e.clientX, e.clientY);
 		if (edit.mode === "marquee") {
 			edit.rect = {
@@ -1710,6 +1729,11 @@ export class Controller {
 		const edit = this.edit;
 		this.edit = null;
 		if (!edit) return;
+		if ((edit.mode === "marquee" || edit.mode === "lasso") && edit.tap) {
+			const id = edit.tap.id; // a click on a picture selects it (R-128)
+			this.select(edit.additive ? [...new Set([...edit.base, id])] : id);
+			return;
+		}
 		if (edit.mode === "marquee") {
 			this.renderer.setMarquee?.(null);
 			const r = edit.rect;
