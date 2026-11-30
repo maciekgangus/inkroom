@@ -95,6 +95,37 @@ describe("dragging on a layer of its own (performance)", () => {
 			expect(ops).toEqual([]);
 		});
 
+		// A worksheet under a pasted drawing: R-128 counts a picture that is not selected as empty.
+		const sheet: Stroke = {
+			authorId: "a",
+			color: "#000",
+			size: 1,
+			z: 0,
+			id: "img",
+			kind: "image",
+			src: "x",
+			points: [pt(460, 160), pt(560, 240)],
+		};
+
+		test("a drag that starts on a picture under its inside moves the selection, not the picture", () => {
+			board.addStroke(sheet);
+			c.select(["r1", "r3"]);
+			c.pointerDown(ev(500, 180)); // on the picture, inside the frame
+			c.pointerMove(ev(540, 200));
+			c.pointerUp(ev(540, 200));
+			expect(get("r1").points[0].slice(0, 2)).toEqual([140, 120]);
+			expect(get("img").points[0].slice(0, 2)).toEqual([460, 160]);
+			expect(c.selection.map((s) => s.id).sort()).toEqual(["r1", "r3"]);
+		});
+
+		test("a click on a picture under its inside selects the picture, as beside the frame", () => {
+			board.addStroke(sheet);
+			c.select(["r1", "r3"]);
+			c.pointerDown(ev(500, 180));
+			c.pointerUp(ev(500, 180));
+			expect(c.selection.map((s) => s.id)).toEqual(["img"]);
+		});
+
 		test("with Shift it still draws a frame that adds to the selection", () => {
 			c.select(["r1", "r3"]);
 			c.pointerDown({ ...ev(500, 180), shiftKey: true });

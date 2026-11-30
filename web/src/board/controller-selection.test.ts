@@ -350,6 +350,98 @@ describe("Controller selection", () => {
 		});
 	});
 
+	describe("starting on a picture (R-128)", () => {
+		beforeEach(() => {
+			board.addStroke({
+				...box("pic", [500, 300], [700, 400]),
+				kind: "image",
+				fill: undefined,
+				src: "x",
+				z: 1,
+			});
+			// handwriting on the picture, drawn after it, so on top
+			board.addStroke({
+				...base,
+				id: "ink",
+				z: 2,
+				points: [pt(560, 350), pt(620, 350)],
+			});
+			ops.length = 0;
+		});
+
+		test("a drag from an unselected picture draws the frame and takes what is written on it, not the picture", () => {
+			drag([540, 320], [640, 380]);
+			expect(selIds()).toEqual(["ink"]);
+			expect(corners("pic")).toEqual([
+				[500, 300],
+				[700, 400],
+			]);
+			expect(ops).toEqual([]);
+			expect(renderer.setMarquee).toHaveBeenLastCalledWith(null);
+		});
+
+		test("with Ctrl the drag from a picture is the lasso", () => {
+			c.pointerDown(ev("pen", 540, 320, CTRL));
+			c.pointerMove(ev("pen", 640, 320, CTRL));
+			c.pointerMove(ev("pen", 640, 380, CTRL));
+			c.pointerMove(ev("pen", 540, 380, CTRL));
+			c.pointerUp(ev("pen", 540, 380, CTRL));
+			expect(selIds()).toEqual(["ink"]);
+			expect(corners("pic")[0]).toEqual([500, 300]);
+		});
+
+		test("a short click on the picture selects it, even with a little jitter of the pen", () => {
+			drag([520, 320], [523, 322]);
+			expect(selIds()).toEqual(["pic"]);
+			expect(ops).toEqual([]);
+		});
+
+		test("a selected picture is moved by dragging it", () => {
+			click(520, 320);
+			drag([520, 320], [540, 330]);
+			expect(corners("pic")).toEqual([
+				[520, 310],
+				[720, 410],
+			]);
+			expect(selIds()).toEqual(["pic"]);
+		});
+
+		test("Shift+click adds the picture, Shift+drag from it adds the frame to the selection", () => {
+			c.select("r1");
+			click(520, 320, SHIFT);
+			expect(selIds().sort()).toEqual(["pic", "r1"]);
+			c.select("r1");
+			drag([540, 320], [640, 380], SHIFT);
+			expect(selIds().sort()).toEqual(["ink", "r1"]);
+		});
+
+		test("what lies on the picture is still grabbed and moved straight away", () => {
+			drag([590, 350], [590, 370]);
+			expect(selIds()).toEqual(["ink"]);
+			expect(corners("ink")[0]).toEqual([560, 370]);
+		});
+
+		test("a coordinate plane behaves like a picture", () => {
+			board.addStroke({
+				...base,
+				id: "plane",
+				kind: "plane",
+				z: 3,
+				points: [pt(0, 500), pt(400, 700)],
+			} as Stroke);
+			board.addStroke({
+				...base,
+				id: "curve",
+				z: 4,
+				points: [pt(100, 600), pt(150, 600)],
+			});
+			drag([50, 550], [200, 650]);
+			expect(selIds()).toEqual(["curve"]);
+			click(50, 550);
+			expect(selIds()).toEqual(["plane"]);
+		});
+	});
+
 	describe("moving", () => {
 		test("dragging an object moves it, as one update and one undo step", () => {
 			c.pointerDown(ev("pen", 200, 150));
