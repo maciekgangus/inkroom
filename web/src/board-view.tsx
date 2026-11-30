@@ -64,7 +64,12 @@ import type { RecordingSource } from "./recording";
 import { RecordingControls } from "./recording-controls";
 import { loadSnapShapes } from "./shape-snap";
 import { ShareButton } from "./share-button";
-import { applyToolShortcut, colorForKey, dropsSelection } from "./shortcuts";
+import {
+	applyToolShortcut,
+	colorForKey,
+	dropsSelection,
+	historyAction,
+} from "./shortcuts";
 import { ShortcutsDialog } from "./shortcuts-dialog";
 import { type Peer, type SocketLike, SyncClient } from "./sync/sync";
 import type { TextFormat } from "./text-toolbar";
@@ -1087,9 +1092,10 @@ export function BoardView({
 					return;
 				}
 			}
-			if (!ctrlKey || e.key.toLowerCase() !== "z") return;
+			const action = historyAction(e);
+			if (!action) return;
 			e.preventDefault();
-			if (e.shiftKey) controller.redo();
+			if (action === "redo") controller.redo();
 			else controller.undo();
 		};
 		const gestureEvents = ["gesturestart", "gesturechange", "contextmenu"];

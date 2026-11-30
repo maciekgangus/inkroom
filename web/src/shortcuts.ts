@@ -204,3 +204,18 @@ export function colorForKey(
 	if (!m) return null;
 	return [...quick, extra][Number(m[1]) - 1] ?? null;
 }
+
+/**
+ * Whether a key press means undo or redo on the board (R-008, R-030):
+ * Ctrl/Cmd+Z undoes; Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y redo.
+ * Ignored when Alt is held (AltGr on European keyboards sends Ctrl+Alt).
+ */
+export function historyAction(e: KeyboardEvent): "undo" | "redo" | null {
+	if (!(e.ctrlKey || e.metaKey) || e.altKey) return null;
+	const k = e.key.toLowerCase();
+	if (k === "z" || (!/^[a-z]$/.test(k) && e.code === "KeyZ"))
+		return e.shiftKey ? "redo" : "undo";
+	if ((k === "y" || (!/^[a-z]$/.test(k) && e.code === "KeyY")) && !e.shiftKey)
+		return "redo";
+	return null;
+}

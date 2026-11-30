@@ -346,10 +346,20 @@ export function Toolbar({
 			)}
 			{images && <ImageControls {...images} />}
 			<div class="group">
-				<button type="button" aria-label="undo" title="Cofnij" onClick={onUndo}>
+				<button
+					type="button"
+					aria-label="undo"
+					title="Cofnij (Ctrl+Z)"
+					onClick={onUndo}
+				>
 					<Icon name="undo" />
 				</button>
-				<button type="button" aria-label="redo" title="Ponów" onClick={onRedo}>
+				<button
+					type="button"
+					aria-label="redo"
+					title="Ponów (Ctrl+Y / Ctrl+Shift+Z)"
+					onClick={onRedo}
+				>
 					<Icon name="redo" />
 				</button>
 			</div>

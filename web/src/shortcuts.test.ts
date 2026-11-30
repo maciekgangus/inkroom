@@ -4,6 +4,7 @@ import {
 	applyToolShortcut,
 	colorForKey,
 	dropsSelection,
+	historyAction,
 	resetShortcuts,
 	setShortcut,
 	toolKey,
@@ -257,5 +258,108 @@ describe("shortcuts kept on the account (R-086)", () => {
 		).toEqual({
 			eraser: "KeyX",
 		});
+	});
+});
+
+describe("undo and redo shortcuts (R-008, R-030)", () => {
+	test.each([
+		["Ctrl+z", "KeyZ", { key: "z", ctrlKey: true, shiftKey: false }, "undo"],
+		["Cmd+z", "KeyZ", { key: "z", metaKey: true, shiftKey: false }, "undo"],
+		[
+			"Ctrl+Z (CapsLock)",
+			"KeyZ",
+			{ key: "Z", ctrlKey: true, shiftKey: false },
+			"undo",
+		],
+		[
+			"Ctrl+Shift+Z",
+			"KeyZ",
+			{ key: "Z", ctrlKey: true, shiftKey: true },
+			"redo",
+		],
+		[
+			"Cmd+Shift+Z",
+			"KeyZ",
+			{ key: "Z", metaKey: true, shiftKey: true },
+			"redo",
+		],
+		["Ctrl+y", "KeyY", { key: "y", ctrlKey: true, shiftKey: false }, "redo"],
+		["Cmd+y", "KeyY", { key: "y", metaKey: true, shiftKey: false }, "redo"],
+		[
+			"Ctrl+Y (CapsLock)",
+			"KeyY",
+			{ key: "Y", ctrlKey: true, shiftKey: false },
+			"redo",
+		],
+		[
+			"repeated Ctrl+z",
+			"KeyZ",
+			{ key: "z", ctrlKey: true, shiftKey: false, repeat: true },
+			"undo",
+		],
+		[
+			"repeated Ctrl+Shift+Z",
+			"KeyZ",
+			{ key: "Z", ctrlKey: true, shiftKey: true, repeat: true },
+			"redo",
+		],
+		[
+			"repeated Ctrl+y",
+			"KeyY",
+			{ key: "y", ctrlKey: true, shiftKey: false, repeat: true },
+			"redo",
+		],
+		[
+			"QWERTZ Ctrl+y (code KeyZ, key y)",
+			"KeyZ",
+			{ key: "y", ctrlKey: true, shiftKey: false },
+			"redo",
+		],
+		[
+			"QWERTZ Ctrl+z (code KeyY, key z)",
+			"KeyY",
+			{ key: "z", ctrlKey: true, shiftKey: false },
+			"undo",
+		],
+		[
+			"non-Latin Ctrl+y (code KeyY, key н)",
+			"KeyY",
+			{ key: "н", ctrlKey: true, shiftKey: false },
+			"redo",
+		],
+		[
+			"non-Latin Ctrl+z (code KeyZ, key я)",
+			"KeyZ",
+			{ key: "я", ctrlKey: true, shiftKey: false },
+			"undo",
+		],
+		[
+			"non-Latin Ctrl+Shift+Z (code KeyZ, key Я)",
+			"KeyZ",
+			{ key: "Я", ctrlKey: true, shiftKey: true },
+			"redo",
+		],
+	] as const)("%s", (_label, code, extra, expected) => {
+		expect(historyAction(key(code, extra))).toBe(expected);
+	});
+
+	test.each([
+		["Ctrl+Shift+Y", "KeyY", { key: "Y", ctrlKey: true, shiftKey: true }],
+		[
+			"Ctrl+Alt+z (AltGr)",
+			"KeyZ",
+			{ key: "z", ctrlKey: true, altKey: true, shiftKey: false },
+		],
+		[
+			"Ctrl+Alt+y (AltGr)",
+			"KeyY",
+			{ key: "y", ctrlKey: true, altKey: true, shiftKey: false },
+		],
+		["plain z", "KeyZ", { key: "z", shiftKey: false }],
+		["plain y", "KeyY", { key: "y", shiftKey: false }],
+		["Alt+z", "KeyZ", { key: "z", altKey: true, shiftKey: false }],
+		["Alt+y", "KeyY", { key: "y", altKey: true, shiftKey: false }],
+	] as const)("%s is ignored (null)", (_label, code, extra) => {
+		expect(historyAction(key(code, extra))).toBeNull();
 	});
 });
