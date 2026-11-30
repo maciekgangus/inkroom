@@ -345,6 +345,19 @@ describe("a coordinate plane in the clipboard (R-084)", () => {
 		});
 	});
 
+	test("the view of its graph survives a copy and a paste, and a bad one is refused (R-126)", () => {
+		const moved = { ...plane, view: [2, -3] } as Stroke;
+		expect(
+			parseClipboard(serializeSelection([moved], "b"))?.elements[0],
+		).toMatchObject({ view: [2, -3] });
+		for (const bad of [[1], [1, "2"], [1, 1e9], "x"])
+			expect(
+				parseClipboard(
+					serializeSelection([{ ...plane, view: bad as never }], "b"),
+				),
+			).toBeNull();
+	});
+
 	test("a cell that is not a number, or a switch that is not a boolean, is refused", () => {
 		expect(
 			parseClipboard(

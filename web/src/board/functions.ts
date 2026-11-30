@@ -171,14 +171,18 @@ export interface Frame {
 	uy: number;
 }
 
-/** The frame of a plane's sheet (its origin is the middle) for a cell of `cell` board units. */
+/**
+ * The frame of a plane's sheet for a cell of `cell` board units; its origin is the middle, or
+ * away from it when the view shows another point of the plane there (R-126).
+ */
 export function planeFrame(
 	look: { x0: number; y0: number; w: number; h: number },
 	cell: number,
+	view: [number, number] = [0, 0],
 ): Frame {
 	return {
-		cx: look.x0 + look.w / 2,
-		cy: look.y0 + look.h / 2,
+		cx: look.x0 + look.w / 2 - view[0] * cell,
+		cy: look.y0 + look.h / 2 + view[1] * cell,
 		x0: look.x0,
 		y0: look.y0,
 		x1: look.x0 + look.w,

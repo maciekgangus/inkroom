@@ -1,5 +1,6 @@
 import type { ElementKind, Point, Stroke } from "./board";
 import { sanitizeFns } from "./functions";
+import { VIEW_LIMIT } from "./plane-view";
 
 /** The format of the system clipboard text: plain JSON, so other tools can read and write it. */
 const CLIPBOARD_VERSION = 1;
@@ -144,6 +145,16 @@ function cleanElement(raw: unknown): ClipElement | null {
 	if (raw.showAxes !== undefined) {
 		if (typeof raw.showAxes !== "boolean") return null;
 		out.showAxes = raw.showAxes;
+	}
+	if (raw.view !== undefined) {
+		const v = raw.view;
+		if (
+			!Array.isArray(v) ||
+			v.length !== 2 ||
+			!v.every((n) => isNum(n) && Math.abs(n) <= VIEW_LIMIT)
+		)
+			return null;
+		out.view = [v[0], v[1]];
 	}
 	if (raw.verts !== undefined) {
 		const v = raw.verts;

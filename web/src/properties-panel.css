@@ -398,6 +398,12 @@
 	text-align: right;
 }
 
+/* Puts the origin of a plane's graph back in the middle of its sheet (R-126). */
+.properties button.plane-home {
+	padding: 0 10px;
+	color: var(--accent);
+}
+
 /* The function graphs of a coordinate plane (R-092). */
 .prop-group.fns {
 	flex-direction: column;
