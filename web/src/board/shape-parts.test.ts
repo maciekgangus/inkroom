@@ -838,6 +838,122 @@ describe("the coordinate plane (R-084)", () => {
 	});
 });
 
+describe("the view of a coordinate plane moved off its origin (R-126)", () => {
+	const plane = (view: Vec, pi = false): Stroke => ({
+		id: "p",
+		authorId: "a",
+		color: "#111",
+		size: 3,
+		z: 1,
+		kind: "plane",
+		numbered: true,
+		view,
+		...(pi ? { pi: true } : {}),
+		points: [
+			[0, 0, 0.5],
+			[400, 400, 0.5],
+		],
+	});
+	const of = (s: Stroke) => {
+		const p = partsOf(s);
+		if (!p) throw new Error("no parts");
+		return p;
+	};
+	const vertical = (lines: Vec[][] | undefined) =>
+		(lines ?? []).filter((l) => l[0][0] === l[1][0]).map((l) => l[0][0]);
+	const numbers = (s: Stroke) =>
+		(of(s).plane?.text ?? []).filter((t) => !t.letter);
+	/** The numbers along x (under the x axis) and along y (beside the y axis). */
+	const alongX = (s: Stroke) => numbers(s).filter((t) => t.align === "center");
+	const alongY = (s: Stroke) => numbers(s).filter((t) => t.base === "middle");
+
+	test("the axes, the grid and the numbers move with the graph", () => {
+		// The middle (200, 200) shows the point (2, 1): the origin is 2 cells left and 1 down.
+		const p = of(plane([2, 1]));
+		expect(
+			p.lines.find((l) => l[0][0] === 120 && l[1][0] === 120),
+		).toBeDefined();
+		expect(
+			p.lines.find((l) => l[0][1] === 240 && l[1][1] === 240),
+		).toBeDefined();
+		// The stronger lines are still every second one counted from the origin.
+		expect(vertical(p.cluster)).toEqual(expect.arrayContaining([40, 200, 280]));
+		expect(vertical(p.grid)).toEqual(expect.arrayContaining([80, 160, 240]));
+		expect(vertical(p.cluster)).not.toContain(160);
+		const s = plane([2, 1]);
+		expect(alongX(s).find((t) => t.t === "1")?.x).toBe(160);
+		expect(alongX(s).find((t) => t.t === "\u22122")?.x).toBe(40);
+		expect(alongY(s).find((t) => t.t === "1")?.y).toBe(200);
+		expect(alongY(s).find((t) => t.t === "\u22121")?.y).toBe(280);
+		const zero = numbers(s).filter((t) => t.t === "0");
+		expect(zero).toHaveLength(1);
+		expect(Math.abs(zero[0].x - 120)).toBeLessThan(10);
+		expect(Math.abs(zero[0].y - 240)).toBeLessThan(10);
+	});
+
+	test("with the y axis off the sheet to the left, its line goes and its numbers stay at the left edge", () => {
+		const s = plane([10, 0]); // the origin is at x = −200
+		const p = of(s);
+		expect(p.lines).toHaveLength(1);
+		expect(p.lines[0][0][1]).toBe(200);
+		expect(p.plane?.heads).toHaveLength(1);
+		const ys = alongY(s);
+		expect(ys.length).toBeGreaterThan(4);
+		for (const t of ys) {
+			expect(t.x).toBeGreaterThanOrEqual(0);
+			expect(t.x).toBeLessThan(40);
+		}
+		// The 0 marks the x axis, which is still on the sheet.
+		const zero = numbers(s).filter((t) => t.t === "0");
+		expect(zero).toHaveLength(1);
+		expect(zero[0].y).toBe(200);
+		expect(alongX(s).find((t) => t.t === "10")?.x).toBe(200);
+		const letters = (p.plane?.text ?? [])
+			.filter((t) => t.letter)
+			.map((t) => t.t);
+		expect(letters).toEqual(["x"]);
+	});
+
+	test("with the y axis off the sheet to the right, its numbers stay at the right edge", () => {
+		for (const t of alongY(plane([-10, 0]))) {
+			expect(t.x).toBeLessThanOrEqual(400);
+			expect(t.x).toBeGreaterThan(360);
+		}
+	});
+
+	test("with the x axis off the sheet, its numbers stay at the nearer edge", () => {
+		const below = alongX(plane([0, 10])); // the origin is under the sheet
+		expect(below.length).toBeGreaterThan(4);
+		for (const t of below) {
+			expect(t.y).toBeLessThanOrEqual(400);
+			expect(t.y).toBeGreaterThan(360);
+		}
+		const above = alongX(plane([0, -10]));
+		expect(above.length).toBeGreaterThan(4);
+		for (const t of above) {
+			expect(t.y).toBeGreaterThanOrEqual(0);
+			expect(t.y).toBeLessThan(40);
+		}
+	});
+
+	test("with the origin far away, no axis is drawn but both rows of numbers are there", () => {
+		const s = plane([50, 50]);
+		const p = of(s);
+		expect(p.lines).toHaveLength(0);
+		expect(p.plane?.heads).toHaveLength(0);
+		expect(alongX(s).map((t) => t.t)).toContain("50");
+		expect(alongY(s).map((t) => t.t)).toContain("50");
+	});
+
+	test("in π numbering the multiples of π move with the graph", () => {
+		const s = plane([Math.PI, 0], true);
+		const pi = alongX(s).find((t) => t.t === "\u03c0");
+		expect(pi?.x).toBeCloseTo(200, 6); // π is in the middle now
+		const twoPi = alongX(s).find((t) => t.t === "2\u03c0");
+		expect(twoPi?.x).toBeCloseTo(200 + Math.PI * 40, 6);
+	});
+});
+
 describe("the coordinate plane numbered in π (R-084)", () => {
 	const piPlane = (
 		extra: Partial<Stroke> = {},

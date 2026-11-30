@@ -133,7 +133,7 @@ const extras = new WeakMap<Stroke, Extras>();
 function curvesOf(s: Stroke, look: PlaneLook): Extras["curves"] {
 	if (!s.fns?.length) return [];
 	const cell = s.cell ?? PLANE_CELL;
-	const frame = planeFrame(look, cell);
+	const frame = planeFrame(look, cell, s.view);
 	return s.fns.map((f) => {
 		const path = new Path2D();
 		for (const line of sampleFn(f, frame)) addPolyline(path, line);
