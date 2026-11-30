@@ -74,7 +74,7 @@ import { ShortcutsDialog } from "./shortcuts-dialog";
 import { type Peer, type SocketLike, SyncClient } from "./sync/sync";
 import type { TextFormat } from "./text-toolbar";
 import { currentTheme, displayColor, useTheme } from "./theme";
-import { toolCursor } from "./tool-cursor";
+import { type CursorImage, penCursor, toolCursor } from "./tool-cursor";
 import { rememberColor, restoreStart, switchTool } from "./tool-style";
 import { COLORS, QUICK_COLORS, SIZES, Toolbar } from "./toolbar";
 import { usePhone, useToolbarLayout } from "./toolbar-layout";
@@ -155,6 +155,7 @@ export function BoardView({
 	const [background, setBackground] = useState<Background>("plain");
 	const committedRef = useRef<HTMLCanvasElement>(null);
 	const liveRef = useRef<HTMLCanvasElement>(null);
+	const penMarkRef = useRef<HTMLImageElement>(null);
 	const settings = useMemo<Settings>(() => {
 		const start: Settings = {
 			tool: "pen",
@@ -367,7 +368,8 @@ export function BoardView({
 	useEffect(() => {
 		const committed = committedRef.current;
 		const live = liveRef.current;
-		if (!committed || !live) return;
+		const penMark = penMarkRef.current;
+		if (!committed || !live || !penMark) return;
 
 		const board = new Board();
 		boardRef.current = board;
@@ -570,21 +572,61 @@ export function BoardView({
 		};
 		/** Whether the pointer rests on the sheet of the plane in graph mode (R-126). */
 		let overGraph = false;
+		// A tablet's browser shows no cursor for a pen (or hides it while the pen writes), so the
+		// board draws the tool's cursor under the tip itself, and the browser's is off (R-129).
+		const tablet = !hasFinePointer();
+		/** Where the drawn pen cursor is, in screen pixels; null while it is not shown. */
+		let penAt: [number, number] | null = null;
+		let penImage: CursorImage | null = null;
+		const placePen = () => {
+			if (penAt && penImage)
+				penMark.style.transform = `translate(${penAt[0] - penImage.x}px, ${penAt[1] - penImage.y}px)`;
+		};
 		applyCursor.current = () => {
-			const want = controller.graphDragging
-				? "grabbing"
-				: overGraph
-					? "grab"
-					: toolCursor(
-							settings.tool,
-							controller.panning,
-							controller.rotating || overTurn,
-						);
+			const turning = controller.rotating || overTurn;
+			if (penAt) {
+				// A plane's graph is moved with the hand, as the board is.
+				const img = penCursor(
+					settings.tool,
+					controller.panning || controller.graphDragging || overGraph,
+					turning,
+				);
+				if (img !== penImage) {
+					penImage = img;
+					penMark.src = img.src;
+					placePen();
+				}
+			}
+			const want = penAt
+				? "none"
+				: controller.graphDragging
+					? "grabbing"
+					: overGraph
+						? "grab"
+						: toolCursor(settings.tool, controller.panning, turning);
 			if (want === shownCursor) return;
 			shownCursor = want;
 			live.style.cursor = want;
 		};
 		applyCursor.current();
+		/**
+		 * Puts the drawn cursor under a pen on a tablet (`over` false: the pen left), and a mouse
+		 * takes it away. Fingers leave it be: by the pen they are a palm (N-010).
+		 */
+		const trackPen = (e: PointerEvent, over = true) => {
+			if (e.pointerType === "touch") return;
+			const at: [number, number] | null =
+				over && tablet && e.pointerType === "pen"
+					? [e.clientX, e.clientY]
+					: null;
+			const wasShown = penAt !== null;
+			penAt = at;
+			if (wasShown !== (at !== null)) {
+				penMark.hidden = at === null;
+				applyCursor.current();
+			}
+			placePen();
+		};
 		controller.onTextRequest = ([x, y], area) => {
 			setTextAt({ x, y, area });
 			setDraft({
@@ -866,6 +908,7 @@ export function BoardView({
 					y: e.clientY,
 					t: e.timeStamp,
 				};
+			trackPen(e);
 			if (e.pointerType === "pen") gestures.penSeen();
 			if (e.pointerType === "touch") {
 				// In graph mode a finger on the sheet, and every finger after it, moves the graph.
@@ -886,6 +929,7 @@ export function BoardView({
 			applyCursor.current();
 		};
 		const move = (e: PointerEvent) => {
+			trackPen(e);
 			if (e.pointerType === "pen") gestures.penSeen(); // also while it hovers
 			if (e.pointerType === "touch") {
 				if (graphTouches.has(e.pointerId)) {
@@ -913,6 +957,7 @@ export function BoardView({
 			applyCursor.current(); // a safety net: whichever way the tool changed, it shows
 		};
 		const leave = (e: PointerEvent) => {
+			trackPen(e, false);
 			if (e.pointerType !== "touch") {
 				pointer = null;
 				sync.cursorHide();
@@ -936,6 +981,7 @@ export function BoardView({
 		const cancel = (e: PointerEvent) => {
 			penDown = false;
 			tapDown = null;
+			trackPen(e, false);
 			if (e.pointerType === "touch") {
 				if (graphTouches.delete(e.pointerId)) return moveGraph();
 				return gestures.cancel(e);
@@ -1543,6 +1589,13 @@ export function BoardView({
 				cursors={syncRef.current?.cursors() ?? []}
 				viewport={viewport}
 				colors={colors}
+			/>
+			<img
+				class="pen-cursor"
+				ref={penMarkRef}
+				alt=""
+				aria-hidden="true"
+				hidden
 			/>
 			<div
 				class={`topbar${toolbarLayout === "full" ? "" : ` ${toolbarLayout}`}`}

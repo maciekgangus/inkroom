@@ -3098,6 +3098,18 @@ canvas {
 	overflow: hidden;
 	z-index: 1;
 }
+/* The tool's cursor under a pen on a tablet, whose browser shows none (R-129). Moved with a
+   transform by the pointer handlers; no display here, so the hidden attribute still hides it. */
+.pen-cursor {
+	position: fixed;
+	left: 0;
+	top: 0;
+	z-index: 1;
+	pointer-events: none;
+	user-select: none;
+	-webkit-user-select: none;
+	will-change: transform;
+}
 .cursor {
 	position: absolute;
 	left: 0;
