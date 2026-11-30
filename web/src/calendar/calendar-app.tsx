@@ -1,0 +1,349 @@
+import {
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "preact/hooks";
+import type { ContactSuggestion, Lesson } from "../api";
+import * as api from "../api";
+import { Icon } from "../icon";
+import { Segmented } from "../segmented";
+import type { Act } from "./common";
+import {
+	addDays,
+	addMonths,
+	formatDayHeader,
+	formatMonthTitle,
+	monthMatrix,
+	sameDay,
+	weekStart,
+} from "./grid";
+import { LessonDetails } from "./lesson-details";
+import { LessonDialog, type LessonDraft } from "./lesson-dialog";
+import { ListView } from "./list-view";
+import { MonthView } from "./month-view";
+import { RequestsBar } from "./requests-bar";
+import { TimeGrid } from "./time-grid";
+import { UnavailabilitySection } from "./unavailability";
+
+export type View = "month" | "week" | "day" | "list";
+
+const VIEW_CHOICES: { value: View; label: string }[] = [
+	{ value: "month", label: "Miesiąc" },
+	{ value: "week", label: "Tydzień" },
+	{ value: "day", label: "Dzień" },
+	{ value: "list", label: "Lista" },
+];
+
+const VIEW_KEY = "inkroom.calendarView";
+
+const startOfDay = (d: Date) =>
+	new Date(d.getFullYear(), d.getMonth(), d.getDate());
+
+/** The range the current view needs from the range-based calendar API (R-104). */
+function neededRange(view: View, cursor: Date): { from: Date; to: Date } {
+	if (view === "month") {
+		const m = monthMatrix(cursor);
+		return { from: m[0][0], to: addDays(m[5][6], 1) };
+	}
+	if (view === "week") {
+		const s = weekStart(cursor);
+		return { from: s, to: addDays(s, 7) };
+	}
+	if (view === "day") {
+		const s = startOfDay(cursor);
+		return { from: s, to: addDays(s, 1) };
+	}
+	const now = startOfDay(new Date());
+	return { from: addDays(now, -7), to: addDays(now, 90) };
+}
+
+const readView = (): View => {
+	try {
+		const v = localStorage.getItem(VIEW_KEY);
+		if (v === "week" || v === "day" || v === "list" || v === "month") return v;
+	} catch {
+		// Storage can be unavailable (private mode) — the default view is fine.
+	}
+	return "month";
+};
+
+/**
+ * The lesson calendar page `/calendar` (R-104 to R-108, view per R-130): month / week / day /
+ * list views, quick-create by click or drag, lesson details, move requests, unavailability.
+ * Replaces the temporary plain page from ADR 0025.
+ */
+export function CalendarApp({ navigate }: { navigate: (to: string) => void }) {
+	const [view, setView] = useState<View>(readView);
+	const [cursor, setCursor] = useState(() => new Date());
+	const [lessons, setLessons] = useState<Lesson[]>([]);
+	const [unavailable, setUnavailable] = useState<api.Unavailable[]>([]);
+	const [requests, setRequests] = useState<api.MoveRequest[]>([]);
+	const [contacts, setContacts] = useState<ContactSuggestion[]>([]);
+	const [error, setError] = useState("");
+	const [loading, setLoading] = useState(true);
+	const [draft, setDraft] = useState<LessonDraft | null>(null);
+	const [detailsId, setDetailsId] = useState<number | null>(null);
+	const viewRef = useRef(view);
+	viewRef.current = view;
+	const cursorRef = useRef(cursor);
+	cursorRef.current = cursor;
+
+	const load = useCallback(async (from: Date, to: Date) => {
+		const d = await api.getCalendar(from, to);
+		setLessons(d.lessons);
+		setUnavailable(d.unavailable);
+		setRequests(d.requests);
+	}, []);
+
+	const reload = useCallback(() => {
+		const r = neededRange(viewRef.current, cursorRef.current);
+		return load(r.from, r.to);
+	}, [load]);
+
+	useEffect(() => {
+		const r = neededRange(view, cursor);
+		setLoading(true);
+		load(r.from, r.to)
+			.catch((e) => {
+				if (e instanceof Error && /zalogowany/i.test(e.message)) navigate("/");
+				else setError(api.errorMessage(e));
+			})
+			.finally(() => setLoading(false));
+	}, [view, cursor, load, navigate]);
+
+	useEffect(() => {
+		api
+			.listContacts()
+			.then((r) => setContacts(r.contacts))
+			.catch(() => {});
+	}, []);
+
+	/** Runs a mutation, then reloads; resolves false when the server rejected it (error shown). */
+	const act: Act = useCallback(
+		async (f) => {
+			setError("");
+			try {
+				await f();
+				await reload();
+				return true;
+			} catch (e) {
+				setError(api.errorMessage(e));
+				return false;
+			}
+		},
+		[reload],
+	);
+
+	const addFriend = useCallback(async (username: string) => {
+		setError("");
+		try {
+			const res = await api.addContact(username);
+			setContacts(res.contacts);
+		} catch (e) {
+			setError(api.errorMessage(e));
+		}
+	}, []);
+
+	const chooseView = (v: View) => {
+		setView(v);
+		try {
+			localStorage.setItem(VIEW_KEY, v);
+		} catch {
+			// Not remembering the choice is fine.
+		}
+	};
+
+	const step = (dir: 1 | -1) =>
+		setCursor((c) =>
+			view === "month" || view === "list"
+				? addMonths(c, dir)
+				: view === "week"
+					? addDays(c, 7 * dir)
+					: addDays(c, dir),
+		);
+
+	const periodLabel = useMemo(() => {
+		if (view === "month") return formatMonthTitle(cursor);
+		if (view === "week") {
+			const s = weekStart(cursor);
+			return `${formatDayHeader(s)} – ${formatDayHeader(addDays(s, 6))}`;
+		}
+		if (view === "day") return formatDayHeader(cursor);
+		return "Nadchodzące zajęcia";
+	}, [view, cursor]);
+
+	const weekDays = useMemo(
+		() => Array.from({ length: 7 }, (_, i) => addDays(weekStart(cursor), i)),
+		[cursor],
+	);
+
+	const quickCreate = useCallback((day: Date) => {
+		// A click on a month day: one hour — today from the next full hour, other days at 10:00.
+		const start = new Date(day);
+		if (sameDay(day, new Date())) {
+			start.setTime(Date.now());
+			start.setMinutes(0, 0, 0);
+			start.setHours(start.getHours() + 1);
+		} else {
+			start.setHours(10, 0, 0, 0);
+		}
+		setDraft({ start, end: new Date(start.getTime() + 60 * 60000) });
+	}, []);
+
+	const createFromRange = useCallback((start: Date, end: Date) => {
+		setDraft({ start, end });
+	}, []);
+
+	const today = useMemo(() => new Date(), []);
+	const details =
+		detailsId != null
+			? (lessons.find((l) => l.id === detailsId) ?? null)
+			: null;
+	const savedFriends = useMemo(
+		() =>
+			new Set(
+				contacts.filter((c) => c.saved).map((c) => c.username.toLowerCase()),
+			),
+		[contacts],
+	);
+
+	return (
+		<main class="panel calendar-page">
+			<header class="row between calendar-top">
+				<h1>Kalendarz</h1>
+				<a
+					href="/"
+					class="cal-back"
+					onClick={(e) => {
+						e.preventDefault();
+						navigate("/");
+					}}
+				>
+					Tablice
+				</a>
+			</header>
+			<div class="row between calendar-toolbar">
+				<div class="row calendar-nav">
+					<button
+						type="button"
+						class="cal-icon-btn"
+						aria-label="Poprzedni"
+						title="Poprzedni"
+						onClick={() => step(-1)}
+					>
+						<Icon name="chevron-left" />
+					</button>
+					<button type="button" onClick={() => setCursor(new Date())}>
+						Dziś
+					</button>
+					<button
+						type="button"
+						class="cal-icon-btn"
+						aria-label="Następny"
+						title="Następny"
+						onClick={() => step(1)}
+					>
+						<Icon name="chevron-right" />
+					</button>
+					<span class="calendar-period">{periodLabel}</span>
+				</div>
+				<div class="row calendar-actions">
+					<Segmented
+						label="Widok"
+						value={view}
+						choices={VIEW_CHOICES}
+						onChange={chooseView}
+					/>
+					<button
+						type="button"
+						class="primary"
+						onClick={() => {
+							const now = new Date();
+							const start = new Date(now);
+							start.setMinutes(0, 0, 0);
+							start.setHours(start.getHours() + 1);
+							setDraft({ start, end: new Date(start.getTime() + 60 * 60000) });
+						}}
+					>
+						<Icon name="plus" /> Nowe zajęcie
+					</button>
+				</div>
+			</div>
+			{error && (
+				<p class="error" role="alert">
+					{error}
+				</p>
+			)}
+			<RequestsBar requests={requests} act={act} />
+			<section class="calendar-view">
+				{loading && lessons.length === 0 ? (
+					<p class="muted">Ładowanie…</p>
+				) : (
+					<>
+						{view === "month" && (
+							<MonthView
+								cursor={cursor}
+								lessons={lessons}
+								today={today}
+								onDayClick={quickCreate}
+								onLessonClick={setDetailsId}
+							/>
+						)}
+						{view === "week" && (
+							<TimeGrid
+								days={weekDays}
+								lessons={lessons}
+								today={today}
+								onCreate={createFromRange}
+								onLessonClick={setDetailsId}
+							/>
+						)}
+						{view === "day" && (
+							<TimeGrid
+								days={[startOfDay(cursor)]}
+								lessons={lessons}
+								today={today}
+								onCreate={createFromRange}
+								onLessonClick={setDetailsId}
+							/>
+						)}
+						{view === "list" && (
+							<ListView
+								lessons={lessons}
+								now={new Date()}
+								onLessonClick={setDetailsId}
+							/>
+						)}
+					</>
+				)}
+			</section>
+			<UnavailabilitySection unavailable={unavailable} act={act} />
+			{draft && (
+				<LessonDialog
+					draft={draft}
+					contacts={contacts}
+					onClose={() => setDraft(null)}
+					act={act}
+				/>
+			)}
+			{details && (
+				<LessonDetails
+					key={details.id}
+					lesson={details}
+					otherSaved={savedFriends.has(
+						(details.role === "teacher"
+							? details.student
+							: details.teacher
+						).toLowerCase(),
+					)}
+					onAddFriend={addFriend}
+					onClose={() => setDetailsId(null)}
+					act={act}
+					navigate={navigate}
+				/>
+			)}
+		</main>
+	);
+}

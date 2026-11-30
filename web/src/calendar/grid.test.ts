@@ -2,8 +2,12 @@ import { describe, expect, test } from "vitest";
 import {
 	addDays,
 	addMonths,
+	blockGeom,
 	dayKey,
+	formatDayHeader,
+	formatLessonRange,
 	formatMonthTitle,
+	formatTime,
 	layoutLanes,
 	lessonsOnDay,
 	monthMatrix,
@@ -11,6 +15,7 @@ import {
 	sameDay,
 	snapDown,
 	timeToY,
+	toLocalInput,
 	weekdayNames,
 	weekStart,
 	yToTime,
@@ -168,5 +173,46 @@ describe("labels (R-130)", () => {
 		const names = weekdayNames();
 		expect(names.length).toBe(7);
 		expect(names[0]).toBe("pon");
+	});
+	test("formatTime is 24h HH:MM", () => {
+		expect(formatTime(new Date(2026, 10, 5, 9, 5))).toBe("09:05");
+		expect(formatTime(new Date(2026, 10, 5, 14, 30))).toBe("14:30");
+	});
+	test("formatDayHeader is weekday + day + short month", () => {
+		expect(formatDayHeader(new Date(2026, 10, 4))).toBe("śr 4 lis"); // Wednesday
+	});
+	test("formatLessonRange joins day and times", () => {
+		expect(
+			formatLessonRange({
+				start: localIso(2026, 10, 5, 14, 30),
+				end: localIso(2026, 10, 5, 15, 30),
+			}),
+		).toBe("czw 5 lis, 14:30–15:30");
+	});
+	test("toLocalInput is the datetime-local value", () => {
+		expect(toLocalInput(new Date(2026, 10, 5, 9, 5))).toBe("2026-11-05T09:05");
+	});
+});
+
+describe("blockGeom (R-130)", () => {
+	test("a lesson inside the day maps to its hours", () => {
+		const g = blockGeom(
+			{ start: localIso(2026, 10, 5, 10), end: localIso(2026, 10, 5, 11) },
+			new Date(2026, 10, 5),
+		);
+		expect(g.top).toBe(10 * 48);
+		expect(g.height).toBe(48);
+	});
+	test("a lesson spanning midnight is clipped to each day", () => {
+		const l = {
+			start: localIso(2026, 10, 5, 23),
+			end: localIso(2026, 10, 6, 1),
+		};
+		const first = blockGeom(l, new Date(2026, 10, 5));
+		expect(first.top).toBe(23 * 48);
+		expect(first.height).toBe(48);
+		const second = blockGeom(l, new Date(2026, 10, 6));
+		expect(second.top).toBe(0);
+		expect(second.height).toBe(48);
 	});
 });

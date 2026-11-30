@@ -157,3 +157,53 @@ export function weekdayNames(): string[] {
 			.replace(/\.$/, ""),
 	);
 }
+
+/** "14:30" — local wall-clock time, 24 h. */
+export function formatTime(d: Date): string {
+	return new Intl.DateTimeFormat("pl-PL", {
+		hour: "2-digit",
+		minute: "2-digit",
+	}).format(d);
+}
+
+/** "śr 4 lis" — weekday, day and short month, for the day headers of the grids. */
+export function formatDayHeader(d: Date): string {
+	const wd = new Intl.DateTimeFormat("pl-PL", { weekday: "short" })
+		.format(d)
+		.replace(/\.$/, "");
+	const rest = new Intl.DateTimeFormat("pl-PL", {
+		day: "numeric",
+		month: "short",
+	}).format(d);
+	return `${wd} ${rest}`;
+}
+
+/** "czw 5 lis, 14:30–15:30" — the full time range of a lesson. */
+export function formatLessonRange(l: Timed): string {
+	const s = new Date(l.start);
+	const e = new Date(l.end);
+	return `${formatDayHeader(s)}, ${formatTime(s)}–${formatTime(e)}`;
+}
+
+/**
+ * Pixel geometry of a lesson block inside the column of `day`: lessons spanning midnight are
+ * clipped to the day (00:00–24:00 of that day).
+ */
+export function blockGeom(
+	l: Timed,
+	day: Date,
+	hourHeight = HOUR_HEIGHT,
+): { top: number; height: number } {
+	const s = new Date(l.start);
+	const e = new Date(l.end);
+	const minOf = (d: Date) => d.getHours() * 60 + d.getMinutes();
+	const m0 = sameDay(s, day) ? minOf(s) : 0;
+	const m1 = sameDay(e, day) ? minOf(e) : 24 * 60;
+	const top = (m0 / 60) * hourHeight;
+	return { top, height: Math.max(0, ((m1 - m0) / 60) * hourHeight) };
+}
+
+/** The value of a `datetime-local` input for a local date: "2026-11-05T09:05". */
+export function toLocalInput(d: Date): string {
+	return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
