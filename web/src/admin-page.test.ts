@@ -24,6 +24,7 @@ const users = [
 		visited: 0,
 		lastActive: "2026-11-01T10:00:00Z",
 		bytes: 2048,
+		teacher: false,
 	},
 	{
 		id: 2,
@@ -34,6 +35,7 @@ const users = [
 		visited: 3,
 		lastActive: "2026-10-01T10:00:00Z",
 		bytes: 5 * 1024 * 1024,
+		teacher: true,
 	},
 	{
 		id: 3,
@@ -44,6 +46,7 @@ const users = [
 		visited: 1,
 		lastActive: "2026-11-10T10:00:00Z",
 		bytes: 0,
+		teacher: false,
 	},
 ];
 const boards = [
@@ -343,6 +346,52 @@ describe("users", () => {
 		expect(q<HTMLInputElement>("#view-boards input[type=search]").value).toBe(
 			"ann",
 		);
+	});
+
+	test("toggles the teacher role, sorts by Nauczyciel, and keeps state on error (R-130)", async () => {
+		expect(header("users", "Nauczyciel")).toBeDefined();
+		await click(sortBtn("users", "Nauczyciel"));
+		expect(names("users")[2]).toBe("bob");
+		await click(sortBtn("users", "Nauczyciel"));
+		expect(names("users")[0]).toBe("bob");
+
+		const ann = rows("users").find((r) => r.textContent?.includes("ann@"));
+		if (!ann) throw new Error("missing ann row");
+		const toggle = ann.querySelector('[role="switch"]') as HTMLButtonElement;
+		expect(toggle).not.toBeNull();
+		expect(toggle.getAttribute("aria-checked")).toBe("false");
+		expect(toggle.getAttribute("aria-label")).toBe("Rola nauczyciela dla ann");
+		expect(toggle.textContent?.trim()).toBe("Nie");
+
+		await click(toggle);
+		const grant = calls.find(
+			(c) => c.method === "POST" && c.path === "/api/admin/users/1/teacher",
+		);
+		expect(grant?.headers["X-Admin-Request"]).toBe("1");
+		expect(grant?.body).toEqual({ teacher: true });
+		expect(toggle.getAttribute("aria-checked")).toBe("true");
+		expect(toggle.textContent?.trim()).toBe("Tak");
+
+		await click(toggle);
+		const revoke = calls
+			.filter(
+				(c) => c.method === "POST" && c.path === "/api/admin/users/1/teacher",
+			)
+			.pop();
+		expect(revoke?.body).toEqual({ teacher: false });
+		expect(toggle.getAttribute("aria-checked")).toBe("false");
+		expect(toggle.textContent?.trim()).toBe("Nie");
+
+		answers["POST /api/admin/users/1/teacher"] = () => ({
+			status: 500,
+			body: { error: "Błąd serwera" },
+		});
+		await click(toggle);
+		expect(q("#error").hasAttribute("hidden")).toBe(false);
+		expect(q("#error").textContent).toContain("Błąd serwera");
+		expect(toggle.getAttribute("aria-checked")).toBe("false");
+		expect(toggle.textContent?.trim()).toBe("Nie");
+		expect(toggle.disabled).toBe(false);
 	});
 });
 

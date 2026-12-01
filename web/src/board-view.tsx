@@ -1667,7 +1667,7 @@ export function BoardView({
 				<ShareButton boardId={boardId} title={title} />
 				<RecordingControls
 					boardId={boardId}
-					canRecord={!!owner}
+					canRecord={!!owner && !!account?.teacher}
 					source={recordingSource}
 					canDelete={owner}
 					onRecording={(on) => syncRef.current?.setRecording(on)}

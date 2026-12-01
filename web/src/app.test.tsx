@@ -1643,5 +1643,83 @@ describe("App", () => {
 				"Gość bez konta",
 			);
 		});
+
+		describe("lesson recording role (R-130)", () => {
+			const REC = {
+				id: "r1",
+				name: "Lekcja 1",
+				createdAt: "2026-12-01T08:00:00Z",
+				durationMs: 65_000,
+				bytes: 12 << 20,
+				finished: true,
+				video: "",
+				videoProgress: 0,
+				videoBytes: 0,
+			};
+
+			const openRecordings = async (teacher: boolean, owner: boolean) => {
+				mockApi({
+					"GET /api/me": {
+						body: { email: "ola@example.com", username: "ola.k", teacher },
+					},
+					[`GET /api/boards/${ID}`]: { body: { id: ID, name: "Matma", owner } },
+					[`GET /api/boards/${ID}/recordings`]: { body: [REC] },
+				});
+				await mount({ path: `/b/${ID}`, createSocket: fakeSocket });
+				await vi.waitFor(() =>
+					expect(
+						root.querySelectorAll('canvas:not([aria-label="board map"])'),
+					).toHaveLength(2),
+				);
+				await click("Nagrania");
+				await vi.waitFor(() =>
+					expect(document.body.querySelector(".recordings-pop")).not.toBeNull(),
+				);
+				await vi.waitFor(() =>
+					expect(
+						document.body.querySelector(".recordings-pop")?.textContent,
+					).toContain("Lekcja 1"),
+				);
+			};
+
+			test("owner without teacher role sees the recording list, rename and delete, but not the record button", async () => {
+				await openRecordings(false, true);
+				expect(
+					document.body.querySelector('button[aria-label="Nagrywaj"]'),
+				).toBeNull();
+				expect(
+					document.body.querySelector(`a[href="/b/${ID}/r/r1"]`),
+				).not.toBeNull();
+				expect(
+					document.body.querySelector('[aria-label="Zmień nazwę nagrania"]'),
+				).not.toBeNull();
+				expect(
+					document.body.querySelector('[aria-label="Usuń nagranie"]'),
+				).not.toBeNull();
+			});
+
+			test("owner with teacher role sees the record button", async () => {
+				await openRecordings(true, true);
+				expect(
+					document.body.querySelector('button[aria-label="Nagrywaj"]'),
+				).not.toBeNull();
+			});
+
+			test("non-owner with teacher role does not see the record, rename or delete buttons", async () => {
+				await openRecordings(true, false);
+				expect(
+					document.body.querySelector('button[aria-label="Nagrywaj"]'),
+				).toBeNull();
+				expect(
+					document.body.querySelector('[aria-label="Zmień nazwę nagrania"]'),
+				).toBeNull();
+				expect(
+					document.body.querySelector('[aria-label="Usuń nagranie"]'),
+				).toBeNull();
+				expect(
+					document.body.querySelector(`a[href="/b/${ID}/r/r1"]`),
+				).not.toBeNull();
+			});
+		});
 	});
 });
