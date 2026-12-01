@@ -91,7 +91,7 @@ func main() {
 	if !a.auth.TrustProxyHeaders {
 		slog.Warn("TRUST_PROXY_HEADERS is not set: proxy headers (CF-Connecting-IP, X-Forwarded-Proto) are not trusted; set it when running behind the Cloudflare tunnel")
 	}
-	srv := &http.Server{Addr: listenAddr(), Handler: a.Handler()}
+	srv := newHTTPServer(listenAddr(), a.Handler())
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -177,6 +177,13 @@ func startMetrics() *http.Server {
 		}
 	}()
 	return srv
+}
+
+// newHTTPServer is the public server. It limits how long a client may take to send its headers and
+// how long an idle keep-alive connection stays (slowloris, security audit 2026-12). There is no
+// ReadTimeout or WriteTimeout on purpose: they would cut off uploads, recordings and WebSockets.
+func newHTTPServer(addr string, h http.Handler) *http.Server {
+	return &http.Server{Addr: addr, Handler: h, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 2 * time.Minute}
 }
 
 // startRenderPort serves the job port of the renderer (R-115) on RENDER_ADDR (default
