@@ -52,7 +52,7 @@ export function megabytes(bytes: number): string {
 
 interface Props {
 	boardId: string;
-	/** Shows the record button: the owner of the board (R-113). */
+	/** Shows the record button: a teacher who owns the board (R-113, R-130). */
 	canRecord: boolean;
 	/** What the recording takes from the board: its state, and its events while it lasts. */
 	source: RecordingSource;

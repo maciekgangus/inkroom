@@ -34,6 +34,7 @@ type User struct {
 	Username string // the public name, as typed (R-053)
 	Hash     string // argon2id hash
 	Avatar   string // the picture chosen for the account (R-111); "" for the first letter
+	Teacher  bool   // only a teacher starts lesson recordings; set in the admin panel (R-130)
 }
 
 // Board is a saved board.
@@ -170,6 +171,8 @@ var migrations = []migration{
 	stmt(ownersSchema),
 	// Saved contacts ("Znajomi") for user suggestions (R-123).
 	stmt(contactsSchema),
+	// The teacher role: only a teacher starts lesson recordings (R-130). Nobody has it at first.
+	stmt("ALTER TABLE users ADD COLUMN teacher INTEGER NOT NULL DEFAULT 0"),
 }
 
 func addGoogleSub(tx *sql.Tx) error {
@@ -424,11 +427,11 @@ func (s *Store) CreateAccount(email, username, hash string) (User, error) {
 	return User{ID: id, Email: email, Username: username, Hash: hash}, nil
 }
 
-const userCols = "id, email, username, hash, avatar"
+const userCols = "id, email, username, hash, avatar, teacher"
 
 func scanUser(sc interface{ Scan(...any) error }) (User, error) {
 	var u User
-	err := sc.Scan(&u.ID, &u.Email, &u.Username, &u.Hash, &u.Avatar)
+	err := sc.Scan(&u.ID, &u.Email, &u.Username, &u.Hash, &u.Avatar, &u.Teacher)
 	return u, notFound(err)
 }
 
@@ -460,7 +463,7 @@ func (s *Store) CreateSession(tokenHash string, userID int64, expires time.Time)
 
 // SessionUser returns the user of a live session, or ErrNotFound if missing or expired.
 func (s *Store) SessionUser(tokenHash string, now time.Time) (User, error) {
-	return scanUser(s.db.QueryRow(`SELECT u.id, u.email, u.username, u.hash, u.avatar FROM sessions s JOIN users u ON u.id = s.user_id
+	return scanUser(s.db.QueryRow(`SELECT u.id, u.email, u.username, u.hash, u.avatar, u.teacher FROM sessions s JOIN users u ON u.id = s.user_id
 		WHERE s.token_hash = ? AND s.expires_at > ?`, tokenHash, unix(now)))
 }
 

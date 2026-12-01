@@ -53,6 +53,14 @@
 	.edit input { min-width: 140px; }
 	[hidden] { display: none !important; }
 	.tag { background: var(--soft); color: var(--accent); border-radius: 999px; padding: 0 8px; font-size: 12px; }
+	.role-switch { display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px 4px 6px; border-radius: 999px; font-size: 13px; font-weight: 500; white-space: nowrap; color: var(--muted); min-height: 30px; }
+	.role-switch[aria-checked="true"] { background: var(--soft); border-color: var(--accent); color: var(--accent); }
+	.role-switch:disabled { opacity: .55; cursor: wait; }
+	.switch-track { position: relative; width: 28px; height: 16px; border-radius: 999px; background: var(--border); flex-shrink: 0; transition: background-color .15s ease; }
+	.role-switch[aria-checked="true"] .switch-track { background: var(--accent); }
+	.switch-thumb { position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; transition: transform .15s ease; }
+	.role-switch[aria-checked="true"] .switch-thumb { transform: translateX(12px); }
+	@media (prefers-reduced-motion: reduce) { .switch-track, .switch-thumb { transition: none; } }
 </style>
 </head>
 <body>
@@ -334,6 +342,37 @@
 		cols: [
 			{ label: "Nazwa", value: function (u) { return u.username; }, cell: function (u, td) { td.textContent = u.username; } },
 			{ label: "E-mail", value: function (u) { return u.email; }, cell: function (u, td) { td.textContent = u.email; } },
+			{ label: "Nauczyciel", value: function (u) { return u.teacher ? "Tak" : "Nie"; }, cell: function (u, td) {
+				var b = el("button", "role-switch");
+				b.type = "button";
+				b.setAttribute("role", "switch");
+				var track = el("span", "switch-track");
+				track.setAttribute("aria-hidden", "true");
+				track.appendChild(el("span", "switch-thumb"));
+				var label = el("span");
+				b.appendChild(track);
+				b.appendChild(label);
+				function sync() {
+					b.setAttribute("aria-checked", String(!!u.teacher));
+					b.setAttribute("aria-label", "Rola nauczyciela dla " + u.username);
+					label.textContent = u.teacher ? "Tak" : "Nie";
+				}
+				sync();
+				b.onclick = function () {
+					var next = !u.teacher;
+					b.disabled = true;
+					api("POST", "/api/admin/users/" + u.id + "/teacher", { teacher: next }).then(function () {
+						clearError();
+						u.teacher = next;
+						sync();
+						b.disabled = false;
+					}, function (e) {
+						b.disabled = false;
+						fail(e);
+					});
+				};
+				td.appendChild(b);
+			} },
 			{ label: "Założone", num: true, value: function (u) { return Date.parse(u.createdAt); }, cell: function (u, td) { td.textContent = when(u.createdAt); } },
 			{ label: "Tablice", num: true, value: function (u) { return u.owned; }, cell: function (u, td) { td.textContent = String(u.owned); } },
 			{ label: "Odwiedzone", num: true, value: function (u) { return u.visited; }, cell: function (u, td) { td.textContent = String(u.visited); } },

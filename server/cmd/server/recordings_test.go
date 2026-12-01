@@ -101,8 +101,27 @@ func decodeList(t *testing.T, resp *http.Response) []map[string]any {
 	return out
 }
 
+// makeTeacher gives the account the teacher role, as the admin panel does (R-130).
+func makeTeacher(t *testing.T, srv *httptest.Server, u *user, teacher bool) {
+	t.Helper()
+	a, ok := testApps.Load(srv.URL)
+	if !ok {
+		t.Fatal("no app behind the test server")
+	}
+	name, _ := decode(t, call(t, srv, "GET", "/api/me", "", u))["username"].(string)
+	acc, err := a.(*app).st.UserByLogin(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.(*app).st.SetTeacher(acc.ID, teacher); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// startRecording starts a recording as a teacher who owns the board.
 func startRecording(t *testing.T, srv *httptest.Server, boardID string, u *user, mime string) string {
 	t.Helper()
+	makeTeacher(t, srv, u, true)
 	resp := call(t, srv, "POST", "/api/boards/"+boardID+"/recordings", `{"name":"Lekcja","mime":"`+mime+`"}`, u)
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("start recording = %d", resp.StatusCode)
@@ -244,6 +263,69 @@ func TestOnlyTheBoardOwnerRecordsAndDeletes(t *testing.T) {
 	}
 }
 
+func TestOnlyATeacherWhoOwnsTheBoardStartsARecording(t *testing.T) {
+	// R-130: an owner without the role cannot start, a teacher on someone else's board neither;
+	// co-owners (R-122) follow the same rule.
+	srv, _, _ := testApp(t)
+	owner := register(t, srv, "a@example.com")
+	other := register(t, srv, "b@example.com")
+	co := register(t, srv, "c@example.com")
+	board := createBoard(t, srv, owner, "Matma")
+	start := func(who *user) *http.Response {
+		return call(t, srv, "POST", "/api/boards/"+board+"/recordings", `{"name":"Lekcja","mime":"audio/webm"}`, who)
+	}
+	resp := start(&owner)
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("the owner without the role = %d, want 403", resp.StatusCode)
+	}
+	if m := decode(t, resp); m["error"] != "Nagrywać mogą tylko nauczyciele" {
+		t.Errorf("error = %v", m["error"])
+	}
+	makeTeacher(t, srv, &other, true)
+	if got := status(start(&other)); got != http.StatusForbidden {
+		t.Errorf("a teacher on another's board = %d, want 403", got)
+	}
+	if got := status(call(t, srv, "POST", "/api/contacts", `{"login":"c-user"}`, &owner)); got != http.StatusCreated {
+		t.Fatalf("add co-owner contact = %d", got)
+	}
+	if got := status(call(t, srv, "POST", "/api/boards/"+board+"/owners", `{"login":"c-user"}`, &owner)); got != http.StatusOK {
+		t.Fatalf("add co-owner = %d", got)
+	}
+	if got := status(start(&co)); got != http.StatusForbidden {
+		t.Errorf("a co-owner without the role = %d, want 403", got)
+	}
+	makeTeacher(t, srv, &co, true)
+	if got := status(start(&co)); got != http.StatusCreated {
+		t.Errorf("a co-owner with the role = %d, want 201", got)
+	}
+	makeTeacher(t, srv, &owner, true)
+	if got := status(start(&owner)); got != http.StatusCreated {
+		t.Errorf("a teacher who owns the board = %d, want 201", got)
+	}
+}
+
+func TestARecordingStartedByATeacherEndsAfterTheRoleIsTaken(t *testing.T) {
+	// R-130: taking the role does not tear up a recording in progress; the owner still renames
+	// and deletes recordings without it.
+	srv, _, _ := testApp(t)
+	owner := register(t, srv, "a@example.com")
+	board := createBoard(t, srv, owner, "Matma")
+	rec := startRecording(t, srv, board, &owner, "audio/webm")
+	makeTeacher(t, srv, &owner, false)
+	if got := status(putTo(t, srv, partAddress(t, srv, board, rec, 1, &owner), []byte("hi"), &owner)); got != http.StatusNoContent {
+		t.Fatalf("part after the role was taken = %d", got)
+	}
+	if got := finishRecording(t, srv, board, rec, 1000, &owner); got != http.StatusNoContent {
+		t.Fatalf("finish after the role was taken = %d", got)
+	}
+	if got := status(call(t, srv, "PATCH", recPath(board, rec, ""), `{"name":"Nowa"}`, &owner)); got != http.StatusNoContent {
+		t.Errorf("rename without the role = %d", got)
+	}
+	if got := status(call(t, srv, "DELETE", recPath(board, rec, ""), "", &owner)); got != http.StatusNoContent {
+		t.Errorf("delete without the role = %d", got)
+	}
+}
+
 func TestEveryoneWithTheBoardListsAndDownloadsEvenAGuest(t *testing.T) {
 	// R-094: the list and the download need only access to the board (R-003), no account.
 	srv, _, _ := testApp(t)
@@ -268,6 +350,7 @@ func TestRecordingMustBeVideoOfAKnownType(t *testing.T) {
 	srv, _, _ := testApp(t)
 	u := register(t, srv, "a@example.com")
 	board := createBoard(t, srv, u, "Matma")
+	makeTeacher(t, srv, &u, true)
 	for _, mime := range []string{"", "text/html", "image/png", "video/webm", "audio/x-flv"} {
 		if got := status(call(t, srv, "POST", "/api/boards/"+board+"/recordings", `{"mime":"`+mime+`"}`, &u)); got != http.StatusBadRequest {
 			t.Errorf("mime %q = %d, want 400", mime, got)
@@ -577,6 +660,7 @@ func TestWithABucketThatRefusesNothingIsLeftBehind(t *testing.T) {
 	bucket.startErr = errors.New("bucket down")
 	owner := register(t, srv, "a@example.com")
 	board := createBoard(t, srv, owner, "Matma")
+	makeTeacher(t, srv, &owner, true)
 	if got := status(call(t, srv, "POST", "/api/boards/"+board+"/recordings", `{"mime":"audio/webm"}`, &owner)); got != http.StatusBadGateway {
 		t.Errorf("start with the bucket down = %d, want 502", got)
 	}

@@ -98,6 +98,8 @@ export interface Account {
 	hasPassword?: boolean;
 	/** The picture shown instead of the first letter (R-111); "" or missing for none. */
 	avatar?: string;
+	/** True when an admin granted the teacher role, which allows starting lesson recordings (R-130). */
+	teacher?: boolean;
 }
 
 /** The logged-in account, or null when logged out. */
