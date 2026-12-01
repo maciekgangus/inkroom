@@ -49,3 +49,16 @@ func secureHeaders(csp string, next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 	})
 }
+
+// hsts tells browsers to use https for this host from now on. It is sent only on requests that
+// came over https (behind the proxy only when its headers are trusted), because a browser that
+// sees it from a plain-http dev server would refuse that server afterwards. No includeSubDomains
+// and no preload: other subdomains of the domain are not this app's to commit.
+func (a *app) hsts(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if a.auth.IsSecure(r) {
+			w.Header().Set("Strict-Transport-Security", "max-age=15552000")
+		}
+		next.ServeHTTP(w, r)
+	})
+}

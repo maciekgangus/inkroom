@@ -216,7 +216,7 @@ func (a *app) Handler() http.Handler {
 		}
 		static.ServeHTTP(w, r)
 	})
-	return secureHeaders(pageCSP(a.bucketOrigin), logx.Middleware(mux, logx.Options{}))
+	return a.hsts(secureHeaders(pageCSP(a.bucketOrigin), logx.Middleware(mux, logx.Options{})))
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
