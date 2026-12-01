@@ -186,4 +186,18 @@ describe("holding the pen still snaps the stroke to a shape (R-095)", () => {
 		c.pointerUp(ev(300, 150));
 		expect(board.strokes[0].kind).toBe("line");
 	});
+
+	test("highlighter strokes snap to shapes too and keep their opacity (R-131)", () => {
+		settings.tool = "highlighter";
+		settings.color = "#facc15";
+		settings.size = 12;
+		settings.opacity = 0.35;
+		loop();
+		vi.advanceTimersByTime(520);
+		c.pointerUp(ev(400, 300));
+		expect(board.strokes).toHaveLength(1);
+		expect(["circle", "ellipse"]).toContain(board.strokes[0].kind);
+		expect(board.strokes[0].opacity).toBe(0.35);
+		expect(board.strokes[0].color).toBe("#facc15");
+	});
 });

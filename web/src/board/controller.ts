@@ -100,6 +100,7 @@ export interface Renderer {
 export interface Settings {
 	tool:
 		| "pen"
+		| "highlighter"
 		| "eraser"
 		| "pan"
 		| "line"
@@ -236,6 +237,10 @@ const RIGHT_CLICK_SLOP = 4;
 /** The tools that drag out an element from two corners: line, shape and plane (R-033, R-084). */
 const isShapeTool = (t: Settings["tool"]): boolean =>
 	t === "line" || t === "shape" || t === "plane";
+
+/** The tools that draw a freehand stroke directly on the canvas (R-131). */
+const isFreehandTool = (t: Settings["tool"]): boolean =>
+	t === "pen" || t === "highlighter";
 
 /** Turns pointer input into board changes: draws with pen/mouse, ignores touch (palm rejection). */
 export class Controller {
@@ -437,7 +442,11 @@ export class Controller {
 			return;
 		}
 		// Anything that draws starts clean: what was selected before is let go of.
-		if (["pen", "line", "shape", "text", "plane"].includes(this.settings.tool))
+		if (
+			["pen", "highlighter", "line", "shape", "text", "plane"].includes(
+				this.settings.tool,
+			)
+		)
 			this.select(null);
 		if (this.settings.tool === "eraser") {
 			this.erase(e);
@@ -621,7 +630,8 @@ export class Controller {
 
 	/** Starts (or restarts, when the pen has moved on) the wait for the pen to rest (R-095). */
 	private armHold(e: PointerInput): void {
-		if (!this.settings.snapShapes || this.settings.tool !== "pen") return;
+		if (!this.settings.snapShapes || !isFreehandTool(this.settings.tool))
+			return;
 		const a = this.holdAnchor;
 		if (a && Math.hypot(e.clientX - a.x, e.clientY - a.y) <= HOLD_SLOP) return;
 		this.clearHold();
@@ -848,7 +858,7 @@ export class Controller {
 	private newLook(tool: Settings["tool"]): { dash?: Dash; opacity?: number } {
 		const style = this.settings.lineStyle;
 		let dash: Dash | undefined;
-		if (tool === "pen" && style && style !== "solid") dash = style;
+		if (isFreehandTool(tool) && style && style !== "solid") dash = style;
 		if (
 			(tool === "line" || tool === "shape") &&
 			(style === "dashed" || style === "dotted")

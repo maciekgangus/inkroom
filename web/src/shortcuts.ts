@@ -7,6 +7,7 @@ type Tool = Settings["tool"];
 const DEFAULT_KEYS: Partial<Record<Tool, string>> = {
 	select: "KeyQ",
 	pen: "KeyF",
+	highlighter: "KeyH",
 	text: "KeyT",
 	pan: "KeyM",
 	eraser: "KeyE",
@@ -20,6 +21,7 @@ const DEFAULT_KEYS: Partial<Record<Tool, string>> = {
 export const KEYED_TOOLS: { tool: Tool; name: string }[] = [
 	{ tool: "select", name: "Zaznacz" },
 	{ tool: "pen", name: "Pióro" },
+	{ tool: "highlighter", name: "Zakreślacz" },
 	{ tool: "text", name: "Tekst" },
 	{ tool: "pan", name: "Łapka" },
 	{ tool: "eraser", name: "Gumka" },
@@ -157,6 +159,7 @@ export function resetShortcuts(memoryOnly = false): void {
 /** The tools that start a new drawing: choosing one lets go of what was selected. */
 export const dropsSelection = (tool: Tool): boolean =>
 	tool === "pen" ||
+	tool === "highlighter" ||
 	tool === "line" ||
 	tool === "shape" ||
 	tool === "text" ||

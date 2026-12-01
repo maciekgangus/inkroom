@@ -501,4 +501,41 @@ describe("Controller", () => {
 			expect(last().points.at(-1)?.slice(0, 2)).toEqual([100, 40]);
 		});
 	});
+
+	describe("highlighter tool (R-131)", () => {
+		test("draws a freehand stroke with its color, size, opacity and optional line style", () => {
+			settings.tool = "highlighter";
+			settings.color = "#facc15";
+			settings.size = 12;
+			settings.opacity = 0.35;
+			settings.lineStyle = "solid";
+			c.pointerDown(ev("pen", 10, 20));
+			c.pointerMove(ev("pen", 40, 20));
+			c.pointerUp(ev("pen", 40, 20));
+			expect(board.strokes).toHaveLength(1);
+			const s = board.strokes[0];
+			expect(s.kind).toBeUndefined();
+			expect(s.color).toBe("#facc15");
+			expect(s.size).toBe(12);
+			expect(s.opacity).toBe(0.35);
+			expect(s.dash).toBeUndefined();
+
+			settings.lineStyle = "natural";
+			c.pointerDown(ev("pen", 50, 20));
+			c.pointerUp(ev("pen", 50, 20));
+			expect(board.strokes[1].dash).toBe("natural");
+		});
+
+		test("starting a highlighter stroke drops any active selection", () => {
+			c.pointerDown(ev("pen", 0, 0));
+			c.pointerMove(ev("pen", 20, 0));
+			c.pointerUp(ev("pen", 20, 0));
+			c.select([board.strokes[0].id]);
+			expect(c.selection).toHaveLength(1);
+			settings.tool = "highlighter";
+			c.pointerDown(ev("pen", 100, 100));
+			c.pointerUp(ev("pen", 120, 100));
+			expect(c.selection).toHaveLength(0);
+		});
+	});
 });

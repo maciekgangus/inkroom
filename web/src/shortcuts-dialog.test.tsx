@@ -38,6 +38,7 @@ describe("ShortcutsDialog (own shortcuts)", () => {
 		expect(names).toEqual([
 			"Zaznacz",
 			"Pióro",
+			"Zakreślacz",
 			"Tekst",
 			"Łapka",
 			"Gumka",
@@ -51,6 +52,7 @@ describe("ShortcutsDialog (own shortcuts)", () => {
 		).toBe("U");
 		expect(row("Zaznacz").querySelector("button")?.textContent).toBe("Q");
 		expect(row("Pióro").querySelector("button")?.textContent).toBe("F");
+		expect(row("Zakreślacz").querySelector("button")?.textContent).toBe("H");
 	});
 
 	test("click a key, press another: the tool has it, and the page is told", async () => {
