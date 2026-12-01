@@ -401,3 +401,27 @@ describe("functions of a coordinate plane in the clipboard (R-092)", () => {
 		expect(bad([{ ...fns[0], c: [1, 2] }])).toBeNull();
 	});
 });
+
+describe("parseClipboard size limits on text", () => {
+	const wrap = (elements: unknown[]) =>
+		JSON.stringify({ inkroom: 1, board: "b", elements });
+	const textEl = (s: string) => ({
+		kind: "text",
+		color: "#000",
+		size: 4,
+		text: s,
+		points: [[0, 0, 0.5]],
+	});
+	test("refuses one huge text", () => {
+		expect(parseClipboard(wrap([textEl("a".repeat(2_000_000))]))).toBeNull();
+	});
+	test("refuses many texts that are too big together", () => {
+		const many = Array.from({ length: 100 }, () => textEl("a".repeat(15_000)));
+		expect(parseClipboard(wrap(many))).toBeNull();
+	});
+	test("still takes ordinary text", () => {
+		expect(
+			parseClipboard(wrap([textEl("hello\nworld")]))?.elements,
+		).toHaveLength(1);
+	});
+});

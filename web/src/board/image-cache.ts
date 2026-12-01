@@ -65,7 +65,7 @@ export class ImageCache {
 			};
 			loading.onerror = () => this.failures.add(src);
 			loading.decoding = "async";
-			loading.src = `/api/boards/${this.boardId}/images/${src}`;
+			loading.src = `/api/boards/${this.boardId}/images/${encodeURIComponent(src)}`;
 		}
 		this.lastUsed.set(src, this.budget.now());
 		if (this.total > this.budget.maxPixels) this.evict();

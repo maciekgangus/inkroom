@@ -7,6 +7,9 @@ const CLIPBOARD_VERSION = 1;
 /** Refuses a clipboard with more elements than this (a mistake or an attack, not a drawing). */
 const MAX_ELEMENTS = 5000;
 const MAX_POINTS = 200_000;
+/** Longest text one element may carry, and all texts of one clipboard together, in characters. */
+const MAX_TEXT = 20_000;
+const MAX_TEXT_TOTAL = 200_000;
 
 /** An element as it travels in the clipboard: without what belongs to a board and an author. */
 export type ClipElement = Omit<Stroke, "id" | "authorId" | "z">;
@@ -101,7 +104,7 @@ function cleanElement(raw: unknown): ClipElement | null {
 		out.kind = raw.kind as ElementKind;
 	}
 	if (raw.text !== undefined) {
-		if (typeof raw.text !== "string") return null;
+		if (typeof raw.text !== "string" || raw.text.length > MAX_TEXT) return null;
 		out.text = raw.text;
 	}
 	if (raw.src !== undefined) {
@@ -204,11 +207,14 @@ export function parseClipboard(text: string): ParsedClip | null {
 	if (json.elements.length > MAX_ELEMENTS) return null;
 	const elements: ClipElement[] = [];
 	let points = 0;
+	let chars = 0;
 	for (const raw of json.elements) {
 		const el = cleanElement(raw);
 		if (!el) continue;
 		points += el.points.length;
 		if (points > MAX_POINTS) return null;
+		chars += el.text?.length ?? 0;
+		if (chars > MAX_TEXT_TOTAL) return null;
 		elements.push(el);
 	}
 	return elements.length > 0 ? { board: json.board, elements } : null;
