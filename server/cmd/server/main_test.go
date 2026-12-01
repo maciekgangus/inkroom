@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/maciekgangus/inkroom/server/internal/store"
@@ -16,6 +17,9 @@ func testApp(t *testing.T) (*httptest.Server, *app, string) {
 	return startApp(t, dbPath, t.TempDir())
 }
 
+// testApps finds the app behind a test server, for helpers that get only the server.
+var testApps sync.Map // srv.URL -> *app
+
 func startApp(t *testing.T, dbPath, staticDir string) (*httptest.Server, *app, string) {
 	t.Helper()
 	st, err := store.Open(dbPath)
@@ -27,7 +31,9 @@ func startApp(t *testing.T, dbPath, staticDir string) (*httptest.Server, *app, s
 	a.minRecording = 0 // most tests finish recordings of a few milliseconds
 	a.configureRecordings(t.TempDir(), nil)
 	srv := httptest.NewServer(a.Handler())
+	testApps.Store(srv.URL, a)
 	t.Cleanup(func() {
+		testApps.Delete(srv.URL)
 		srv.Close()
 		a.Close()
 		st.Close()

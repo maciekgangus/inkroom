@@ -181,6 +181,7 @@ func (a *app) Handler() http.Handler {
 	mux.HandleFunc("GET /api/admin/users", a.adminOnly(a.adminListUsers))
 	mux.HandleFunc("POST /api/admin/users/{id}/rename", a.adminChange(a.adminRenameUser))
 	mux.HandleFunc("POST /api/admin/users/{id}/logout", a.adminChange(a.adminLogoutUser))
+	mux.HandleFunc("POST /api/admin/users/{id}/teacher", a.adminChange(a.adminSetTeacher))
 	mux.HandleFunc("DELETE /api/admin/users/{id}", a.adminChange(a.adminDeleteUser))
 	mux.HandleFunc("GET /api/admin/boards", a.adminOnly(a.adminListBoards))
 	mux.HandleFunc("POST /api/admin/boards/{id}/rename", a.adminChange(a.adminRenameBoard))

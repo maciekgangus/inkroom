@@ -19,7 +19,8 @@ import (
 	"github.com/maciekgangus/inkroom/server/internal/store"
 )
 
-// Lesson recording (R-094, R-117). Only the board's owner records. The browser cuts the video into
+// Lesson recording (R-094, R-117). Only the board's owner records, and only when the account is a
+// teacher (R-130). The browser cuts the video into
 // parts of recstore.PartSize and asks for the address of each: with a bucket (R2) that is a signed
 // address of the bucket, so the video never passes through this server; without one it is this
 // server's own address, and the part is written into a file. The list and the download need only
@@ -138,11 +139,14 @@ func (a *app) recordingOf(w http.ResponseWriter, boardID, id string) (store.Reco
 }
 
 func (a *app) startRecording(w http.ResponseWriter, r *http.Request) {
-	board, ok := a.ownedBoard(w, r)
+	board, u, ok := a.ownedBoardUser(w, r)
 	if !ok || !auth.RequireJSON(w, r) {
 		return
 	}
-	u, _ := a.auth.User(r)
+	if !u.Teacher { // only a teacher starts a recording (R-130)
+		writeError(w, http.StatusForbidden, "Nagrywać mogą tylko nauczyciele")
+		return
+	}
 	var body struct {
 		Name string `json:"name"`
 		Mime string `json:"mime"`

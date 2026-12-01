@@ -38,6 +38,7 @@ type AdminUser struct {
 	Visited    int       // boards of other people they have opened
 	LastActive time.Time // the latest change on their boards, else when they signed up
 	Bytes      int64     // what their boards hold: strokes and images
+	Teacher    bool      // may start lesson recordings (R-130)
 }
 
 // AdminUsers lists every account with counts and sizes (R-065).
@@ -48,7 +49,8 @@ SELECT u.id, u.email, u.username, u.created_at,
   (SELECT COUNT(*) FROM visits v JOIN boards b ON b.id = v.board_id WHERE v.user_id = u.id AND b.owner_id != u.id),
   COALESCE((SELECT MAX(b.updated_at) FROM boards b WHERE b.owner_id = u.id), u.created_at),
   COALESCE((SELECT SUM(LENGTH(st.data)) FROM strokes st JOIN boards b ON b.id = st.board_id WHERE b.owner_id = u.id), 0)
-  + COALESCE((SELECT SUM(LENGTH(i.data)) FROM images i JOIN boards b ON b.id = i.board_id WHERE b.owner_id = u.id), 0)
+  + COALESCE((SELECT SUM(LENGTH(i.data)) FROM images i JOIN boards b ON b.id = i.board_id WHERE b.owner_id = u.id), 0),
+  u.teacher
 FROM users u ORDER BY u.id`)
 	if err != nil {
 		return nil, err
@@ -58,7 +60,7 @@ FROM users u ORDER BY u.id`)
 	for rows.Next() {
 		var u AdminUser
 		var created, last int64
-		if err := rows.Scan(&u.ID, &u.Email, &u.Username, &created, &u.Owned, &u.Visited, &last, &u.Bytes); err != nil {
+		if err := rows.Scan(&u.ID, &u.Email, &u.Username, &created, &u.Owned, &u.Visited, &last, &u.Bytes, &u.Teacher); err != nil {
 			return nil, err
 		}
 		u.CreatedAt, u.LastActive = time.Unix(created, 0), time.Unix(last, 0)
@@ -122,6 +124,11 @@ func (s *Store) RenameUser(id int64, username string) error {
 		return err
 	}
 	return s.mustAffect(res, nil)
+}
+
+// SetTeacher gives an account the teacher role or takes it (R-130). ErrNotFound for a missing account.
+func (s *Store) SetTeacher(id int64, teacher bool) error {
+	return s.mustAffect(s.db.Exec("UPDATE users SET teacher = ? WHERE id = ?", teacher, id))
 }
 
 // SetPassword stores a new password hash for an account. ErrNotFound for a missing account.

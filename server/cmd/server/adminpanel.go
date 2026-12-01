@@ -57,6 +57,7 @@ func (a *app) adminListUsers(w http.ResponseWriter, _ *http.Request) {
 		out = append(out, map[string]any{
 			"id": u.ID, "email": u.Email, "username": u.Username, "createdAt": iso(u.CreatedAt),
 			"owned": u.Owned, "visited": u.Visited, "lastActive": iso(u.LastActive), "bytes": u.Bytes,
+			"teacher": u.Teacher,
 		})
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -99,6 +100,18 @@ func (a *app) adminRenameUser(w http.ResponseWriter, r *http.Request) {
 	default:
 		a.adminDone(w, err)
 	}
+}
+
+// adminSetTeacher gives an account the teacher role or takes it (R-130).
+func (a *app) adminSetTeacher(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	var body struct {
+		Teacher bool `json:"teacher"`
+	}
+	if !ok || !readBody(w, r, &body) {
+		return
+	}
+	a.adminDone(w, a.st.SetTeacher(id, body.Teacher))
 }
 
 func (a *app) adminLogoutUser(w http.ResponseWriter, r *http.Request) {

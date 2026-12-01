@@ -87,6 +87,52 @@ func TestAdminRenamesUsers(t *testing.T) {
 	}
 }
 
+// R-130: the teacher role is given and taken only in the admin panel; the account sees it in /api/me.
+func TestAdminMakesAUserATeacherAndTakesItBack(t *testing.T) {
+	e := devAdmin(t)
+	ann := register(t, e.srv, "ann@example.com")
+	register(t, e.srv, "bob@example.com")
+	teacherOf := func(name string) (inList, inMe any) {
+		t.Helper()
+		_, _, users := e.json(t, "GET", "/api/admin/users", "")
+		for _, u := range users {
+			if u["username"] == name {
+				inList = u["teacher"]
+			}
+		}
+		return inList, decode(t, call(t, e.srv, "GET", "/api/me", "", &ann))["teacher"]
+	}
+	if l, m := teacherOf("ann-user"); l != false || m != false {
+		t.Fatalf("a new account is a teacher: list %v, me %v", l, m)
+	}
+	id := strconv.FormatInt(userID(t, e, "ann-user"), 10)
+	path := "/api/admin/users/" + id + "/teacher"
+	if code, _, _ := e.json(t, "POST", path, `{"teacher":true}`); code != http.StatusNoContent {
+		t.Fatalf("make a teacher = %d", code)
+	}
+	if l, m := teacherOf("ann-user"); l != true || m != true {
+		t.Fatalf("not a teacher after it was given: list %v, me %v", l, m)
+	}
+	_, _, users := e.json(t, "GET", "/api/admin/users", "")
+	for _, u := range users {
+		if u["username"] == "bob-user" && u["teacher"] != false {
+			t.Errorf("bob became a teacher too: %v", u)
+		}
+	}
+	if code, _, _ := e.json(t, "POST", path, `{"teacher":false}`); code != http.StatusNoContent {
+		t.Fatalf("take the role = %d", code)
+	}
+	if l, m := teacherOf("ann-user"); l != false || m != false {
+		t.Fatalf("still a teacher after it was taken: list %v, me %v", l, m)
+	}
+	if code, _, _ := e.json(t, "POST", "/api/admin/users/9999/teacher", `{"teacher":true}`); code != http.StatusNotFound {
+		t.Errorf("a missing user = %d", code)
+	}
+	if code, _, _ := e.json(t, "POST", path, `nope`); code != http.StatusBadRequest {
+		t.Errorf("a bad body = %d", code)
+	}
+}
+
 func TestAdminLogsAUserOutEverywhere(t *testing.T) {
 	e := devAdmin(t)
 	ann := register(t, e.srv, "ann@example.com")
