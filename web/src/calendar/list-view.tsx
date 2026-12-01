@@ -29,7 +29,9 @@ export function ListView({ lessons, now, onLessonClick }: Props) {
 
 	return (
 		<div class="cal-list">
-			{groups.length === 0 && <p class="muted">Brak nadchodzących zajęć.</p>}
+			{groups.length === 0 && (
+				<p class="cal-list-empty muted">Brak nadchodzących zajęć.</p>
+			)}
 			{groups.map(([key, list]) => (
 				<section key={key}>
 					<h3 class="cal-list-day">
@@ -48,17 +50,19 @@ export function ListView({ lessons, now, onLessonClick }: Props) {
 										{formatTime(new Date(l.end))}
 									</span>
 									<span class="cal-list-title">{l.title}</span>
-									<span class="cal-list-who">
-										{l.role === "teacher"
-											? `uczeń: ${l.student}`
-											: `prowadzi: ${l.teacher}`}
-									</span>
-									{l.status !== "scheduled" && (
-										<span class={`cal-status cal-ev-${l.status}`}>
-											{STATUS_LABEL[l.status]}
+									<span class="cal-list-meta">
+										<span class="cal-list-who">
+											{l.role === "teacher"
+												? `uczeń: ${l.student}`
+												: `prowadzi: ${l.teacher}`}
 										</span>
-									)}
-									{l.boardId && <span class="cal-list-board">Tablica</span>}
+										{l.status !== "scheduled" && (
+											<span class={`cal-status cal-ev-${l.status}`}>
+												{STATUS_LABEL[l.status]}
+											</span>
+										)}
+										{l.boardId && <span class="cal-list-board">Tablica</span>}
+									</span>
 								</button>
 							</li>
 						))}

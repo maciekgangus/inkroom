@@ -3,6 +3,7 @@ import type { ContactSuggestion } from "../api";
 import * as api from "../api";
 import { DialogShell } from "../board-organize-dialog";
 import type { Act } from "./common";
+import "./dialogs.css";
 import { toLocalInput } from "./grid";
 
 /** A pre-filled time range for the create dialog (from a click or a drag on the grid). */
@@ -13,16 +14,20 @@ export interface LessonDraft {
 
 /**
  * The "new lesson" dialog (R-104, R-130): student with friend suggestions (R-123), title,
- * date, time, duration and an optional weekly series (R-105).
+ * date, time, duration and an optional weekly series (R-105). Sections follow the DESIGN.md
+ * dialog spec: hairline rules, small muted labels, 44px inputs, full-width ink primary.
  */
 export function LessonDialog({
 	draft,
 	contacts,
+	error,
 	onClose,
 	act,
 }: {
 	draft: LessonDraft;
 	contacts: ContactSuggestion[];
+	/** The page-level mutation error, shown inside the dialog (a 409 stays visible here). */
+	error: string;
 	onClose: () => void;
 	act: Act;
 }) {
@@ -70,86 +75,125 @@ export function LessonDialog({
 
 	return (
 		<DialogShell title="Nowe zajęcie" onClose={onClose}>
-			<form class="cal-form" onSubmit={submit}>
-				<label>
-					Uczeń
-					<input
-						list="cal-contacts"
-						value={student}
-						required
-						placeholder="Nazwa użytkownika lub e-mail"
-						onInput={(e) => setStudent(e.currentTarget.value)}
-					/>
-					<datalist id="cal-contacts">
-						{contacts.map((c) => (
-							<option key={c.id} value={c.username} />
-						))}
-					</datalist>
-				</label>
-				<label>
-					Tytuł
-					<input
-						value={title}
-						placeholder="np. Matematyka"
-						onInput={(e) => setTitle(e.currentTarget.value)}
-					/>
-				</label>
-				<div class="row">
-					<label>
-						Data
-						<input
-							type="date"
-							value={date}
-							required
-							onInput={(e) => setDate(e.currentTarget.value)}
-						/>
-					</label>
-					<label>
-						Godzina
-						<input
-							type="time"
-							value={time}
-							required
-							onInput={(e) => setTime(e.currentTarget.value)}
-						/>
-					</label>
-					<label>
-						Czas trwania (min)
-						<input
-							type="number"
-							min={15}
-							max={720}
-							step={15}
-							value={minutes}
-							onInput={(e) => setMinutes(Number(e.currentTarget.value))}
-						/>
-					</label>
-				</div>
-				<label class="cal-check">
-					<input
-						type="checkbox"
-						checked={weekly}
-						onChange={(e) => setWeekly(e.currentTarget.checked)}
-					/>{" "}
-					Powtarzaj co tydzień (seria)
-				</label>
-				{weekly && (
-					<label>
-						Liczba zajęć w serii
-						<input
-							type="number"
-							min={1}
-							max={200}
-							value={count}
-							onInput={(e) => setCount(Number(e.currentTarget.value))}
-						/>
-					</label>
-				)}
-				<p class="row">
-					<button type="submit" class="primary" disabled={busy}>
-						Dodaj zajęcie
-					</button>
+			{error && (
+				<p class="error" role="alert">
+					{error}
 				</p>
+			)}
+			<form class="cal-form dlg-form" onSubmit={submit}>
+				<div class="dlg-section">
+					<div class="dlg-field">
+						<label class="dlg-label" htmlFor="cal-student">
+							Uczeń
+						</label>
+						<input
+							id="cal-student"
+							name="student"
+							list="cal-contacts"
+							value={student}
+							required
+							autoComplete="off"
+							spellcheck={false}
+							placeholder="Nazwa użytkownika lub e-mail…"
+							onInput={(e) => setStudent(e.currentTarget.value)}
+						/>
+						<datalist id="cal-contacts">
+							{contacts.map((c) => (
+								<option key={c.id} value={c.username} />
+							))}
+						</datalist>
+					</div>
+					<div class="dlg-field">
+						<label class="dlg-label" htmlFor="cal-title">
+							Tytuł
+						</label>
+						<input
+							id="cal-title"
+							name="title"
+							value={title}
+							autoComplete="off"
+							placeholder="np. Matematyka…"
+							onInput={(e) => setTitle(e.currentTarget.value)}
+						/>
+					</div>
+					<div class="dlg-grid-3">
+						<div class="dlg-field">
+							<label class="dlg-label" htmlFor="cal-date">
+								Data
+							</label>
+							<input
+								id="cal-date"
+								name="date"
+								type="date"
+								lang="pl"
+								value={date}
+								required
+								onInput={(e) => setDate(e.currentTarget.value)}
+							/>
+						</div>
+						<div class="dlg-field">
+							<label class="dlg-label" htmlFor="cal-time">
+								Godzina
+							</label>
+							<input
+								id="cal-time"
+								name="time"
+								type="time"
+								lang="pl"
+								value={time}
+								required
+								onInput={(e) => setTime(e.currentTarget.value)}
+							/>
+						</div>
+						<div class="dlg-field">
+							<label class="dlg-label" htmlFor="cal-minutes">
+								Czas trwania
+							</label>
+							<input
+								id="cal-minutes"
+								name="minutes"
+								type="number"
+								min={15}
+								max={720}
+								step={15}
+								placeholder="min…"
+								value={minutes}
+								onInput={(e) => setMinutes(Number(e.currentTarget.value))}
+							/>
+						</div>
+					</div>
+				</div>
+				<div class="dlg-section">
+					<label class="dlg-check">
+						<input
+							type="checkbox"
+							checked={weekly}
+							onChange={(e) => setWeekly(e.currentTarget.checked)}
+						/>
+						Powtarzaj co tydzień (seria)
+					</label>
+					{weekly && (
+						<div class="dlg-field dlg-count">
+							<label class="dlg-label" htmlFor="cal-count">
+								Liczba zajęć w serii
+							</label>
+							<input
+								id="cal-count"
+								name="count"
+								type="number"
+								min={1}
+								max={200}
+								value={count}
+								onInput={(e) => setCount(Number(e.currentTarget.value))}
+							/>
+						</div>
+					)}
+				</div>
+				<div class="dlg-section">
+					<button type="submit" class="primary dlg-submit" disabled={busy}>
+						{busy ? "Dodawanie…" : "Dodaj zajęcie"}
+					</button>
+				</div>
 			</form>
 		</DialogShell>
 	);

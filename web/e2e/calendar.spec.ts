@@ -46,19 +46,16 @@ test("clicking a day opens the new-lesson dialog; an unknown student shows the s
 	await expect(page.locator(".org-dialog-title")).toHaveText("Nowe zajęcie");
 	await page.locator('input[list="cal-contacts"]').fill("nieznany-uczen");
 	await page.locator(".cal-form button.primary").click();
-	await expect(page.locator(".error")).toContainText(
+	// The mutation error is shown inside the open dialog (not only behind the scrim).
+	await expect(page.locator(".org-dialog .error")).toContainText(
 		"Nie ma takiego użytkownika",
 	);
 });
 
 test("unavailability can be added and removed (R-106)", async ({ page }) => {
-	await page
-		.locator('.cal-unavail input[aria-label="Od"]')
-		.fill("2026-12-10T10:00");
-	await page
-		.locator('.cal-unavail input[aria-label="Do"]')
-		.fill("2026-12-10T18:00");
-	await page.locator('.cal-unavail input[placeholder="Notatka"]').fill("urlop");
+	await page.locator("#unavail-from").fill("2026-12-10T10:00");
+	await page.locator("#unavail-to").fill("2026-12-10T18:00");
+	await page.locator("#unavail-note").fill("urlop");
 	await page.locator(".cal-unavail button[type='submit']").click();
 	await expect(page.locator(".cal-unavail ul")).toContainText("urlop");
 	await page.locator(".cal-unavail ul button", { hasText: "Usuń" }).click();

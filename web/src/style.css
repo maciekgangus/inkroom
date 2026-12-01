@@ -5659,11 +5659,14 @@ dialog.shortcuts-dialog::backdrop {
 }
 
 /* Lesson calendar (R-130): month / week / day / list views in the Inkroom design system —
-   indigo for lessons and active states, signal red only for today, hairline borders,
-   12px controls and 18px containers, both themes via the CSS variables above. */
+   one indigo for lessons and the selected state, signal red only for today and the now-line,
+   hairline borders everywhere, 12px controls / 18px containers, Inter with tabular figures
+   for every time, both themes through the CSS variables above. */
 .calendar-page {
 	max-width: 1200px;
 	margin: 0 auto;
+	/* The fixed .corner island (feedback + theme) is up to ~100px tall on a phone — keep it clear. */
+	padding-bottom: calc(120px + env(safe-area-inset-bottom));
 }
 .calendar-top h1 {
 	font-size: 24px;
@@ -5674,6 +5677,7 @@ dialog.shortcuts-dialog::backdrop {
 .cal-back {
 	display: inline-flex;
 	align-items: center;
+	box-sizing: border-box;
 	height: 40px;
 	padding: 0 14px;
 	border: 1px solid var(--border);
@@ -5687,6 +5691,9 @@ dialog.shortcuts-dialog::backdrop {
 .cal-back:hover {
 	background: var(--surface-hover);
 }
+
+/* Toolbar: prev / today / next + period on the left, view pills + primary on the right,
+   every control on one 40px baseline. */
 .calendar-toolbar {
 	flex-wrap: wrap;
 	gap: 8px;
@@ -5702,6 +5709,7 @@ dialog.shortcuts-dialog::backdrop {
 	justify-content: center;
 	width: 40px;
 	height: 40px;
+	min-width: 0;
 	padding: 0;
 	border: 1px solid var(--border);
 	border-radius: var(--radius);
@@ -5717,22 +5725,37 @@ dialog.shortcuts-dialog::backdrop {
 	font-weight: 650;
 	letter-spacing: -0.01em;
 	margin-left: 4px;
-	min-width: 120px;
+	white-space: nowrap;
 }
 .calendar-actions {
-	gap: 12px;
+	gap: 8px;
 	align-items: center;
+}
+/* The view pills sit inline in the toolbar (no label column above them), at 40px like the buttons. */
+.calendar-actions .filter-field {
+	flex-direction: row;
+	align-items: center;
+	gap: 8px;
+}
+.calendar-toolbar .segmented {
+	gap: 6px;
+}
+.calendar-toolbar .segmented button {
+	height: 40px;
+	padding: 0 14px;
+	font-size: 15px;
 }
 .calendar-actions .primary {
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
+	height: 40px;
 }
 .calendar-view {
 	margin-bottom: 36px;
 }
 
-/* Month view */
+/* Month view: a hairline grid in an 18px container, compact chips, today a red disc. */
 .cal-month {
 	border: 1px solid var(--border);
 	border-radius: var(--radius-lg);
@@ -5742,19 +5765,19 @@ dialog.shortcuts-dialog::backdrop {
 .cal-month-head,
 .cal-month-week {
 	display: grid;
-	grid-template-columns: repeat(7, 1fr);
+	grid-template-columns: repeat(7, minmax(0, 1fr));
 }
 .cal-month-head {
 	border-bottom: 1px solid var(--border);
 }
 .cal-dow {
-	padding: 8px 10px;
+	padding: 10px 10px 8px;
 	font-size: 12px;
 	font-weight: 600;
 	color: var(--muted);
 }
 .cal-month-week {
-	min-height: 96px;
+	min-height: 104px;
 	border-bottom: 1px solid var(--border);
 }
 .cal-month-week:last-child {
@@ -5763,19 +5786,24 @@ dialog.shortcuts-dialog::backdrop {
 .cal-day {
 	position: relative;
 	border-right: 1px solid var(--border);
-	padding: 4px;
+	padding: 6px;
 	min-width: 0;
 }
 .cal-day:last-child {
 	border-right: none;
 }
+/* The whole cell is the quick-create target, not just its top 40px. */
 .cal-day-bg {
 	position: absolute;
 	inset: 0;
+	width: auto;
+	height: auto;
+	min-width: 0;
+	padding: 0;
 	border: none;
+	border-radius: 0;
 	background: transparent;
 	cursor: pointer;
-	border-radius: 0;
 }
 .cal-day-bg:hover {
 	background: var(--surface-hover);
@@ -5787,6 +5815,7 @@ dialog.shortcuts-dialog::backdrop {
 	justify-content: center;
 	width: 26px;
 	height: 26px;
+	border-radius: 999px;
 	font-size: 13px;
 	font-variant-numeric: tabular-nums;
 	color: var(--text);
@@ -5795,25 +5824,31 @@ dialog.shortcuts-dialog::backdrop {
 .cal-out .cal-day-num {
 	color: var(--muted);
 }
+.cal-out .cal-day-events {
+	opacity: 0.55;
+}
 .cal-today-num {
-	background: var(--danger);
+	/* --danger-fill is defined in both themes and passes AA for small text. */
+	background: var(--danger-fill);
 	color: #fff;
-	border-radius: 999px;
 }
 .cal-day-events {
 	position: relative;
 	display: flex;
 	flex-direction: column;
-	gap: 2px;
-	margin-top: 2px;
+	gap: 3px;
+	margin-top: 4px;
 	pointer-events: none;
 }
 .cal-ev {
 	display: flex;
+	align-items: center;
 	gap: 4px;
-	align-items: baseline;
 	width: 100%;
-	padding: 2px 6px;
+	min-width: 0;
+	height: auto;
+	min-height: 24px;
+	padding: 1px 6px;
 	border: none;
 	border-radius: 999px;
 	background: var(--accent-soft);
@@ -5821,43 +5856,53 @@ dialog.shortcuts-dialog::backdrop {
 	font-size: 12px;
 	line-height: 1.3;
 	text-align: left;
-	cursor: pointer;
-	overflow: hidden;
 	white-space: nowrap;
+	overflow: hidden;
+	cursor: pointer;
+	/* The day cell below has pointer-events: none; the chip re-enables them (CSS, so the
+	   <=560px dot mode can switch them back off and keep the whole cell tappable). */
+	pointer-events: auto;
 }
 .cal-ev:hover {
-	filter: brightness(0.97);
+	background: color-mix(in srgb, var(--accent-soft) 80%, var(--accent));
 }
 .cal-ev-time {
+	flex: none;
 	font-variant-numeric: tabular-nums;
 	font-weight: 600;
 }
 .cal-ev-title {
+	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
+	white-space: nowrap;
 }
-.cal-ev-done {
-	background: var(--surface-hover);
-	color: var(--muted);
-}
+.cal-ev-done,
 .cal-ev-cancelled {
 	background: var(--surface-hover);
 	color: var(--muted);
+}
+.cal-ev-done:hover,
+.cal-ev-cancelled:hover {
+	background: var(--border);
+}
+.cal-ev-cancelled {
 	text-decoration: line-through;
 }
 .cal-ev-more {
-	font-size: 12px;
-	color: var(--muted);
 	padding: 0 6px;
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+	color: var(--muted);
 }
 
-/* Week / day time grid */
+/* Week / day time grid: sticky solid day header, hour lines, muted tabular gutter. */
 .cal-time-scroll {
 	border: 1px solid var(--border);
 	border-radius: var(--radius-lg);
 	background: var(--surface);
 	overflow: auto;
-	max-height: calc(100vh - 240px);
+	max-height: max(320px, calc(100vh - 240px));
 }
 .cal-time-head {
 	display: flex;
@@ -5868,17 +5913,21 @@ dialog.shortcuts-dialog::backdrop {
 	border-bottom: 1px solid var(--border);
 }
 .cal-time-gutter {
-	flex: 0 0 52px;
+	flex: 0 0 56px;
 	position: relative;
 }
 .cal-time-col-head {
 	flex: 1;
 	min-width: 110px;
-	padding: 8px 10px;
+	padding: 10px 8px;
+	border-left: 1px solid var(--border);
 	font-size: 13px;
 	font-weight: 600;
 	color: var(--text);
-	border-left: 1px solid var(--border);
+	text-align: center;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 .cal-time-body {
 	display: flex;
@@ -5886,11 +5935,13 @@ dialog.shortcuts-dialog::backdrop {
 }
 .cal-hour-label {
 	position: absolute;
-	right: 6px;
+	right: 8px;
 	transform: translateY(-50%);
 	font-size: 11px;
+	line-height: 1;
 	color: var(--muted);
 	font-variant-numeric: tabular-nums;
+	pointer-events: none;
 }
 .cal-time-col {
 	position: relative;
@@ -5907,22 +5958,36 @@ dialog.shortcuts-dialog::backdrop {
 	pointer-events: none;
 }
 .cal-today {
-	background: color-mix(in srgb, var(--danger) 4%, transparent);
+	background: color-mix(in srgb, var(--danger-fill) 4%, transparent);
 }
 .cal-time-col-head.cal-today {
-	color: var(--danger);
+	color: var(--danger-fill);
 }
 .cal-now-line {
 	position: absolute;
 	left: 0;
 	right: 0;
-	border-top: 2px solid var(--danger);
+	border-top: 2px solid var(--danger-fill);
 	z-index: 1;
 	pointer-events: none;
 }
+.cal-now-line::before {
+	content: "";
+	position: absolute;
+	left: -4px;
+	top: -5px;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: var(--danger-fill);
+}
+/* Lesson blocks: one line that ellipsizes at narrow widths instead of wrapping. */
 .cal-block {
 	position: absolute;
 	z-index: 1;
+	display: flex;
+	align-items: baseline;
+	gap: 4px;
 	overflow: hidden;
 	padding: 2px 6px;
 	border: 1px solid var(--border);
@@ -5932,23 +5997,33 @@ dialog.shortcuts-dialog::backdrop {
 	font-size: 12px;
 	line-height: 1.3;
 	text-align: left;
+	white-space: nowrap;
 	cursor: pointer;
 }
 .cal-block:hover {
-	filter: brightness(0.97);
+	background: color-mix(in srgb, var(--accent-soft) 80%, var(--accent));
 }
 .cal-block-time {
+	flex: none;
 	font-weight: 600;
 	font-variant-numeric: tabular-nums;
-	margin-right: 4px;
 }
-.cal-block.cal-ev-done {
-	background: var(--surface-hover);
-	color: var(--muted);
+.cal-block-title {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
+.cal-block.cal-ev-done,
 .cal-block.cal-ev-cancelled {
 	background: var(--surface-hover);
 	color: var(--muted);
+}
+.cal-block.cal-ev-done:hover,
+.cal-block.cal-ev-cancelled:hover {
+	background: var(--border);
+}
+.cal-block.cal-ev-cancelled {
 	text-decoration: line-through;
 }
 .cal-drag {
@@ -5962,7 +6037,7 @@ dialog.shortcuts-dialog::backdrop {
 	pointer-events: none;
 }
 
-/* List view */
+/* List view: day groups 36px apart, rows as hairline cards with a fixed tabular time column. */
 .cal-list ul {
 	list-style: none;
 	margin: 0;
@@ -5975,14 +6050,25 @@ dialog.shortcuts-dialog::backdrop {
 	font-size: 13px;
 	font-weight: 600;
 	color: var(--muted);
-	margin: 16px 0 6px;
+	margin: 36px 0 12px;
+}
+.cal-list section:first-of-type .cal-list-day {
+	margin-top: 0;
+}
+.cal-list-empty {
+	margin: 0;
+	padding: 48px 16px;
+	text-align: center;
 }
 .cal-list-item {
 	display: flex;
-	align-items: baseline;
-	gap: 10px;
+	align-items: center;
+	gap: 12px;
+	box-sizing: border-box;
 	width: 100%;
-	padding: 12px 14px;
+	height: auto;
+	min-height: 56px;
+	padding: 12px 16px;
 	border: 1px solid var(--border);
 	border-radius: var(--radius);
 	background: var(--surface);
@@ -5995,36 +6081,64 @@ dialog.shortcuts-dialog::backdrop {
 	background: var(--surface-hover);
 }
 .cal-list-time {
-	font-variant-numeric: tabular-nums;
+	flex: 0 0 92px;
+	font-size: 13px;
 	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	color: var(--muted);
 	white-space: nowrap;
 }
 .cal-list-title {
 	flex: 1;
+	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+	font-size: 15px;
+	font-weight: 600;
 }
-.cal-list-who,
-.cal-list-board {
+.cal-list-meta {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex: 0 1 auto;
+	min-width: 0;
+	margin-left: auto;
+}
+.cal-list-who {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 	color: var(--muted);
 	font-size: 13px;
 }
-.cal-status {
+.cal-list-board {
+	flex: none;
 	font-size: 12px;
 	color: var(--muted);
 	border: 1px solid var(--border);
 	border-radius: 999px;
-	padding: 1px 8px;
+	padding: 2px 8px;
+	white-space: nowrap;
+}
+.cal-status {
+	flex: none;
+	font-size: 12px;
+	color: var(--muted);
+	border: 1px solid var(--border);
+	border-radius: 999px;
+	padding: 2px 8px;
+	white-space: nowrap;
 }
 
-/* Requests, forms, unavailability */
+/* Requests, forms, unavailability: 36px above the heading, card rows below it. */
 .cal-requests h2,
 .cal-unavail h2 {
 	font-size: 17px;
 	font-weight: 650;
 	letter-spacing: -0.01em;
-	margin: 24px 0 8px;
+	margin: 36px 0 12px;
 }
 .cal-requests ul {
 	list-style: none;
@@ -6035,15 +6149,20 @@ dialog.shortcuts-dialog::backdrop {
 	gap: 8px;
 }
 .cal-requests li {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+	padding: 10px 12px;
 	border: 1px solid var(--border);
 	border-radius: var(--radius);
 	background: var(--surface);
-	padding: 10px 12px;
 	font-size: 14px;
+	font-variant-numeric: tabular-nums;
 }
-.cal-requests li .primary,
 .cal-requests li button {
-	margin-left: 8px;
+	flex: none;
+	margin-left: 0;
 }
 .cal-form {
 	display: flex;
@@ -6059,74 +6178,124 @@ dialog.shortcuts-dialog::backdrop {
 	font-weight: 600;
 	color: var(--muted);
 }
-.cal-form .row {
-	flex-direction: row;
-	gap: 8px;
-}
-.cal-form .row label {
-	flex: 1;
-}
-.cal-check {
-	flex-direction: row !important;
-	align-items: center;
-	font-size: 14px !important;
-	font-weight: 400 !important;
-	color: var(--text) !important;
-}
 .cal-details-who {
 	font-size: 14px;
 	color: var(--muted);
 	margin: 0;
-}
-.cal-move {
-	border: 1px solid var(--border);
-	border-radius: var(--radius);
-	padding: 8px 12px 12px;
-}
-.cal-move legend {
-	font-size: 12px;
-	font-weight: 600;
-	color: var(--muted);
-	padding: 0 4px;
-}
-.cal-move .row {
-	flex-wrap: wrap;
-}
-.cal-status-on {
-	background: var(--accent-soft);
-	color: var(--accent-text);
-	border-color: var(--accent);
 }
 .cal-unavail {
 	margin-bottom: 24px;
 }
 .cal-unavail ul {
 	list-style: none;
-	margin: 0 0 8px;
+	margin: 0 0 12px;
 	padding: 0;
 	display: flex;
 	flex-direction: column;
-	gap: 6px;
+	gap: 8px;
+}
+.cal-unavail li {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+	padding: 10px 12px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	background: var(--surface);
 	font-size: 14px;
+	font-variant-numeric: tabular-nums;
+}
+.cal-unavail li button {
+	flex: none;
+	margin-left: auto;
+}
+/* The add form: 44px fields and a 44px button on one line. */
+.cal-unavail form input {
+	flex: 1 1 150px;
+	min-width: 0;
+}
+.cal-unavail form > button {
+	flex: none;
+	height: 44px;
 }
 
-/* Narrow screens (phones, iPad split): month chips become dots, week scrolls sideways. */
+/* Narrow screens (phones, iPad split view): the toolbar stacks, the week grid scrolls sideways. */
 @media (max-width: 768px) {
 	.calendar-toolbar {
-		align-items: flex-start;
 		flex-direction: column;
+		align-items: flex-start;
 	}
-	.calendar-period {
-		min-width: 0;
+	.calendar-actions {
+		width: 100%;
+		justify-content: space-between;
 	}
 	.cal-month-week {
-		min-height: 64px;
+		min-height: 72px;
+	}
+	.cal-day {
+		padding: 4px;
+	}
+	.cal-dow {
+		padding: 8px 6px 6px;
+		text-align: center;
+	}
+	.cal-time-scroll {
+		max-height: max(300px, calc(100vh - 220px));
+	}
+	.cal-time-gutter {
+		flex-basis: 48px;
+	}
+	.cal-hour-label {
+		right: 6px;
+		font-size: 10px;
+	}
+	.cal-time-col,
+	.cal-time-col-head {
+		min-width: 96px;
+	}
+}
+
+/* Phones: the month chips collapse to dots, the day number centres, list rows fold into
+   two lines (time + title, then the meta row aligned under the title). */
+@media (max-width: 560px) {
+	.calendar-actions .filter-label {
+		display: none;
+	}
+	.cal-list-item {
+		flex-wrap: wrap;
+		row-gap: 2px;
+	}
+	.cal-list-time {
+		flex-basis: 84px;
+	}
+	.cal-list-meta {
+		flex-basis: 100%;
+		margin-left: 0;
+		padding-left: 96px;
+		box-sizing: border-box;
+	}
+	.cal-month-week {
+		min-height: 56px;
+	}
+	.cal-day {
+		padding: 2px;
+		text-align: center;
+	}
+	.cal-day-num {
+		width: 22px;
+		height: 22px;
+		font-size: 12px;
 	}
 	.cal-ev {
 		width: 8px;
+		min-width: 0;
 		height: 8px;
+		min-height: 0;
 		padding: 0;
 		border-radius: 999px;
+		/* Decorative dots on phones: the whole 56px day cell stays the tap target. */
+		pointer-events: none;
 	}
 	.cal-ev-time,
 	.cal-ev-title,
@@ -6136,23 +6305,35 @@ dialog.shortcuts-dialog::backdrop {
 	.cal-day-events {
 		flex-direction: row;
 		flex-wrap: wrap;
-		gap: 4px;
 		justify-content: center;
+		gap: 4px;
+		margin-top: 4px;
 	}
-	.cal-day {
-		padding: 2px;
-	}
-	.cal-day-num {
-		width: 22px;
-		height: 22px;
-		margin: 0 auto;
-	}
-	.cal-time-col,
-	.cal-time-col-head {
-		min-width: 96px;
+	.cal-dow {
+		padding: 8px 2px 6px;
+		font-size: 11px;
 	}
 }
-.cal-status-row {
-	gap: 8px;
-	flex-wrap: wrap;
+
+/* The hour gutter stays visible while the week grid scrolls sideways on narrow screens. */
+.cal-time-head > .cal-time-gutter,
+.cal-time-body > .cal-time-gutter {
+	position: sticky;
+	left: 0;
+	z-index: 1;
+	background: var(--surface);
+}
+
+/* Touch screens: 44px targets for the toolbar icon buttons and view pills, roomier chips. */
+@media (pointer: coarse) {
+	.cal-icon-btn {
+		width: 44px;
+		height: 44px;
+	}
+	.calendar-toolbar .segmented button {
+		height: 44px;
+	}
+	.cal-ev {
+		min-height: 28px;
+	}
 }

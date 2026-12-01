@@ -203,7 +203,29 @@ export function CalendarApp({ navigate }: { navigate: (to: string) => void }) {
 		setDraft({ start, end });
 	}, []);
 
-	const today = useMemo(() => new Date(), []);
+	/**
+	 * Move a lesson by drag (R-130 follow-up): PATCH the new range. A 409 conflict or a
+	 * non-teacher edit is rejected by the server — act() shows the error and the reload
+	 * snaps the block back to the stored time.
+	 */
+	const moveLesson = useCallback(
+		(id: number, start: Date, end: Date) =>
+			act(() =>
+				api.updateLesson(id, {
+					start: start.toISOString(),
+					end: end.toISOString(),
+				}),
+			),
+		[act],
+	);
+
+	// A 60 s tick keeps "today" and the now-line fresh without a timer per view.
+	const [now, setNow] = useState(() => new Date());
+	useEffect(() => {
+		const t = setInterval(() => setNow(new Date()), 60_000);
+		return () => clearInterval(t);
+	}, []);
+	const today = useMemo(() => startOfDay(now), [now]);
 	const details =
 		detailsId != null
 			? (lessons.find((l) => l.id === detailsId) ?? null)
@@ -233,27 +255,31 @@ export function CalendarApp({ navigate }: { navigate: (to: string) => void }) {
 			</header>
 			<div class="row between calendar-toolbar">
 				<div class="row calendar-nav">
-					<button
-						type="button"
-						class="cal-icon-btn"
-						aria-label="Poprzedni"
-						title="Poprzedni"
-						onClick={() => step(-1)}
-					>
-						<Icon name="chevron-left" />
-					</button>
-					<button type="button" onClick={() => setCursor(new Date())}>
-						Dziś
-					</button>
-					<button
-						type="button"
-						class="cal-icon-btn"
-						aria-label="Następny"
-						title="Następny"
-						onClick={() => step(1)}
-					>
-						<Icon name="chevron-right" />
-					</button>
+					{view !== "list" && (
+						<>
+							<button
+								type="button"
+								class="cal-icon-btn"
+								aria-label="Poprzedni"
+								title="Poprzedni"
+								onClick={() => step(-1)}
+							>
+								<Icon name="chevron-left" />
+							</button>
+							<button type="button" onClick={() => setCursor(new Date())}>
+								Dziś
+							</button>
+							<button
+								type="button"
+								class="cal-icon-btn"
+								aria-label="Następny"
+								title="Następny"
+								onClick={() => step(1)}
+							>
+								<Icon name="chevron-right" />
+							</button>
+						</>
+					)}
 					<span class="calendar-period">{periodLabel}</span>
 				</div>
 				<div class="row calendar-actions">
@@ -278,7 +304,8 @@ export function CalendarApp({ navigate }: { navigate: (to: string) => void }) {
 					</button>
 				</div>
 			</div>
-			{error && (
+			{/* While a dialog is open its own copy of the error is visible inside it. */}
+			{error && !draft && !details && (
 				<p class="error" role="alert">
 					{error}
 				</p>
@@ -296,6 +323,7 @@ export function CalendarApp({ navigate }: { navigate: (to: string) => void }) {
 								today={today}
 								onDayClick={quickCreate}
 								onLessonClick={setDetailsId}
+								onMove={moveLesson}
 							/>
 						)}
 						{view === "week" && (
@@ -303,8 +331,10 @@ export function CalendarApp({ navigate }: { navigate: (to: string) => void }) {
 								days={weekDays}
 								lessons={lessons}
 								today={today}
+								now={now}
 								onCreate={createFromRange}
 								onLessonClick={setDetailsId}
+								onMove={moveLesson}
 							/>
 						)}
 						{view === "day" && (
@@ -312,14 +342,16 @@ export function CalendarApp({ navigate }: { navigate: (to: string) => void }) {
 								days={[startOfDay(cursor)]}
 								lessons={lessons}
 								today={today}
+								now={now}
 								onCreate={createFromRange}
 								onLessonClick={setDetailsId}
+								onMove={moveLesson}
 							/>
 						)}
 						{view === "list" && (
 							<ListView
 								lessons={lessons}
-								now={new Date()}
+								now={now}
 								onLessonClick={setDetailsId}
 							/>
 						)}
@@ -331,6 +363,7 @@ export function CalendarApp({ navigate }: { navigate: (to: string) => void }) {
 				<LessonDialog
 					draft={draft}
 					contacts={contacts}
+					error={error}
 					onClose={() => setDraft(null)}
 					act={act}
 				/>
@@ -345,6 +378,7 @@ export function CalendarApp({ navigate }: { navigate: (to: string) => void }) {
 							: details.teacher
 						).toLowerCase(),
 					)}
+					error={error}
 					onAddFriend={addFriend}
 					onClose={() => setDetailsId(null)}
 					act={act}

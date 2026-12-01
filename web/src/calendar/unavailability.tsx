@@ -2,6 +2,7 @@ import { useState } from "preact/hooks";
 import type { Unavailable } from "../api";
 import * as api from "../api";
 import type { Act } from "./common";
+import "./dialogs.css";
 import { formatLessonRange } from "./grid";
 
 /** The unavailability section (R-106, R-130): the list of periods and the add form. */
@@ -23,9 +24,11 @@ export function UnavailabilitySection({
 			)}
 			<ul>
 				{unavailable.map((u) => (
-					<li key={u.id}>
-						{formatLessonRange(u)}
-						{u.note && ` — ${u.note}`}{" "}
+					<li key={u.id} class="dlg-unavail-row">
+						<span class="dlg-unavail-when">
+							{formatLessonRange(u)}
+							{u.note && <span class="dlg-unavail-note"> — {u.note}</span>}
+						</span>
 						<button
 							type="button"
 							onClick={() => void act(() => api.deleteUnavailable(u.id))}
@@ -36,7 +39,7 @@ export function UnavailabilitySection({
 				))}
 			</ul>
 			<form
-				class="row"
+				class="dlg-unavail-form"
 				onSubmit={(e) => {
 					e.preventDefault();
 					void act(async () => {
@@ -51,26 +54,50 @@ export function UnavailabilitySection({
 					});
 				}}
 			>
-				<input
-					type="datetime-local"
-					value={start}
-					required
-					aria-label="Od"
-					onInput={(e) => setStart(e.currentTarget.value)}
-				/>
-				<input
-					type="datetime-local"
-					value={end}
-					required
-					aria-label="Do"
-					onInput={(e) => setEnd(e.currentTarget.value)}
-				/>
-				<input
-					placeholder="Notatka"
-					value={note}
-					onInput={(e) => setNote(e.currentTarget.value)}
-				/>
-				<button type="submit">Dodaj</button>
+				<div class="dlg-field">
+					<label class="dlg-label" htmlFor="unavail-from">
+						Od
+					</label>
+					<input
+						id="unavail-from"
+						name="from"
+						type="datetime-local"
+						lang="pl"
+						value={start}
+						required
+						onInput={(e) => setStart(e.currentTarget.value)}
+					/>
+				</div>
+				<div class="dlg-field">
+					<label class="dlg-label" htmlFor="unavail-to">
+						Do
+					</label>
+					<input
+						id="unavail-to"
+						name="to"
+						type="datetime-local"
+						lang="pl"
+						value={end}
+						required
+						onInput={(e) => setEnd(e.currentTarget.value)}
+					/>
+				</div>
+				<div class="dlg-field dlg-unavail-note-field">
+					<label class="dlg-label" htmlFor="unavail-note">
+						Notatka
+					</label>
+					<input
+						id="unavail-note"
+						name="note"
+						autoComplete="off"
+						placeholder="np. urlop…"
+						value={note}
+						onInput={(e) => setNote(e.currentTarget.value)}
+					/>
+				</div>
+				<button type="submit" class="primary dlg-unavail-add">
+					Dodaj
+				</button>
 			</form>
 		</section>
 	);

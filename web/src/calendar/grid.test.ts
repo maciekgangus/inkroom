@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
 	addDays,
 	addMonths,
+	applyTimeToDay,
 	blockGeom,
 	dayKey,
 	formatDayHeader,
@@ -11,6 +12,7 @@ import {
 	layoutLanes,
 	lessonsOnDay,
 	monthMatrix,
+	movedRange,
 	overlaps,
 	sameDay,
 	snapDown,
@@ -163,6 +165,59 @@ describe("snapDown / timeToY / yToTime (R-130)", () => {
 		expect(timeToY(new Date(2026, 10, 5, 0, 30), hourHeight)).toBe(
 			hourHeight / 2,
 		);
+	});
+});
+
+describe("applyTimeToDay / movedRange (R-130 follow-up: move by right-drag)", () => {
+	test("applyTimeToDay keeps the calendar day and sets the time of day", () => {
+		const d = applyTimeToDay(new Date(2026, 10, 5, 18, 45), 9 * 60 + 30);
+		expect(sameDay(d, new Date(2026, 10, 5))).toBe(true);
+		expect(d.getHours()).toBe(9);
+		expect(d.getMinutes()).toBe(30);
+		expect(d.getSeconds()).toBe(0);
+	});
+	test("applyTimeToDay clamps to the last minute of the day", () => {
+		const d = applyTimeToDay(new Date(2026, 10, 5), 25 * 60);
+		expect(d.getHours()).toBe(23);
+		expect(d.getMinutes()).toBe(59);
+		expect(sameDay(d, new Date(2026, 10, 5))).toBe(true);
+	});
+	test("movedRange snaps the target start down to 15 min and preserves the duration", () => {
+		const r = movedRange(
+			new Date(2026, 10, 5, 10, 0),
+			new Date(2026, 10, 5, 11, 30),
+			new Date(2026, 10, 7, 8, 20),
+			14 * 60 + 37,
+		);
+		expect(sameDay(r.start, new Date(2026, 10, 7))).toBe(true);
+		expect(r.start.getHours()).toBe(14);
+		expect(r.start.getMinutes()).toBe(30);
+		expect(r.end.getTime() - r.start.getTime()).toBe(90 * 60000);
+	});
+	test("movedRange keeps the duration across midnight", () => {
+		const r = movedRange(
+			new Date(2026, 10, 5, 23, 0),
+			new Date(2026, 10, 6, 1, 0),
+			new Date(2026, 10, 9),
+			23 * 60 + 45,
+		);
+		expect(r.start.getHours()).toBe(23);
+		expect(r.start.getMinutes()).toBe(45);
+		expect(sameDay(r.end, new Date(2026, 10, 10))).toBe(true);
+		expect(r.end.getHours()).toBe(1);
+		expect(r.end.getMinutes()).toBe(45);
+	});
+	test("movedRange honors a custom snap step", () => {
+		const r = movedRange(
+			new Date(2026, 10, 5, 10, 0),
+			new Date(2026, 10, 5, 10, 30),
+			new Date(2026, 10, 6),
+			10 * 60 + 20,
+			30,
+		);
+		expect(r.start.getHours()).toBe(10);
+		expect(r.start.getMinutes()).toBe(0);
+		expect(r.end.getTime() - r.start.getTime()).toBe(30 * 60000);
 	});
 });
 

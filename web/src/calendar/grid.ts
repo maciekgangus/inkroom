@@ -6,7 +6,7 @@
  */
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
-/** Height of one hour row in the week/day grid, in px (44px rows keep stylus targets big). */
+/** Height of one hour row in the week/day grid, in px (48px rows keep stylus targets big). */
 export const HOUR_HEIGHT = 48;
 /** Drag-created lessons snap to this many minutes. */
 export const SNAP_MINUTES = 15;
@@ -124,6 +124,37 @@ export function snapDown(d: Date, step = SNAP_MINUTES): Date {
 	const r = new Date(d);
 	r.setMinutes(Math.floor(r.getMinutes() / step) * step, 0, 0);
 	return r;
+}
+
+/**
+ * `day` with the time of day set to `minutesFromMidnight` (clamped to 00:00–23:59, seconds
+ * zeroed) — used when a lesson is moved to another day keeping its time of day.
+ */
+export function applyTimeToDay(day: Date, minutesFromMidnight: number): Date {
+	const r = new Date(day.getFullYear(), day.getMonth(), day.getDate());
+	const mins = Math.max(
+		0,
+		Math.min(24 * 60 - 1, Math.round(minutesFromMidnight)),
+	);
+	r.setHours(Math.floor(mins / 60), mins % 60, 0, 0);
+	return r;
+}
+
+/**
+ * Where a lesson lands when moved (right-drag, R-130 follow-up) to `targetDay` at
+ * `targetStartMinutes`: the start is snapped down to `snap` minutes, the duration of
+ * `[start, end)` is preserved (the end may cross midnight).
+ */
+export function movedRange(
+	start: Date,
+	end: Date,
+	targetDay: Date,
+	targetStartMinutes: number,
+	snap = SNAP_MINUTES,
+): { start: Date; end: Date } {
+	const durationMs = end.getTime() - start.getTime();
+	const s = snapDown(applyTimeToDay(targetDay, targetStartMinutes), snap);
+	return { start: s, end: new Date(s.getTime() + durationMs) };
 }
 
 /** Pixel offset of the top of `d`'s hour in the day grid (00:00 = 0). */

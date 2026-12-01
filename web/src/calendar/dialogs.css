@@ -1,0 +1,225 @@
+/*
+ * Calendar dialogs and side sections (R-130). DESIGN.md dialog spec: a quiet 420px dialog
+ * (the DialogShell) whose sections are divided by hairline rules with small 12px/600 muted
+ * labels, 44px inputs, an ink primary button and an outlined danger action. Dark mode comes
+ * from the global CSS variables in style.css; buttons, inputs and focus rings are global too.
+ */
+
+/* --- Shared dialog building blocks -------------------------------------- */
+
+.dlg-body {
+	display: flex;
+	flex-direction: column;
+}
+
+/* The new-lesson form keeps the global .cal-form class; sections carry the spacing here. */
+.cal-form.dlg-form {
+	gap: 0;
+	min-width: 0;
+}
+
+/* One labelled block of a dialog, divided from its neighbours by a hairline rule. */
+.dlg-section {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding: 14px 0;
+	border-top: 1px solid var(--border);
+}
+.dlg-section:first-child {
+	border-top: 0;
+	padding-top: 8px;
+}
+fieldset.dlg-section {
+	border: 0;
+	border-top: 1px solid var(--border);
+	margin: 0;
+	min-width: 0;
+}
+fieldset.dlg-section:first-child {
+	border-top: 0;
+}
+legend.dlg-label {
+	padding: 0;
+}
+
+/* The small 12px/600 muted name above a group of controls. */
+.dlg-label {
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--muted);
+}
+
+/* A labelled field: small label on top, 44px control below (base styles are global). */
+.dlg-field {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-width: 0;
+}
+.dlg-field > input,
+.dlg-field > textarea {
+	width: 100%;
+	box-sizing: border-box;
+}
+.dlg-field > input:disabled {
+	opacity: 0.6;
+}
+
+/* Data / Godzina / Czas trwania in one row; Początek / Koniec in two. */
+.dlg-grid-3 {
+	display: grid;
+	grid-template-columns: 1.25fr 1fr 1fr;
+	gap: 8px;
+}
+.dlg-grid-2 {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 8px;
+}
+@media (max-width: 460px) {
+	.dlg-grid-3 {
+		grid-template-columns: 1fr 1fr;
+	}
+}
+
+/* Journal textareas: the same field look as inputs, a few rows tall. */
+.dlg-area {
+	min-height: 88px;
+	padding: 10px 14px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	background: var(--surface);
+	color: var(--text);
+	font-family: var(--sans);
+	font-size: 16px;
+	line-height: 1.4;
+	resize: vertical;
+}
+.dlg-area:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
+.dlg-area:disabled {
+	opacity: 0.6;
+}
+
+/* A quiet checkbox row (the weekly series). */
+.cal-form label.dlg-check {
+	flex-direction: row;
+	align-items: center;
+	gap: 8px;
+	font-size: 14px;
+	font-weight: 400;
+	color: var(--text);
+	cursor: pointer;
+}
+.dlg-check input[type="checkbox"] {
+	width: 18px;
+	height: 18px;
+	min-width: 18px;
+	padding: 0;
+	accent-color: var(--accent);
+	flex: none;
+}
+.dlg-count {
+	max-width: 200px;
+}
+
+/* Action rows at the end of a section; the form's main action is full-width and 44px. */
+.dlg-actions-row {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+}
+.dlg-submit {
+	width: 100%;
+	height: 44px;
+}
+
+/* Status pills: round 36px, the active one in the accent tint. */
+.dlg-pill-row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+.dlg-pill {
+	height: 36px;
+	min-width: 0;
+	padding: 0 14px;
+	border-radius: 999px;
+	font-size: 14px;
+}
+.dlg-pill-on {
+	background: var(--accent-soft);
+	color: var(--accent-text);
+	border-color: var(--accent);
+}
+
+.dlg-range {
+	margin: 0;
+	font-variant-numeric: tabular-nums;
+}
+.dlg-board-link {
+	margin: 0;
+}
+
+/* --- Requests bar (above the calendar grid) ------------------------------ */
+
+.cal-requests li.dlg-req {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 8px 12px;
+}
+.cal-requests .dlg-req button {
+	margin-left: 0;
+}
+.dlg-req-main {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+.dlg-req-title {
+	font-size: 14px;
+}
+.dlg-req-range,
+.dlg-req-note {
+	font-size: 13px;
+	color: var(--muted);
+	font-variant-numeric: tabular-nums;
+}
+.dlg-req-actions {
+	display: flex;
+	gap: 8px;
+	flex: none;
+}
+
+/* --- Unavailability section ---------------------------------------------- */
+
+.cal-unavail li.dlg-unavail-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+.dlg-unavail-when {
+	font-variant-numeric: tabular-nums;
+}
+.dlg-unavail-note {
+	color: var(--muted);
+}
+.dlg-unavail-form {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: 8px;
+}
+.dlg-unavail-note-field {
+	flex: 1 1 160px;
+}
+.dlg-unavail-add {
+	height: 44px;
+}
