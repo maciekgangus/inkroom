@@ -51,6 +51,7 @@ export function ReplayView({ boardId, recId }: Props) {
 	const [name, setName] = useState("");
 	const [owner, setOwner] = useState(false);
 	const theme = useTheme();
+	const bgRef = useRef<HTMLCanvasElement>(null);
 	const committedRef = useRef<HTMLCanvasElement>(null);
 	const liveRef = useRef<HTMLCanvasElement>(null);
 	const audioRef = useRef<HTMLAudioElement>(null);
@@ -93,16 +94,24 @@ export function ReplayView({ boardId, recId }: Props) {
 		: 0;
 
 	useEffect(() => {
+		const bg = bgRef.current;
 		const committed = committedRef.current;
 		const live = liveRef.current;
 		const audio = audioRef.current;
-		if (!ready || !committed || !live || !audio) return;
+		if (!ready || !bg || !committed || !live || !audio) return;
 		const { engine } = ready;
 		let gone = false;
 		const images = new ImageCache(boardId, () =>
 			canvas.redraw(engine.board.strokes),
 		);
-		const canvas = new CanvasRenderer(committed, live, viewport, images);
+		const canvas = new CanvasRenderer(
+			committed,
+			live,
+			viewport,
+			images,
+			undefined,
+			bg,
+		);
 		canvas.ink = (c) => displayColor(c, currentTheme());
 		canvas.setQuery((rect, all) =>
 			all === engine.board.strokes ? engine.board.queryView(rect) : all,
@@ -200,7 +209,7 @@ export function ReplayView({ boardId, recId }: Props) {
 		};
 	}, [ready, boardId, viewport, duration]);
 
-	// The grid is drawn on the board canvas: tell it the kind and the theme's colour (as the board does).
+	// The grid is drawn on its own background canvas (R-032, ADR 0037): tell it the kind and the theme's colour (as the board does).
 	useEffect(() => {
 		const canvas = rendererRef.current;
 		if (!canvas) return;
@@ -268,6 +277,7 @@ export function ReplayView({ boardId, recId }: Props) {
 	return (
 		<>
 			<div class="board-bg" data-background={background} />
+			<canvas id="bg" ref={bgRef} />
 			<canvas id="board" ref={committedRef} />
 			<canvas id="live" ref={liveRef} />
 			<Cursors cursors={cursors} viewport={viewport} />

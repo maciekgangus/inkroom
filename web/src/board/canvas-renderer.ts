@@ -1,5 +1,11 @@
 import { getStroke } from "perfect-freehand";
-import { type Background, drawBackground } from "./background";
+import {
+	type Background,
+	backgroundPad,
+	backgroundPanOffset,
+	backgroundPeriod,
+	drawBackground,
+} from "./background";
 import type { Stroke } from "./board";
 import { intersects, strokeBounds } from "./bounds";
 import type { Renderer } from "./controller";
@@ -9,7 +15,12 @@ import { imageRect } from "./image-geometry";
 import type { LaserLine } from "./laser";
 import { lodTier } from "./lod";
 import { outlinePolygon } from "./outline-lod";
-import { currentLayerCap, currentLayerMaxSide, layerMargin } from "./overdraw";
+import {
+	currentBgPixelRatio,
+	currentLayerCap,
+	currentLayerMaxSide,
+	layerMargin,
+} from "./overdraw";
 import { PathBudget } from "./path-budget";
 import { pointCount } from "./points";
 import { type Frame, HANDLE_PX, ROT_OFFSET_PX } from "./selection-frame";
@@ -636,6 +647,7 @@ export function paintElements(
  * while panning and zooming; strokes outside the view are skipped.
  */
 export class CanvasRenderer implements Renderer {
+	private bg: CanvasRenderingContext2D | null;
 	private committed: CanvasRenderingContext2D | null;
 	private live: CanvasRenderingContext2D | null;
 	private local: Stroke | null = null;
@@ -662,7 +674,16 @@ export class CanvasRenderer implements Renderer {
 		offset?: [number, number];
 	} | null = null;
 	/** Repaints asked for since the last frame; they are merged into one per frame. */
-	private pending = { committed: false, live: false };
+	private pending = { bg: false, committed: false, live: false };
+	private bgShown: {
+		k: number;
+		w: number;
+		h: number;
+		dpr: number;
+		background: Background;
+		color: string;
+		clusterColor: string;
+	} | null = null;
 	private raf = 0;
 	/** The ends of a selected line, drawn as dots to drag (R-041). */
 	private endpoints: [number, number][] | null = null;
@@ -705,6 +726,8 @@ export class CanvasRenderer implements Renderer {
 		/** Source of the pictures for image elements; without it they show as placeholders. */
 		private images: ImageCache | null = null,
 		pathBudget: number = defaultPathBudget(),
+		/** Optional viewport-sized canvas for the background grid (R-032, ADR 0037). */
+		private bgCanvas: HTMLCanvasElement | null = null,
 	) {
 		this.budget = new PathBudget<Cached>(pathBudget, (c) => {
 			c.path = undefined;
@@ -712,6 +735,7 @@ export class CanvasRenderer implements Renderer {
 			c.tier = undefined;
 			c.cost = 0;
 		});
+		this.bg = bgCanvas?.getContext("2d") ?? null;
 		this.committed = committedCanvas.getContext("2d");
 		// Not desynchronized (the low-latency hint): the unfinished stroke is cleared and drawn whole
 		// at every move, and a canvas shown without waiting for the compositor can be shown between
@@ -825,7 +849,7 @@ export class CanvasRenderer implements Renderer {
 
 	/** Repaints with what is already known (after the background or its colour changed). */
 	refresh(): void {
-		this.schedule(true, true);
+		this.schedule(true, true, true);
 	}
 
 	/** Repaints everything from `strokes` with the current view (once per frame at most). */
@@ -861,7 +885,8 @@ export class CanvasRenderer implements Renderer {
 	}
 
 	/** Asks for a repaint of the layers; all the asks of one frame are served together. */
-	private schedule(committed: boolean, live: boolean): void {
+	private schedule(committed: boolean, live: boolean, bg = false): void {
+		this.pending.bg ||= bg;
 		this.pending.committed ||= committed;
 		this.pending.live ||= live;
 		if (this.raf) return;
@@ -876,8 +901,9 @@ export class CanvasRenderer implements Renderer {
 	}
 
 	private flush(): void {
-		const { committed, live } = this.pending;
-		this.pending = { committed: false, live: false };
+		const { bg, committed, live } = this.pending;
+		this.pending = { bg: false, committed: false, live: false };
+		if (bg || committed) this.paintBg(bg);
 		if (committed) {
 			this.paintCommitted();
 			this.settled("committed");
@@ -889,6 +915,7 @@ export class CanvasRenderer implements Renderer {
 	}
 
 	private paint(): void {
+		this.paintBg(true);
 		this.paintCommitted();
 		this.settled("committed");
 		this.paintLive();
@@ -911,6 +938,8 @@ export class CanvasRenderer implements Renderer {
 	 */
 	moveView(): void {
 		const v = this.viewport;
+		// Keep the background layer sharp and seamless in the exact same frame as the CSS pan/zoom.
+		this.paintBg();
 		if (!this.movingSince) this.movingSince = Date.now();
 		for (const [name, canvas] of [
 			["committed", this.committedCanvas],
@@ -990,6 +1019,85 @@ export class CanvasRenderer implements Renderer {
 		);
 	}
 
+	/**
+	 * Paints the background canvas at origin (0, 0) with 1-period padding when needed (zoom,
+	 * resize, theme/background change), and shifts it via modular CSS translation during pan
+	 * so panning at constant scale performs 0 repaints. Collapses to 0x0 for plain boards.
+	 */
+	private paintBg(force = false): void {
+		const canvas = this.bgCanvas;
+		const ctx = this.bg;
+		if (!canvas || !ctx) return;
+		if (this.background === "plain") {
+			if (canvas.width !== 0) canvas.width = 0;
+			if (canvas.height !== 0) canvas.height = 0;
+			if (canvas.style.display !== "none") canvas.style.display = "none";
+			if (canvas.style.transform) canvas.style.transform = "";
+			if (canvas.style.width) canvas.style.width = "";
+			if (canvas.style.height) canvas.style.height = "";
+			this.bgShown = null;
+			return;
+		}
+		const { px: padX, py: padY } = backgroundPad(this.background);
+		const w = innerWidth;
+		const h = innerHeight;
+		const cssW = w + padX;
+		const cssH = h + padY;
+		const dpr = currentBgPixelRatio(cssW, cssH, window.devicePixelRatio || 1);
+		const pw = Math.max(1, Math.floor(cssW * dpr));
+		const ph = Math.max(1, Math.floor(cssH * dpr));
+		const v = this.viewport;
+		const s = this.bgShown;
+		const needPaint =
+			force ||
+			!s ||
+			s.k !== v.scale ||
+			s.w !== w ||
+			s.h !== h ||
+			s.dpr !== dpr ||
+			s.background !== this.background ||
+			s.color !== this.gridColor ||
+			s.clusterColor !== this.gridClusterColor ||
+			canvas.width !== pw ||
+			canvas.height !== ph;
+		if (needPaint) {
+			if (canvas.style.display === "none") canvas.style.display = "";
+			const styleW = `${cssW}px`;
+			const styleH = `${cssH}px`;
+			if (canvas.style.width !== styleW) canvas.style.width = styleW;
+			if (canvas.style.height !== styleH) canvas.style.height = styleH;
+			if (canvas.width !== pw) canvas.width = pw;
+			if (canvas.height !== ph) canvas.height = ph;
+			ctx.setTransform(1, 0, 0, 1, 0, 0);
+			ctx.clearRect(0, 0, pw, ph);
+			drawBackground(
+				ctx,
+				this.background,
+				{ x: 0, y: 0, scale: v.scale } as Viewport,
+				cssW,
+				cssH,
+				dpr,
+				this.gridColor,
+				this.gridClusterColor,
+			);
+			this.bgShown = {
+				k: v.scale,
+				w,
+				h,
+				dpr,
+				background: this.background,
+				color: this.gridColor,
+				clusterColor: this.gridClusterColor,
+			};
+		}
+		const period = backgroundPeriod(this.background, v.scale);
+		const tx = padX > 0 ? backgroundPanOffset(v.x, v.scale, period, dpr) : 0;
+		const ty = backgroundPanOffset(v.y, v.scale, period, dpr);
+		const nextTransform = tx || ty ? `translate(${tx}px, ${ty}px)` : "";
+		if ((canvas.style.transform ?? "") !== nextTransform)
+			canvas.style.transform = nextTransform;
+	}
+
 	private paintCommitted(): void {
 		const ctx = this.committed;
 		if (!ctx) return;
@@ -999,16 +1107,18 @@ export class CanvasRenderer implements Renderer {
 		const h = innerHeight + 2 * my;
 		const { x, y, scale } = this.viewport;
 		const from = { x: x - mx / scale, y: y - my / scale, scale } as Viewport;
-		drawBackground(
-			ctx,
-			this.background,
-			from,
-			w,
-			h,
-			window.devicePixelRatio || 1,
-			this.gridColor,
-			this.gridClusterColor,
-		);
+		if (!this.bgCanvas) {
+			drawBackground(
+				ctx,
+				this.background,
+				from,
+				w,
+				h,
+				window.devicePixelRatio || 1,
+				this.gridColor,
+				this.gridClusterColor,
+			);
+		}
 		const view = {
 			minX: from.x,
 			minY: from.y,

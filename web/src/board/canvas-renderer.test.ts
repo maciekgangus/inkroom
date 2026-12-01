@@ -9,11 +9,12 @@ describe("CanvasRenderer contexts", () => {
 			({ getContext: vi.fn(() => null) }) as unknown as HTMLCanvasElement;
 		const committed = canvas();
 		const live = canvas();
-		new CanvasRenderer(committed, live, new Viewport());
+		const bg = canvas();
+		new CanvasRenderer(committed, live, new Viewport(), null, undefined, bg);
 		// The unfinished stroke is cleared and drawn whole at every move. A desynchronized canvas has
 		// one buffer, shown as it is: between the clear and the drawing the stroke is gone for a
 		// moment, which is seen as flicker (measured in Chrome at 3782 by 2012 pixels).
-		for (const layer of [committed, live]) {
+		for (const layer of [committed, live, bg]) {
 			const asked = vi.mocked(layer.getContext).mock.calls[0];
 			expect(asked[0]).toBe("2d");
 			expect(asked[1]).toBeUndefined();
