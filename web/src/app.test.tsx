@@ -1669,7 +1669,7 @@ describe("App", () => {
 				await vi.waitFor(() =>
 					expect(
 						root.querySelectorAll('canvas:not([aria-label="board map"])'),
-					).toHaveLength(2),
+					).toHaveLength(3),
 				);
 				await click("Nagrania");
 				await vi.waitFor(() =>
