@@ -242,13 +242,13 @@ describe("shortcuts kept on the account (R-086)", () => {
 		const { setShortcutSync } = await import("./shortcuts");
 		const seen: Record<string, string>[] = [];
 		setShortcutSync((m) => seen.push(m));
-		setShortcut("pen", "KeyB");
+		setShortcut("pen", "KeyJ");
 		setShortcut("eraser", "KeyX");
 		resetShortcuts();
 		setShortcutSync(null);
 		expect(seen).toEqual([
-			{ pen: "KeyB" },
-			{ pen: "KeyB", eraser: "KeyX" },
+			{ pen: "KeyJ" },
+			{ pen: "KeyJ", eraser: "KeyX" },
 			{},
 		]);
 	});
@@ -259,7 +259,7 @@ describe("shortcuts kept on the account (R-086)", () => {
 		);
 		const seen: unknown[] = [];
 		setShortcutSync((m) => seen.push(m));
-		setShortcut("pen", "KeyB");
+		setShortcut("pen", "KeyJ");
 		seen.length = 0;
 		importShortcuts({ eraser: "KeyX", pen: "Escape", nonsense: "KeyZ" });
 		setShortcutSync(null);

@@ -5,6 +5,7 @@ import {
 	dashOptions,
 	planeOf,
 	type StylePatch,
+	spaceOf,
 	styleOf,
 } from "./board/style";
 import type { Rect } from "./board/viewport";
@@ -21,6 +22,7 @@ import {
 import { FunctionEditor } from "./function-editor";
 import { Icon } from "./icon";
 import { Slider } from "./slider";
+import { SpaceControls } from "./space-controls";
 import "./properties-panel.css";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { LINE_STYLES, SIZES, WIDTH_SHOWN } from "./stroke-controls";
@@ -60,6 +62,12 @@ interface Props {
 	onExpand?: () => void;
 	/** A final change: a click, or a slider released. */
 	onChange: (patch: StylePatch) => void;
+	/** For a 3D sheet (R-132): begins turning it. */
+	onTurn?: () => void;
+	/** Begins turning a 3D sheet with its shape's handles (R-134). */
+	onReshape?: () => void;
+	/** For a 3D sheet: switches its perspective (part of the shared view, no undo step). */
+	onPersp?: (on: boolean) => void;
 }
 
 /** Edits the style of the selection: colour, width, line style, fill and opacity. */
@@ -74,6 +82,9 @@ export function PropertiesPanel({
 	collapsed = false,
 	onExpand,
 	onChange,
+	onTurn,
+	onReshape,
+	onPersp,
 }: Props) {
 	const ref = useRef<HTMLDivElement>(null);
 	/** How far the menu has been dragged from its place by the object: for the moment only. */
@@ -260,9 +271,11 @@ export function PropertiesPanel({
 				hold();
 				letGo();
 			}}
-			// A click on a button must not take the focus from a text field being edited.
+			// A click on a button must not take the focus from a text field being edited; a list must
+			// still open (prevented, it never does).
 			onMouseDown={(e) => {
-				if ((e.target as HTMLElement).tagName !== "INPUT") e.preventDefault();
+				const tag = (e.target as HTMLElement).tagName;
+				if (tag !== "INPUT" && tag !== "SELECT") e.preventDefault();
 			}}
 		>
 			<div
@@ -302,6 +315,17 @@ export function PropertiesPanel({
 				)}
 			</div>
 			<div class="panel-body">
+				{can.space && (
+					<SpaceControls
+						space={spaceOf(elements)}
+						display={display}
+						onPreview={onPreview}
+						onChange={onChange}
+						onTurn={onTurn}
+						onReshape={onReshape}
+						onPersp={onPersp}
+					/>
+				)}
 				{can.plane && (
 					<Group sliders>
 						<Slider

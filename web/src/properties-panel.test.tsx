@@ -787,6 +787,21 @@ describe("PropertiesPanel", () => {
 			s.dispatchEvent(e);
 			expect(e.defaultPrevented).toBe(false);
 		});
+
+		test("the list of solids still opens (R-132)", () => {
+			const sheet: Stroke = {
+				...base,
+				kind: "space",
+				points: pts([0, 0], [480, 480]),
+			};
+			mountAt([sheet], box);
+			const button = root.querySelector(
+				"button[aria-label='prop solid']",
+			) as HTMLButtonElement;
+			act(() => button.click());
+			expect(document.querySelector("[role='listbox']")).not.toBeNull();
+			act(() => button.click());
+		});
 	});
 });
 

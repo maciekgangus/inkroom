@@ -15,6 +15,7 @@ const DEFAULT_KEYS: Partial<Record<Tool, string>> = {
 	shape: "KeyK",
 	laser: "KeyP",
 	plane: "KeyU",
+	space: "KeyB",
 };
 
 /** The tools that have a key, in the order they are listed, with the name shown. */
@@ -29,6 +30,7 @@ export const KEYED_TOOLS: { tool: Tool; name: string }[] = [
 	{ tool: "shape", name: "Kształty" },
 	{ tool: "laser", name: "Wskaźnik" },
 	{ tool: "plane", name: "Układ współrzędnych" },
+	{ tool: "space", name: "Przestrzeń 3D" },
 ];
 
 /** Keys that already do something else on the board or in the browser: no tool can have them. */
@@ -163,7 +165,8 @@ export const dropsSelection = (tool: Tool): boolean =>
 	tool === "line" ||
 	tool === "shape" ||
 	tool === "text" ||
-	tool === "plane";
+	tool === "plane" ||
+	tool === "space";
 
 /** Switches the tool. */
 export function selectTool(settings: Settings, tool: Tool): void {
