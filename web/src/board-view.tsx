@@ -1258,9 +1258,15 @@ export function BoardView({
 				} else {
 					if (!quick.includes(colour)) setExtraColor(colour, slot);
 					if (
-						!["pen", "highlighter", "line", "shape", "text", "plane", "space"].includes(
-							settings.tool,
-						)
+						![
+							"pen",
+							"highlighter",
+							"line",
+							"shape",
+							"text",
+							"plane",
+							"space",
+						].includes(settings.tool)
 					)
 						switchTool(settings, "pen");
 					// After the switch, so the colour chosen wins over the one the pen had (R-097).

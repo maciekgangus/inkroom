@@ -446,9 +446,15 @@ export class Controller {
 		}
 		// Anything that draws starts clean: what was selected before is let go of.
 		if (
-			["pen", "highlighter", "line", "shape", "text", "plane", "space"].includes(
-				this.settings.tool,
-			)
+			[
+				"pen",
+				"highlighter",
+				"line",
+				"shape",
+				"text",
+				"plane",
+				"space",
+			].includes(this.settings.tool)
 		)
 			this.select(null);
 		if (this.settings.tool === "eraser") {
