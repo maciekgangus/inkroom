@@ -34,6 +34,11 @@ const outlined = (path: string) => {
 // A pencil from the toolbar icon, drawn at 24 px; the tip (the hotspot) is at its bottom left.
 const PEN = outlined("M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z");
 
+// A chisel-tip highlighter from the toolbar icon; the tip (hotspot) is at its bottom left.
+const HIGHLIGHTER = outlined(
+	"M9 11l-6 6v3h9l3-3M22 12l-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4",
+);
+
 // A ring as big as the eraser itself, so it shows what the eraser will touch.
 const ERASER = (() => {
 	const d = ERASER_RADIUS * 2 + 2;
@@ -64,6 +69,8 @@ export function toolCursor(
 			return "default";
 		case "pen":
 			return svgCursor(PEN, 3, 21, "crosshair");
+		case "highlighter":
+			return svgCursor(HIGHLIGHTER, 3, 20, "crosshair");
 		case "laser":
 			return svgCursor(LASER, 10, 10, "crosshair");
 		case "eraser":
@@ -76,6 +83,7 @@ export function toolCursor(
 // Pictures for what a PC shows with the system's own cursors, drawn for a pen on a tablet.
 const PEN_IMAGES = {
 	pen: image(PEN, 3, 21),
+	highlighter: image(HIGHLIGHTER, 3, 20),
 	eraser: image(ERASER, ERASER_RADIUS + 1, ERASER_RADIUS + 1),
 	laser: image(LASER, 10, 10),
 	turn: image(TURN, 12, 12),
@@ -114,6 +122,7 @@ export function penCursor(
 		case "select":
 			return PEN_IMAGES.arrow;
 		case "pen":
+		case "highlighter":
 		case "laser":
 		case "eraser":
 			return PEN_IMAGES[tool];

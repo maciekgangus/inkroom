@@ -22,16 +22,22 @@ describe("toolCursor", () => {
 		expect(toolCursor("pen", true)).toBe("grabbing"); // a right-button pan with any tool
 	});
 
-	test("the pen and the eraser get their own icon with a hotspot and a fallback", () => {
+	test("the pen, highlighter and eraser get their own icon with a hotspot and a fallback", () => {
 		const pen = toolCursor("pen");
+		const highlighter = toolCursor("highlighter");
 		const eraser = toolCursor("eraser");
 		expect(pen).toMatch(
 			/^url\("data:image\/svg\+xml[^"]+"\) \d+ \d+, crosshair$/,
+		);
+		expect(highlighter).toMatch(
+			/^url\("data:image\/svg\+xml[^"]+"\) 3 20, crosshair$/,
 		);
 		expect(eraser).toMatch(
 			/^url\("data:image\/svg\+xml[^"]+"\) \d+ \d+, cell$/,
 		);
 		expect(pen).not.toBe(eraser);
+		expect(highlighter).not.toBe(pen);
+		expect(highlighter).not.toBe(eraser);
 	});
 
 	test("the eraser cursor is as big as the eraser, 20 px", () => {
@@ -44,6 +50,7 @@ describe("toolCursor", () => {
 describe("penCursor (R-129)", () => {
 	const tools = [
 		"pen",
+		"highlighter",
 		"eraser",
 		"pan",
 		"line",
@@ -62,15 +69,22 @@ describe("penCursor (R-129)", () => {
 			expect(c.y).toBeGreaterThanOrEqual(0);
 		}
 		const seen = new Set(
-			["pen", "eraser", "pan", "line", "text", "select", "laser"].map(
-				(t) => penCursor(t as (typeof tools)[number]).src,
-			),
+			[
+				"pen",
+				"highlighter",
+				"eraser",
+				"pan",
+				"line",
+				"text",
+				"select",
+				"laser",
+			].map((t) => penCursor(t as (typeof tools)[number]).src),
 		);
-		expect(seen.size).toBe(7); // the tools are told apart at a glance
+		expect(seen.size).toBe(8); // the tools are told apart at a glance
 	});
 
-	test("the pen, the eraser and the laser look as the mouse cursor on a PC", () => {
-		for (const tool of ["pen", "eraser", "laser"] as const) {
+	test("the pen, highlighter, eraser and laser look as the mouse cursor on a PC", () => {
+		for (const tool of ["pen", "highlighter", "eraser", "laser"] as const) {
 			const c = penCursor(tool);
 			expect(toolCursor(tool)).toContain(`url("${c.src}") ${c.x} ${c.y},`);
 		}

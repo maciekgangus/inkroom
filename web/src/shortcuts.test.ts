@@ -32,6 +32,7 @@ const key = (code: string, extra: Partial<KeyboardEvent> = {}) =>
 describe("tool shortcuts (R-030)", () => {
 	test.each([
 		["KeyF", "pen"],
+		["KeyH", "highlighter"],
 		["KeyT", "text"],
 		["KeyM", "pan"],
 		["KeyQ", "select"],
@@ -73,6 +74,7 @@ describe("tool shortcuts (R-030)", () => {
 
 	test("the tools have labelled keys", () => {
 		expect(toolKey("pen")?.label).toBe("F");
+		expect(toolKey("highlighter")?.label).toBe("H");
 		expect(toolKey("select")?.label).toBe("Q"); // Esc still cancels, but Q is the key of the tool
 		expect(toolKey("shape")?.label).toBe("K");
 	});
@@ -87,7 +89,7 @@ describe("tool shortcuts (R-030)", () => {
 		});
 
 		test("picking a drawing tool drops the selection, so a new drawing starts clean", () => {
-			for (const code of ["KeyF", "KeyT", "KeyL", "KeyK"]) {
+			for (const code of ["KeyF", "KeyH", "KeyT", "KeyL", "KeyK"]) {
 				const drop = vi.fn();
 				applyToolShortcut(key(code), fresh("select"), drop);
 				expect(drop).toHaveBeenCalledOnce();
@@ -103,7 +105,7 @@ describe("tool shortcuts (R-030)", () => {
 		});
 
 		test("dropsSelection tells which tools start a new drawing", () => {
-			for (const t of ["pen", "line", "shape", "text"] as const)
+			for (const t of ["pen", "highlighter", "line", "shape", "text"] as const)
 				expect(dropsSelection(t)).toBe(true);
 			for (const t of ["select", "eraser", "pan", "laser"] as const)
 				expect(dropsSelection(t)).toBe(false);
@@ -129,7 +131,19 @@ describe("own shortcuts", () => {
 
 	test("a key of another tool is refused and says whose it is", () => {
 		expect(setShortcut("pen", "KeyE")).toEqual({ ok: false, taken: "eraser" });
+		expect(setShortcut("pen", "KeyH")).toEqual({
+			ok: false,
+			taken: "highlighter",
+		});
 		expect(toolKey("pen")?.label).toBe("F");
+	});
+
+	test("highlighter shortcut can be rebound independently", () => {
+		expect(setShortcut("highlighter", "KeyZ")).toEqual({ ok: true });
+		expect(toolKey("highlighter")?.label).toBe("Z");
+		const s = fresh("pen");
+		expect(applyToolShortcut(key("KeyZ"), s)).toBe(true);
+		expect(s.tool).toBe("highlighter");
 	});
 
 	test("the keys that do something else are not offered", () => {
