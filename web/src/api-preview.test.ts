@@ -28,3 +28,21 @@ describe("storePreviewPicture", () => {
 		]);
 	});
 });
+
+describe("request", () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	test("every call carries a timeout signal, so a stalled server cannot hang the page", async () => {
+		const seen: (AbortSignal | null | undefined)[] = [];
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (_u: string, init?: RequestInit) => {
+				seen.push(init?.signal);
+				return new Response("{}", { status: 200 });
+			}),
+		);
+		const { config } = await import("./api");
+		await config().catch(() => {});
+		expect(seen[0]).toBeInstanceOf(AbortSignal);
+	});
+});

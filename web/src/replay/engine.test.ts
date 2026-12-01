@@ -283,3 +283,15 @@ describe("ReplayEngine: the camera", () => {
 		expect(e.camera(0).cx).toBeCloseTo(400, 1);
 	});
 });
+
+describe("ReplayEngine: the starting state is checked", () => {
+	test("refuses a recording written by a newer version of the log", () => {
+		expect(() => new ReplayEngine({ ...snapshot(), v: 99 }, [])).toThrow(
+			/wersj/i,
+		);
+	});
+	test("refuses a starting state without a version", () => {
+		const s = { ...snapshot(), v: undefined } as unknown as Snapshot;
+		expect(() => new ReplayEngine(s, [])).toThrow();
+	});
+});

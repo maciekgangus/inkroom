@@ -20,6 +20,16 @@ export interface PlayIndex {
 export const playIndexUrl = (boardId: string, recId: string) =>
 	`/api/boards/${boardId}/recordings/${recId}/play`;
 
+/** A failed request, with the status so a caller can tell "not there" from "broken". */
+class HttpError extends Error {
+	constructor(
+		public status: number,
+		message: string,
+	) {
+		super(message);
+	}
+}
+
 export async function getJSON<T>(url: string): Promise<T> {
 	const res = await fetch(url, { cache: "no-store" });
 	if (!res.ok) {
@@ -29,7 +39,7 @@ export async function getJSON<T>(url: string): Promise<T> {
 		} catch {
 			// not JSON: the status will do
 		}
-		throw new Error(message);
+		throw new HttpError(res.status, message);
 	}
 	return (await res.json()) as T;
 }
@@ -40,7 +50,14 @@ export async function load(boardId: string, recId: string) {
 	const [snapshot, segments] = await Promise.all([
 		getJSON<Snapshot>(index.snapshot),
 		Promise.all(
-			index.segments.map((u) => getJSON<LogEvent[]>(u).catch(() => [])),
+			// A segment never written (404) is an empty stretch of the lesson; any other failure is
+			// an error, or the lesson would silently play with a hole in it.
+			index.segments.map((u) =>
+				getJSON<LogEvent[]>(u).catch((e) => {
+					if (e instanceof HttpError && e.status === 404) return [];
+					throw e;
+				}),
+			),
 		),
 	]);
 	return { index, engine: new ReplayEngine(snapshot, segments.flat()) };

@@ -64,6 +64,8 @@ export interface BoardList {
 	markers?: BoardMarker[];
 }
 
+const REQUEST_TIMEOUT_MS = 30_000;
+
 async function request<T>(
 	method: string,
 	path: string,
@@ -77,6 +79,8 @@ async function request<T>(
 		headers:
 			body === undefined ? undefined : { "Content-Type": "application/json" },
 		body: body === undefined ? undefined : JSON.stringify(body),
+		// A server that stops answering must not leave the page waiting for ever.
+		signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
 	});
 	if (res.status === 204) return undefined as T;
 	let data: { error?: string } = {};

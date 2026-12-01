@@ -2,6 +2,7 @@ import { type Background, isBackground } from "../board/background";
 import type { Board, BoardOp, Point, Stroke } from "../board/board";
 import { packStroke } from "../board/points";
 import type { Rect } from "../board/viewport";
+import { cleanPoints, isSaneStroke, MAX_LIVE_POINTS } from "./validate";
 
 /** The subset of WebSocket the client uses (lets tests supply a fake). */
 export interface SocketLike {
@@ -727,14 +728,14 @@ export class SyncClient {
 	private applyServerOp(m: ServerOp): boolean {
 		switch (m.t) {
 			case "add": {
-				if (!m.stroke) return false;
+				if (!isSaneStroke(m.stroke)) return false;
 				const added = this.board.applyRemote({ t: "add", stroke: m.stroke });
 				this.liveIn.delete(m.stroke.id);
 				this.acknowledge("add", m.stroke.id);
 				return added; // the echo of our own is on the board already, nothing to draw
 			}
 			case "update":
-				if (!m.stroke) return false;
+				if (!isSaneStroke(m.stroke)) return false;
 				this.board.applyRemote({ t: "update", stroke: m.stroke });
 				this.acknowledge("update", m.stroke.id, m.stroke);
 				return true;
@@ -749,10 +750,14 @@ export class SyncClient {
 	}
 
 	private addLive(m: Partial<Stroke> & { points?: Point[] }): void {
-		if (!m.id || !m.points) return;
+		if (typeof m.id !== "string" || !m.id || m.id.length > 64) return;
+		const points = cleanPoints(m.points);
+		if (points.length === 0) return;
 		const existing = this.liveIn.get(m.id);
 		if (existing) {
-			existing.points.push(...m.points);
+			const room = MAX_LIVE_POINTS - existing.points.length;
+			for (const p of points.slice(0, Math.max(0, room)))
+				existing.points.push(p); // not push(...points): a long list overflows the stack
 		} else {
 			this.liveIn.set(m.id, {
 				id: m.id,
@@ -762,7 +767,7 @@ export class SyncClient {
 				z: m.z ?? 0,
 				...(m.dash ? { dash: m.dash } : {}),
 				...(m.opacity !== undefined ? { opacity: m.opacity } : {}),
-				points: [...m.points],
+				points,
 			});
 		}
 	}
