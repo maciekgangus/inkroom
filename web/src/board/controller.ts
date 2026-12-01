@@ -24,7 +24,8 @@ import {
 	PLANE_MIN_SIDE,
 } from "./shape-parts";
 import { recognizeShape } from "./shape-recognition";
-import { isBlockKind, type ShapeChoice } from "./shapes";
+import { isBlockKind, isSheetKind, type ShapeChoice } from "./shapes";
+import { DEFAULT_CAM, defaultSolid } from "./space";
 import { applyStyle, type Dash, type StylePatch } from "./style";
 import {
 	bakeRotation,
@@ -109,7 +110,8 @@ export interface Settings {
 		| "text"
 		| "select"
 		| "laser"
-		| "plane";
+		| "plane"
+		| "space";
 	/** Which shape the shape tool draws (R-033); a rectangle if none was chosen. */
 	shape?: ShapeChoice;
 	/** The line style of new elements (R-038): what fits the tool is used, the rest is ignored. */
@@ -235,9 +237,9 @@ const LINE_FRAME_PAD_PX = 16;
 /** How far (px) the right button may move and still count as a click, not a pan. */
 const RIGHT_CLICK_SLOP = 4;
 
-/** The tools that drag out an element from two corners: line, shape and plane (R-033, R-084). */
+/** The tools that drag out an element from two corners: line, shape and the sheets (R-033, R-084, R-132). */
 const isShapeTool = (t: Settings["tool"]): boolean =>
-	t === "line" || t === "shape" || t === "plane";
+	t === "line" || t === "shape" || t === "plane" || t === "space";
 
 /** The tools that draw a freehand stroke directly on the canvas (R-131). */
 const isFreehandTool = (t: Settings["tool"]): boolean =>
@@ -444,7 +446,7 @@ export class Controller {
 		}
 		// Anything that draws starts clean: what was selected before is let go of.
 		if (
-			["pen", "highlighter", "line", "shape", "text", "plane"].includes(
+			["pen", "highlighter", "line", "shape", "text", "plane", "space"].includes(
 				this.settings.tool,
 			)
 		)
@@ -475,8 +477,8 @@ export class Controller {
 						kind:
 							tool === "shape"
 								? (this.settings.shape ?? "rect")
-								: tool === "plane"
-									? "plane"
+								: tool === "plane" || tool === "space"
+									? tool
 									: "line",
 					}
 				: {}),
@@ -540,7 +542,7 @@ export class Controller {
 				...this.current,
 				points: [
 					a,
-					this.current.kind === "plane"
+					isSheetKind(this.current.kind)
 						? this.planeEnd(a, this.point(e))
 						: this.shapeEnd(e, this.current),
 				],
@@ -601,7 +603,7 @@ export class Controller {
 			return;
 		}
 		if (!this.current) return;
-		if (this.current.kind === "plane") {
+		if (isSheetKind(this.current.kind)) {
 			this.finishPlane(e);
 			return;
 		}
@@ -1166,6 +1168,27 @@ export class Controller {
 		return true;
 	}
 
+	/**
+	 * The 3D sheet under a screen position, if it is what a click there would take (nothing lies
+	 * on it there); null otherwise, and always when drawing is not allowed (R-132).
+	 */
+	spaceAt(clientX: number, clientY: number): string | null {
+		if (this.readOnly) return null;
+		const [x, y] = this.viewport.toWorld(clientX, clientY);
+		const reach = HIT_PX / this.viewport.scale;
+		const hit = findObjectHit(this.board.queryPoint(x, y, reach), x, y, reach);
+		return hit?.kind === "space" ? hit.id : null;
+	}
+
+	/** The 3D sheet being turned (R-132): selected alone, it glows without its frame meanwhile. */
+	private orbiting: string | null = null;
+
+	/** Tells which 3D sheet is being turned (null when none), so its frame is put away. */
+	setOrbiting(id: string | null): void {
+		this.orbiting = id;
+		this.showFrame();
+	}
+
 	/** Tells the UI which text sits under a (double-clicked) screen position; false if none. */
 	editTextAt(clientX: number, clientY: number): boolean {
 		if (this.readOnly) return false;
@@ -1434,9 +1457,12 @@ export class Controller {
 		this.renderer.setEndpoints?.(lone ? lineEnds(els[0]) : null);
 		this.renderer.setAdjust?.(this.adjustAt(els));
 		this.renderer.setVertices?.(this.vertexDots(els));
-		// A plane in graph mode glows but has no frame: a drag on it moves its graph (R-126).
-		const graph = els.length === 1 && els[0].id === this.graph;
-		this.renderer.setSelection?.(graph ? null : this.frameFor(els, rot));
+		// A plane in graph mode glows but has no frame: a drag on it moves its graph (R-126); a 3D
+		// sheet being turned glows without its frame too (R-132).
+		const bare =
+			els.length === 1 &&
+			(els[0].id === this.graph || els[0].id === this.orbiting);
+		this.renderer.setSelection?.(bare ? null : this.frameFor(els, rot));
 	}
 
 	private startSelect(e: PointerInput): void {
@@ -1694,8 +1720,8 @@ export class Controller {
 				const local = rotatePoint(p, c, -frame.rot);
 				p = rotatePoint([local[0] - pad[0], local[1] - pad[1]], c, frame.rot);
 			}
-			// A coordinate plane keeps at least four cells a side (R-084), the others a few pixels.
-			const floor = edit.originals.some((o) => o.kind === "plane")
+			// A sheet keeps at least four cells a side (R-084, R-132), the others a few pixels.
+			const floor = edit.originals.some((o) => isSheetKind(o.kind))
 				? PLANE_MIN_SCALE_SIDE
 				: 0;
 			const kMinX = Math.max(
@@ -1893,10 +1919,10 @@ export class Controller {
 		const half = PLANE_DEFAULT_SIDE / 2;
 		const done: Stroke = {
 			...plane,
-			cell: PLANE_CELL,
-			grid: true,
-			showAxes: true,
-			numbered: true,
+			// A 3D sheet starts with a cube of edge 4 seen from three quarters (R-132).
+			...(plane.kind === "space"
+				? { numbered: true, cam: DEFAULT_CAM, solids: [defaultSolid("cube")] }
+				: { cell: PLANE_CELL, grid: true, showAxes: true, numbered: true }),
 			points: dragged
 				? [a, this.planeEnd(a, p)]
 				: [

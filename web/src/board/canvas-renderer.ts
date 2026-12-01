@@ -25,13 +25,31 @@ import { PathBudget } from "./path-budget";
 import { pointCount } from "./points";
 import { type Frame, HANDLE_PX, ROT_OFFSET_PX } from "./selection-frame";
 import { LABEL_PX, PLANE_CELL, type PlaneLook, partsOf } from "./shape-parts";
-import { isBlockKind, isPolygonKind } from "./shapes";
+import { isBlockKind, isPolygonKind, isSheetKind } from "./shapes";
+import {
+	camOf,
+	glide,
+	optionsOf,
+	type Scene,
+	type SpaceCam,
+	sameView,
+	sceneOf,
+	solidOf,
+} from "./space";
+import { consOf, ctxOf, type Drawing, drawingOf, eyeOf } from "./space-cons";
+import { drawCons, drawScene } from "./space-draw";
 import { strokeOptions } from "./stroke-style";
 import { isFreehand } from "./style";
 import { layoutOf, textBox } from "./text";
 import { fontKeyOf, TEXT_FONT_FAMILY, textFont } from "./text-wrap";
 import { centerOf, geomBox } from "./transform";
 import type { Rect, Viewport } from "./viewport";
+
+/**
+ * How long a 3D sheet must stand still before the board layer is painted with it again; until then
+ * it is drawn on the live layer (R-132, ADR 0036).
+ */
+const SPACE_SETTLE_MS = 150;
 
 /** The selection glow (R-058), tuned by eye: a violet close to the nib of the logo. */
 const GLOW_COLOR = "hsl(252, 100%, 60%)";
@@ -285,7 +303,7 @@ const fillOf = (
 	s: Stroke,
 	ink: (color: string) => string,
 ): string | undefined =>
-	s.kind === "plane" ? ink("#ffffff") : s.fill ? ink(s.fill) : undefined;
+	isSheetKind(s.kind) ? ink("#ffffff") : s.fill ? ink(s.fill) : undefined;
 
 /** The colours of a coordinate plane's sheet, for the light and the dark theme (R-084). */
 const PLANE = {
@@ -407,6 +425,75 @@ function drawPlane(
 	ctx.textBaseline = "alphabetic";
 }
 
+/** The scene of a 3D sheet at its own view, worked out once per version of the element. */
+const scenes = new WeakMap<Stroke, Scene>();
+/** Its constructions at that view (R-133), likewise. */
+const drawings = new WeakMap<Stroke, { D: Drawing; values: boolean }>();
+/** Lengths and measures of the angles shown with the constructions: only here, by this person. */
+let consValues = false;
+
+/**
+ * The solid and the axes of a 3D sheet (R-132), on the sheet `drawPlane` has just painted: the
+ * scene at `cam` (a view being turned) or at the element's own (kept per version), clipped to the
+ * sheet. It runs inside `withLook`, so rotation and opacity are already applied.
+ */
+function drawSpace(
+	ctx: CanvasRenderingContext2D,
+	s: Stroke,
+	e: Extras,
+	color: string,
+	fill: string | undefined,
+	minWidth: number,
+	cam?: SpaceCam,
+): void {
+	const p = e.plane;
+	if (!p || !e.paper) return;
+	const box = { x0: p.x0, y0: p.y0, w: p.w, h: p.h };
+	let scene = cam ? null : scenes.get(s);
+	if (!scene) {
+		scene = sceneOf(solidOf(s), cam ?? camOf(s.cam), box, optionsOf(s));
+		if (!cam) scenes.set(s, scene);
+	}
+	const dark = fill?.toLowerCase() === "#111111";
+	const L = dark ? PLANE.dark : PLANE.light;
+	const m = ctx.getTransform();
+	ctx.save();
+	ctx.clip(e.paper);
+	drawScene(ctx, scene, {
+		paper: L.paper,
+		minor: L.minor,
+		major: L.major,
+		text: L.text,
+		ink: color,
+		base: solidOf(s).color,
+		dark,
+		dev: Math.hypot(m.a, m.b) || 1,
+		minWidth,
+		font: TEXT_FONT_FAMILY,
+	});
+	// The constructions on the solid (R-133), worked out for the view shown.
+	const cons = consOf(s);
+	if (cons.length) {
+		let D = cam ? null : drawings.get(s);
+		if (!D || D.values !== consValues) {
+			const c = ctxOf(solidOf(s), cons);
+			const eye = eyeOf(cam ?? camOf(s.cam), box, c.g);
+			D = {
+				D: drawingOf(c, eye, { values: consValues, k: scene.k, ink: color }),
+				values: consValues,
+			};
+			if (!cam) drawings.set(s, D);
+		}
+		const look = {
+			paper: L.paper,
+			font: TEXT_FONT_FAMILY,
+			dev: Math.hypot(m.a, m.b) || 1,
+		};
+		drawCons(ctx, D.D, look, scene.k);
+	}
+	ctx.restore();
+}
+
 /** A filled rectangle with round corners; square where the browser has no roundRect. */
 function roundRect(
 	ctx: CanvasRenderingContext2D,
@@ -515,6 +602,8 @@ function drawElement(
 	color: string,
 	fill?: string,
 	minWidth = 0,
+	/** For a 3D sheet being turned: the view to draw it at instead of its own (R-132). */
+	cam?: SpaceCam,
 ): void {
 	withLook(ctx, s, () => {
 		if (s.kind === "text") {
@@ -534,6 +623,8 @@ function drawElement(
 			const extra = extraPaths(s);
 			if (extra?.plane && extra.paper) {
 				drawPlane(ctx, s, extra, path, color, fill, minWidth);
+				if (s.kind === "space")
+					drawSpace(ctx, s, extra, color, fill, minWidth, cam);
 				return;
 			}
 			if (fill) {
@@ -673,6 +764,19 @@ export class CanvasRenderer implements Renderer {
 		elements: Stroke[];
 		offset?: [number, number];
 	} | null = null;
+	/**
+	 * 3D sheets being turned (R-132): drawn on the live layer at the view shown, gliding to the
+	 * target (another person's turn), with what lies on them drawn again on top, until they stand
+	 * still. The board layer keeps the view it was painted with meanwhile (`painted`).
+	 */
+	private spaces = new Map<
+		string,
+		{ shown: SpaceCam; target: SpaceCam; smooth: boolean; last: number }
+	>();
+	/** The view each 3D sheet was last painted with on the board layer. */
+	private painted = new Map<string, SpaceCam>();
+	private spaceTimer: ReturnType<typeof setTimeout> | null = null;
+	private spaceFrameAt = 0;
 	/** Repaints asked for since the last frame; they are merged into one per frame. */
 	private pending = { bg: false, committed: false, live: false };
 	private bgShown: {
@@ -882,6 +986,131 @@ export class CanvasRenderer implements Renderer {
 			was.ids.size === this.drag.ids.size &&
 			[...this.drag.ids].every((id) => was.ids.has(id));
 		this.schedule(!same, true);
+	}
+
+	/**
+	 * Shows a 3D sheet at `cam` without painting the board again (R-132, ADR 0036): it is drawn on
+	 * the live layer, and the board layer takes it once it has stood still for SPACE_SETTLE_MS.
+	 * `smooth` glides there from what is shown (another person's turn arriving 12 times a second).
+	 */
+	showSpace(id: string, cam: SpaceCam, smooth: boolean): void {
+		const was = this.spaces.get(id);
+		const from = was?.shown ?? this.painted.get(id) ?? cam;
+		this.spaces.set(id, {
+			shown: smooth ? from : cam,
+			target: cam,
+			smooth,
+			last: Date.now(),
+		});
+		if (!was) this.spaceFrameAt = performance.now();
+		this.schedule(false, true);
+		this.armSpaceSettle();
+	}
+
+	/**
+	 * A version of a 3D sheet not stored yet (R-133: a point being dragged), drawn in its place on
+	 * the live layer until it is let go (null); the board layer keeps the stored one meanwhile.
+	 */
+	private spaceDraft: Stroke | null = null;
+	setSpaceDraft(el: Stroke | null, cam: SpaceCam): void {
+		const was = this.spaceDraft;
+		this.spaceDraft = el;
+		if (el) this.showSpace(el.id, cam, false);
+		else if (was) this.showSpace(was.id, cam, false);
+	}
+
+	/** Shows the lengths and angles of the constructions (R-133), here only. */
+	setSpaceValues(on: boolean): void {
+		if (consValues === on) return;
+		consValues = on;
+		this.schedule(true, true);
+	}
+
+	/** What a construction being drawn on a 3D sheet shows (R-133): drawn last on the live layer. */
+	private spaceOverlay: ((ctx: CanvasRenderingContext2D) => void) | null = null;
+	setSpaceOverlay(fn: ((ctx: CanvasRenderingContext2D) => void) | null): void {
+		if (!fn && !this.spaceOverlay) return;
+		this.spaceOverlay = fn;
+		this.schedule(false, true);
+	}
+
+	/** Lets the sheets that stand still go back to the board layer, checked again while any moves. */
+	private armSpaceSettle(): void {
+		if (this.spaceTimer) clearTimeout(this.spaceTimer);
+		this.spaceTimer = setTimeout(() => {
+			this.spaceTimer = null;
+			const now = Date.now();
+			let done = false;
+			for (const [id, m] of this.spaces) {
+				if (
+					now - m.last < SPACE_SETTLE_MS ||
+					!sameView(m.shown, m.target) ||
+					this.spaceDraft?.id === id
+				)
+					continue;
+				this.spaces.delete(id);
+				done = true;
+			}
+			if (done) this.schedule(true, true);
+			if (this.spaces.size) this.armSpaceSettle();
+		}, SPACE_SETTLE_MS + 10);
+	}
+
+	/** Draws the sheets being turned, each with what lies on it, clipped to the sheet. */
+	private paintSpaces(ctx: CanvasRenderingContext2D): void {
+		const now = performance.now();
+		const dt = Math.min(64, now - this.spaceFrameAt);
+		this.spaceFrameAt = now;
+		let moving = false;
+		const animate = typeof requestAnimationFrame === "function";
+		for (const [id, m] of this.spaces) {
+			const el =
+				this.spaceDraft?.id === id
+					? this.spaceDraft
+					: this.strokes.find((s) => s.id === id);
+			if (el?.kind !== "space") {
+				this.spaces.delete(id);
+				continue;
+			}
+			if (m.smooth && animate && !sameView(m.shown, m.target)) {
+				m.shown = glide(m.shown, m.target, dt);
+				if (sameView(m.shown, m.target)) m.shown = m.target;
+				else moving = true;
+			} else m.shown = m.target;
+			if (this.drag?.ids.has(id)) continue; // drawn where it is dragged
+			const paper = extraPaths(el)?.paper;
+			if (!paper) continue;
+			ctx.save();
+			// Only the sheet's area is drawn again: what is beside it stays on the board layer.
+			const m0 = ctx.getTransform();
+			if (el.rot) {
+				const [cx, cy] = centerOf(el);
+				ctx.translate(cx, cy);
+				ctx.rotate(el.rot);
+				ctx.translate(-cx, -cy);
+			}
+			ctx.clip(paper);
+			ctx.setTransform(m0);
+			drawElement(
+				ctx,
+				el,
+				elementPath(el),
+				this.ink(el.color),
+				fillOf(el, (c) => this.ink(c)),
+				0,
+				m.shown,
+			);
+			// What lies on the sheet (drawn after it) goes on top again.
+			const b = strokeBounds(el);
+			const list = this.query ? this.query(b, this.strokes) : this.strokes;
+			let above = false;
+			for (const s of list) {
+				if (s.id === id) above = true;
+				else if (above && !this.drag?.ids.has(s.id)) this.drawStroke(ctx, s, b);
+			}
+			ctx.restore();
+		}
+		if (moving) this.schedule(false, true);
 	}
 
 	/** Asks for a repaint of the layers; all the asks of one frame are served together. */
@@ -1162,6 +1391,8 @@ export class CanvasRenderer implements Renderer {
 			this.drawImage(ctx, s);
 			return;
 		}
+		if (s.kind === "space" && ctx === this.committed)
+			this.painted.set(s.id, camOf(s.cam));
 		if (this.ensurePath(s, c) === "poly") {
 			this.drawPoly(ctx, s, c.poly, this.ink(s.color));
 			return;
@@ -1324,7 +1555,7 @@ export class CanvasRenderer implements Renderer {
 				const r = imageRect(s);
 				contour = () =>
 					ctx.strokeRect(r.minX, r.minY, r.maxX - r.minX, r.maxY - r.minY);
-			} else if (s.kind === "plane") {
+			} else if (isSheetKind(s.kind)) {
 				// A sheet like a picture: only its edge, like the glow (R-084).
 				const paper = extraPaths(s)?.paper;
 				if (paper) contour = () => ctx.stroke(paper);
@@ -1383,7 +1614,7 @@ export class CanvasRenderer implements Renderer {
 				withLook(ctx, s, () =>
 					ctx.strokeRect(r.minX, r.minY, r.maxX - r.minX, r.maxY - r.minY),
 				);
-			} else if (s.kind === "plane") {
+			} else if (isSheetKind(s.kind)) {
 				// A sheet like a picture: only its edge glows, not the grid and the axes (R-084).
 				const paper = extraPaths(s)?.paper;
 				if (paper)
@@ -1475,6 +1706,7 @@ export class CanvasRenderer implements Renderer {
 		const ctx = this.live;
 		if (!ctx) return;
 		this.begin(ctx);
+		if (this.spaces.size) this.paintSpaces(ctx);
 		// Unfinished elements keep changing, so their paths are not cached.
 		for (const s of [...this.remote, ...(this.local ? [this.local] : [])]) {
 			drawElement(
@@ -1493,6 +1725,7 @@ export class CanvasRenderer implements Renderer {
 			for (const s of this.drag.elements) this.drawStroke(ctx, s, view, dx, dy);
 			ctx.restore();
 		}
+		if (this.spaceOverlay) this.spaceOverlay(ctx);
 		if (this.hover) this.drawHover(ctx, this.hover);
 		// A glow is a blurred shadow, which is costly while dragging: not then. The bottleneck of a
 		// big selection is the network, not the drawing, so every selected element glows.

@@ -1,6 +1,7 @@
 import type { ElementKind, Point, Stroke } from "./board";
 import { sanitizeFns } from "./functions";
 import { VIEW_LIMIT } from "./plane-view";
+import { camOf, sanitizeSolids } from "./space";
 
 /** The format of the system clipboard text: plain JSON, so other tools can read and write it. */
 const CLIPBOARD_VERSION = 1;
@@ -58,6 +59,7 @@ const KINDS: ElementKind[] = [
 	"parabola",
 	"axes",
 	"plane",
+	"space",
 	"text",
 	"image",
 ];
@@ -158,6 +160,21 @@ function cleanElement(raw: unknown): ClipElement | null {
 		)
 			return null;
 		out.view = [v[0], v[1]];
+	}
+	// A 3D sheet's own settings (R-132): its view, its solids and its switches.
+	if (raw.cam !== undefined) {
+		if (!isObject(raw.cam)) return null;
+		out.cam = camOf(raw.cam);
+	}
+	if (raw.solids !== undefined) {
+		const solids = sanitizeSolids(raw.solids);
+		if (!solids) return null;
+		out.solids = solids;
+	}
+	for (const key of ["labels", "hidden", "faces"] as const) {
+		if (raw[key] === undefined) continue;
+		if (typeof raw[key] !== "boolean") return null;
+		if (raw[key] === false) out[key] = false;
 	}
 	if (raw.verts !== undefined) {
 		const v = raw.verts;
