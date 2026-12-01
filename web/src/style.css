@@ -6337,3 +6337,46 @@ dialog.shortcuts-dialog::backdrop {
 		min-height: 28px;
 	}
 }
+
+/* Lesson details: the board as a real button (not a link), the role pill, the list role filter (R-130). */
+.cal-board-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	height: 40px;
+	padding: 0 14px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	background: var(--surface);
+	color: var(--text);
+	font-size: 15px;
+	font-weight: 500;
+	cursor: pointer;
+}
+.cal-board-btn:hover {
+	background: var(--surface-hover);
+}
+.cal-role-pill {
+	margin-left: 8px;
+	padding: 2px 10px;
+	border-radius: 999px;
+	background: var(--accent-soft);
+	color: var(--accent-text);
+	font-size: 12px;
+	font-weight: 600;
+}
+.cal-role-student {
+	background: var(--surface-hover);
+	color: var(--muted);
+}
+.cal-list-filter {
+	margin-bottom: 12px;
+}
+/* The board chip inside a list row (the row itself is the button, so this stays a span). */
+.cal-list-board {
+	border: 1px solid var(--border);
+	border-radius: 999px;
+	padding: 2px 10px;
+	font-size: 12px;
+	color: var(--muted);
+}

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/maciekgangus/inkroom/server/internal/mail"
 )
 
 // at is a lesson time in the future, at hour h of day d from now (UTC, on the hour).
@@ -275,3 +277,162 @@ func TestSenderWithdrawsARequest(t *testing.T) {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+// fakeMailer records the lesson notifications (R-131) instead of sending them.
+type fakeMailer struct {
+	ch chan sentMail
+}
+
+type sentMail struct {
+	kind   string // created, moved or cancelled
+	to     mail.Recipient
+	lesson mail.Lesson
+}
+
+func newFakeMailer() *fakeMailer { return &fakeMailer{ch: make(chan sentMail, 16)} }
+
+var _ mail.Mailer = (*fakeMailer)(nil)
+
+func (f *fakeMailer) record(kind string, to mail.Recipient, l mail.Lesson) error {
+	f.ch <- sentMail{kind, to, l}
+	return nil
+}
+
+func (f *fakeMailer) LessonCreated(to mail.Recipient, l mail.Lesson) error {
+	return f.record("created", to, l)
+}
+
+func (f *fakeMailer) LessonMoved(to mail.Recipient, l mail.Lesson) error {
+	return f.record("moved", to, l)
+}
+
+func (f *fakeMailer) LessonCancelled(to mail.Recipient, l mail.Lesson) error {
+	return f.record("cancelled", to, l)
+}
+
+// recv waits for the next notification; none fails the test after a moment.
+func (f *fakeMailer) recv(t *testing.T) sentMail {
+	t.Helper()
+	select {
+	case m := <-f.ch:
+		return m
+	case <-time.After(2 * time.Second):
+		t.Fatal("no notification e-mail")
+		return sentMail{}
+	}
+}
+
+func (f *fakeMailer) none(t *testing.T) {
+	t.Helper()
+	select {
+	case m := <-f.ch:
+		t.Fatalf("unexpected notification %+v", m)
+	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+func TestLessonCreateMailsTheStudent(t *testing.T) {
+	srv, a, _ := testApp(t)
+	fm := newFakeMailer()
+	a.configureMailer(fm)
+	teacher := register(t, srv, "t@example.com")
+	register(t, srv, "s@example.com")
+	start := at(2, 15)
+	resp := call(t, srv, "POST", "/api/lessons", `{"title":"Matma","student":"s-user",`+when(start, start.Add(time.Hour))+`}`, &teacher)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create = %d", resp.StatusCode)
+	}
+	m := fm.recv(t)
+	if m.kind != "created" || m.to.Email != "s@example.com" || m.to.Name != "s-user" {
+		t.Errorf("mail = %+v", m)
+	}
+	if m.lesson.Title != "Matma" || !m.lesson.Start.Equal(start) {
+		t.Errorf("lesson = %+v", m.lesson)
+	}
+	fm.none(t)
+}
+
+func TestLessonTimeAndStatusChangeMailTheStudentButANoteDoesNot(t *testing.T) {
+	srv, a, _ := testApp(t)
+	fm := newFakeMailer()
+	a.configureMailer(fm)
+	teacher := register(t, srv, "t@example.com")
+	register(t, srv, "s@example.com")
+	id := lessonFor(t, srv, teacher, "s", at(2, 15))
+	fm.recv(t) // the create notification
+	path := "/api/lessons/" + itoa(id)
+	// A note and homework alone: no e-mail.
+	if got := status(call(t, srv, "PATCH", path, `{"note":"Ułamki","homework":"str. 12"}`, &teacher)); got != 200 {
+		t.Fatalf("note patch = %d", got)
+	}
+	fm.none(t)
+	// A new time: an e-mail to the student.
+	moved := at(3, 10)
+	if got := status(call(t, srv, "PATCH", path, `{`+when(moved, moved.Add(time.Hour))+`}`, &teacher)); got != 200 {
+		t.Fatalf("time patch = %d", got)
+	}
+	m := fm.recv(t)
+	if m.kind != "moved" || m.to.Email != "s@example.com" || !m.lesson.Start.Equal(moved) {
+		t.Errorf("mail = %+v", m)
+	}
+	fm.none(t)
+	// Another status: an e-mail too (only start/end/status changes notify).
+	if got := status(call(t, srv, "PATCH", path, `{"status":"done"}`, &teacher)); got != 200 {
+		t.Fatalf("status patch = %d", got)
+	}
+	if m := fm.recv(t); m.kind != "moved" || m.to.Email != "s@example.com" {
+		t.Errorf("mail = %+v", m)
+	}
+	fm.none(t)
+}
+
+func TestLessonCancelAndDeleteMailTheStudent(t *testing.T) {
+	srv, a, _ := testApp(t)
+	fm := newFakeMailer()
+	a.configureMailer(fm)
+	teacher := register(t, srv, "t@example.com")
+	register(t, srv, "s@example.com")
+	id := lessonFor(t, srv, teacher, "s", at(2, 15))
+	fm.recv(t) // the create notification
+	path := "/api/lessons/" + itoa(id)
+	if got := status(call(t, srv, "PATCH", path, `{"status":"cancelled"}`, &teacher)); got != 200 {
+		t.Fatalf("cancel = %d", got)
+	}
+	if m := fm.recv(t); m.kind != "cancelled" || m.to.Email != "s@example.com" || m.lesson.Title != "Matma" {
+		t.Errorf("mail = %+v", m)
+	}
+	if got := status(call(t, srv, "DELETE", path, "", &teacher)); got != http.StatusNoContent {
+		t.Fatalf("delete = %d", got)
+	}
+	if m := fm.recv(t); m.kind != "cancelled" || m.to.Email != "s@example.com" {
+		t.Errorf("mail = %+v", m)
+	}
+	fm.none(t)
+}
+
+func TestAcceptedRequestMailsTheProposerButRejectedDoesNot(t *testing.T) {
+	srv, a, _ := testApp(t)
+	fm := newFakeMailer()
+	a.configureMailer(fm)
+	teacher, student := register(t, srv, "t@example.com"), register(t, srv, "s@example.com")
+	id := lessonFor(t, srv, teacher, "s", at(2, 15))
+	fm.recv(t) // the create notification
+	moved := at(4, 12)
+	resp := call(t, srv, "POST", "/api/lessons/"+itoa(id)+"/requests", `{`+when(moved, moved.Add(time.Hour))+`}`, &student)
+	rid := itoa(int64(decode(t, resp)["id"].(float64)))
+	fm.none(t) // asking alone sends nothing
+	if got := status(call(t, srv, "POST", "/api/requests/"+rid+"/accept", `{}`, &teacher)); got != http.StatusNoContent {
+		t.Fatalf("accept = %d", got)
+	}
+	m := fm.recv(t)
+	if m.kind != "moved" || m.to.Email != "s@example.com" || !m.lesson.Start.Equal(moved) {
+		t.Errorf("mail = %+v", m)
+	}
+	// A rejected request sends nothing.
+	resp = call(t, srv, "POST", "/api/lessons/"+itoa(id)+"/requests", `{`+when(at(5, 9), at(5, 10))+`}`, &teacher)
+	rid = itoa(int64(decode(t, resp)["id"].(float64)))
+	if got := status(call(t, srv, "POST", "/api/requests/"+rid+"/reject", `{}`, &student)); got != http.StatusNoContent {
+		t.Fatalf("reject = %d", got)
+	}
+	fm.none(t)
+}

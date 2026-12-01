@@ -11,6 +11,7 @@ import (
 	"github.com/maciekgangus/inkroom/server/internal/auth"
 	"github.com/maciekgangus/inkroom/server/internal/cfaccess"
 	"github.com/maciekgangus/inkroom/server/internal/logx"
+	"github.com/maciekgangus/inkroom/server/internal/mail"
 	"github.com/maciekgangus/inkroom/server/internal/recstore"
 	"github.com/maciekgangus/inkroom/server/internal/room"
 	"github.com/maciekgangus/inkroom/server/internal/store"
@@ -53,6 +54,8 @@ type app struct {
 	renderToken string
 	// minRecording is the shortest recording worth keeping; a shorter one is dropped when it ends.
 	minRecording time.Duration
+	// mailer sends the lesson notification e-mails (R-131); Noop while RESEND_API_KEY is empty.
+	mailer mail.Mailer
 }
 
 // newApp wires the services together. Call Close before closing the store.
@@ -69,7 +72,16 @@ func newApp(staticDir string, st *store.Store) *app {
 		clientLimit:   newRateLimiter(time.Now, clientErrorsPerHour, time.Hour, clientLimiterKeys),
 		clientIPLimit: newRateLimiter(time.Now, clientIPsPerHour, time.Hour, clientLimiterKeys),
 		imageIPLimit:  newRateLimiter(time.Now, maxImageUploadsPerIP, imageUploadWindow, clientLimiterKeys),
+		mailer:        mail.Noop{},
 	}
+}
+
+// configureMailer sets the lesson notification e-mails (R-131); nil keeps them off.
+func (a *app) configureMailer(m mail.Mailer) {
+	if m == nil {
+		m = mail.Noop{}
+	}
+	a.mailer = m
 }
 
 // configureCaptcha turns on the Cloudflare Turnstile check for registration (R-054, ADR 0013).

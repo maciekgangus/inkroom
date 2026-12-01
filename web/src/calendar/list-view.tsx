@@ -1,5 +1,6 @@
-import { useMemo } from "preact/hooks";
+import { useMemo, useState } from "preact/hooks";
 import type { Lesson } from "../api";
+import { Segmented } from "../segmented";
 import { STATUS_LABEL } from "./common";
 import { dayKey, formatDayHeader, formatTime } from "./grid";
 
@@ -9,11 +10,24 @@ interface Props {
 	onLessonClick: (id: number) => void;
 }
 
-/** The list of upcoming lessons (R-104, R-130), grouped by day, soonest first. */
+type RoleFilter = "all" | Lesson["role"];
+
+const ROLE_CHOICES: { value: RoleFilter; label: string }[] = [
+	{ value: "all", label: "Wszystkie" },
+	{ value: "teacher", label: "Prowadzę" },
+	{ value: "student", label: "Uczę się" },
+];
+
+/** The list of upcoming lessons (R-104, R-130), grouped by day, soonest first, with a role filter (R-130: the `role` field from the API). */
 export function ListView({ lessons, now, onLessonClick }: Props) {
+	const [roleFilter, setRoleFilter] = useState<RoleFilter>("all");
 	const groups = useMemo(() => {
 		const upcoming = lessons
-			.filter((l) => new Date(l.end) > now)
+			.filter(
+				(l) =>
+					new Date(l.end) > now &&
+					(roleFilter === "all" || l.role === roleFilter),
+			)
 			.sort(
 				(a, b) => new Date(a.start).getTime() - new Date(b.start).getTime(),
 			);
@@ -25,10 +39,18 @@ export function ListView({ lessons, now, onLessonClick }: Props) {
 			byDay.set(key, list);
 		}
 		return [...byDay.entries()];
-	}, [lessons, now]);
+	}, [lessons, now, roleFilter]);
 
 	return (
 		<div class="cal-list">
+			<div class="cal-list-filter">
+				<Segmented
+					label="Rola"
+					value={roleFilter}
+					choices={ROLE_CHOICES}
+					onChange={setRoleFilter}
+				/>
+			</div>
 			{groups.length === 0 && (
 				<p class="cal-list-empty muted">Brak nadchodzących zajęć.</p>
 			)}

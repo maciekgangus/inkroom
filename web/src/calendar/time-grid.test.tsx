@@ -36,6 +36,8 @@ const renderGrid = async (l: Lesson) => {
 	const onCreate = vi.fn();
 	const onLessonClick = vi.fn();
 	const onMove = vi.fn();
+	const onBlockMenu = vi.fn();
+	const onSlotMenu = vi.fn();
 	const root = document.createElement("div");
 	document.body.appendChild(root);
 	await act(async () => {
@@ -48,11 +50,13 @@ const renderGrid = async (l: Lesson) => {
 				onCreate={onCreate}
 				onLessonClick={onLessonClick}
 				onMove={onMove}
+				onBlockMenu={onBlockMenu}
+				onSlotMenu={onSlotMenu}
 			/>,
 			root,
 		);
 	});
-	return { root, onCreate, onLessonClick, onMove };
+	return { root, onCreate, onLessonClick, onMove, onBlockMenu, onSlotMenu };
 };
 
 /** Pretend the pointer is over the second day column. */
@@ -291,6 +295,39 @@ describe("TimeGrid right-button move-drag (R-130 follow-up)", () => {
 		const [start, end] = onCreate.mock.calls[0];
 		expect(start).toEqual(new Date(2026, 10, 3, 10, 0));
 		expect(end).toEqual(new Date(2026, 10, 3, 12, 0));
+	});
+
+	test("right-click on a block opens the block menu; on an empty slot the slot menu", async () => {
+		const { root, onBlockMenu, onSlotMenu } = await renderGrid(lesson());
+		const block = root.querySelector(".cal-block") as HTMLElement;
+		await act(async () => {
+			block.dispatchEvent(
+				new MouseEvent("contextmenu", {
+					bubbles: true,
+					cancelable: true,
+					clientX: 120,
+					clientY: 10 * HOUR_HEIGHT,
+				}),
+			);
+		});
+		expect(onBlockMenu).toHaveBeenCalledOnce();
+		expect(onBlockMenu.mock.calls[0][0].id).toBe(7);
+		expect(onBlockMenu.mock.calls[0][1]).toBe(120);
+
+		const col = root.querySelectorAll(".cal-time-col")[1];
+		await act(async () => {
+			col.dispatchEvent(
+				new MouseEvent("contextmenu", {
+					bubbles: true,
+					cancelable: true,
+					clientX: 400,
+					clientY: 10 * HOUR_HEIGHT + 7,
+				}),
+			);
+		});
+		expect(onSlotMenu).toHaveBeenCalledOnce();
+		// 10:07 snaps down to 10:00 → 600 minutes from midnight.
+		expect(onSlotMenu.mock.calls[0][1]).toBe(600);
 	});
 
 	test("a left pointer press on a block never reaches the column's create handler", async () => {

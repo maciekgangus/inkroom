@@ -52,6 +52,17 @@ test("clicking a day opens the new-lesson dialog; an unknown student shows the s
 	);
 });
 
+test("right-click on a day opens the context menu with Nowe zajęcie (R-130)", async ({
+	page,
+}) => {
+	await page
+		.locator(".cal-day.cal-today .cal-day-bg")
+		.click({ button: "right" });
+	await expect(page.locator(".context-menu")).toContainText("Nowe zajęcie");
+	await page.keyboard.press("Escape");
+	await expect(page.locator(".context-menu")).toHaveCount(0);
+});
+
 test("unavailability can be added and removed (R-106)", async ({ page }) => {
 	await page.locator("#unavail-from").fill("2026-12-10T10:00");
 	await page.locator("#unavail-to").fill("2026-12-10T18:00");

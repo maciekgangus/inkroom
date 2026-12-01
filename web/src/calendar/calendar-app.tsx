@@ -7,16 +7,19 @@ import {
 } from "preact/hooks";
 import type { ContactSuggestion, Lesson } from "../api";
 import * as api from "../api";
+import { ContextMenu, type MenuItem } from "../context-menu";
 import { Icon } from "../icon";
 import { Segmented } from "../segmented";
 import type { Act } from "./common";
 import {
 	addDays,
 	addMonths,
+	applyTimeToDay,
 	formatDayHeader,
 	formatMonthTitle,
 	monthMatrix,
 	sameDay,
+	snapDown,
 	unionRange,
 	weekStart,
 } from "./grid";
@@ -92,6 +95,12 @@ export function CalendarApp({ navigate }: { navigate: (to: string) => void }) {
 	const [loading, setLoading] = useState(true);
 	const [draft, setDraft] = useState<LessonDraft | null>(null);
 	const [detailsId, setDetailsId] = useState<number | null>(null);
+	/** The open right-click context menu (R-130). */
+	const [menu, setMenu] = useState<{
+		x: number;
+		y: number;
+		items: MenuItem[];
+	} | null>(null);
 	const viewRef = useRef(view);
 	viewRef.current = view;
 	const cursorRef = useRef(cursor);
@@ -209,14 +218,118 @@ export function CalendarApp({ navigate }: { navigate: (to: string) => void }) {
 	 * snaps the block back to the stored time.
 	 */
 	const moveLesson = useCallback(
-		(id: number, start: Date, end: Date) =>
-			act(() =>
+		(id: number, start: Date, end: Date) => {
+			setMenu(null); // a right-button drag also opened the menu on pointerdown — close it once the move commits
+			return act(() =>
 				api.updateLesson(id, {
 					start: start.toISOString(),
 					end: end.toISOString(),
 				}),
-			),
+			);
+		},
 		[act],
+	);
+
+	/** Right-click menu on a lesson: details for everyone; status and delete only for the teacher (role from the API). */
+	const openBlockMenu = useCallback(
+		(l: Lesson, x: number, y: number) => {
+			const items: MenuItem[] = [
+				{
+					label: "Szczegóły",
+					icon: "eye",
+					onSelect: () => {
+						setMenu(null);
+						setDetailsId(l.id);
+					},
+				},
+			];
+			if (l.role === "teacher") {
+				items.push(
+					{
+						label:
+							l.status === "done"
+								? "Oznacz jako zaplanowane"
+								: "Oznacz jako odbyte",
+						icon: "check",
+						onSelect: () => {
+							setMenu(null);
+							void act(() =>
+								api.updateLesson(l.id, {
+									status: l.status === "done" ? "scheduled" : "done",
+								}),
+							);
+						},
+					},
+					{
+						label: "Oznacz jako odwołane",
+						icon: "close",
+						disabled: l.status === "cancelled",
+						onSelect: () => {
+							setMenu(null);
+							void act(() => api.updateLesson(l.id, { status: "cancelled" }));
+						},
+					},
+					{
+						label: "Usuń zajęcia",
+						icon: "trash",
+						onSelect: () => {
+							setMenu(null);
+							if (confirm("Usunąć zajęcia?")) {
+								void act(() => api.deleteLesson(l.id));
+							}
+						},
+					},
+				);
+			}
+			setMenu({ x, y, items });
+		},
+		[act],
+	);
+
+	/** Right-click menu on an empty time slot: quick-create there. */
+	const openSlotMenu = useCallback(
+		(day: Date, startMin: number, x: number, y: number) => {
+			setMenu({
+				x,
+				y,
+				items: [
+					{
+						label: "Nowe zajęcie",
+						icon: "plus",
+						onSelect: () => {
+							setMenu(null);
+							const start = snapDown(applyTimeToDay(day, startMin));
+							setDraft({
+								start,
+								end: new Date(start.getTime() + 60 * 60000),
+							});
+						},
+					},
+				],
+			});
+		},
+		[],
+	);
+
+	/** Right-click menu on an empty month day. */
+	const openDayMenu = useCallback(
+		(day: Date, x: number, y: number) => {
+			setMenu({
+				x,
+				y,
+				items: [
+					{
+						label: "Nowe zajęcie",
+						icon: "plus",
+						onSelect: () => {
+							setMenu(null);
+							quickCreate(day);
+						},
+					},
+				],
+			});
+		},
+		[quickCreate],
 	);
 
 	// A 60 s tick keeps "today" and the now-line fresh without a timer per view.
@@ -324,6 +437,8 @@ export function CalendarApp({ navigate }: { navigate: (to: string) => void }) {
 								onDayClick={quickCreate}
 								onLessonClick={setDetailsId}
 								onMove={moveLesson}
+								onChipMenu={openBlockMenu}
+								onDayMenu={openDayMenu}
 							/>
 						)}
 						{view === "week" && (
@@ -335,6 +450,8 @@ export function CalendarApp({ navigate }: { navigate: (to: string) => void }) {
 								onCreate={createFromRange}
 								onLessonClick={setDetailsId}
 								onMove={moveLesson}
+								onBlockMenu={openBlockMenu}
+								onSlotMenu={openSlotMenu}
 							/>
 						)}
 						{view === "day" && (
@@ -346,6 +463,8 @@ export function CalendarApp({ navigate }: { navigate: (to: string) => void }) {
 								onCreate={createFromRange}
 								onLessonClick={setDetailsId}
 								onMove={moveLesson}
+								onBlockMenu={openBlockMenu}
+								onSlotMenu={openSlotMenu}
 							/>
 						)}
 						{view === "list" && (
@@ -383,6 +502,14 @@ export function CalendarApp({ navigate }: { navigate: (to: string) => void }) {
 					onClose={() => setDetailsId(null)}
 					act={act}
 					navigate={navigate}
+				/>
+			)}
+			{menu && (
+				<ContextMenu
+					x={menu.x}
+					y={menu.y}
+					items={menu.items}
+					onClose={() => setMenu(null)}
 				/>
 			)}
 		</main>

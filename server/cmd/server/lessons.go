@@ -3,12 +3,15 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/maciekgangus/inkroom/server/internal/calendar"
+	"github.com/maciekgangus/inkroom/server/internal/logx"
+	"github.com/maciekgangus/inkroom/server/internal/mail"
 	"github.com/maciekgangus/inkroom/server/internal/store"
 )
 
@@ -128,6 +131,41 @@ func lessonFail(w http.ResponseWriter, err error) {
 	storeFail(w, err, "Nie ma takich zajęć")
 }
 
+// lessonEvent is what happened to a lesson, for the notification e-mail (R-131).
+type lessonEvent int
+
+const (
+	lessonCreated lessonEvent = iota
+	lessonMoved
+	lessonCancelled
+)
+
+// notifyLessonAsync e-mails the other party of the lesson in the background (R-131): a mail
+// failure is only logged and never changes the API answer.
+func (a *app) notifyLessonAsync(l store.Lesson, toID int64, ev lessonEvent) {
+	go func() {
+		defer logx.Recover("lesson-notify")
+		to, err := a.st.UserByID(toID)
+		if err != nil {
+			slog.Warn("lesson notification: the recipient is gone", "user", toID, "lesson", l.ID, "err", err)
+			return
+		}
+		rcpt := mail.Recipient{Email: to.Email, Name: to.Username}
+		ml := mail.Lesson{Title: l.Title, Start: l.Start, End: l.End}
+		switch ev {
+		case lessonCreated:
+			err = a.mailer.LessonCreated(rcpt, ml)
+		case lessonMoved:
+			err = a.mailer.LessonMoved(rcpt, ml)
+		case lessonCancelled:
+			err = a.mailer.LessonCancelled(rcpt, ml)
+		}
+		if err != nil {
+			slog.Warn("lesson notification e-mail not sent", "to", to.Email, "lesson", l.ID, "err", err)
+		}
+	}()
+}
+
 // lessonOf loads the lesson in the URL for a caller who teaches it (teacherOnly) or is in it.
 func (a *app) lessonOf(w http.ResponseWriter, r *http.Request, u store.User, teacherOnly bool) (store.Lesson, bool) {
 	id, ok := pathID(w, r)
@@ -233,6 +271,7 @@ func (a *app) createLesson(w http.ResponseWriter, r *http.Request) {
 		lessonFail(w, err)
 		return
 	}
+	a.notifyLessonAsync(l, student.ID, lessonCreated) // R-131: the student gets an e-mail
 	writeJSON(w, http.StatusCreated, lessonOut(l, u.ID))
 }
 
@@ -290,6 +329,13 @@ func (a *app) updateLesson(w http.ResponseWriter, r *http.Request) {
 		lessonFail(w, err)
 		return
 	}
+	// R-131: the student gets an e-mail when the time or the status changed (not for a note,
+	// homework or a new title).
+	if got.Status == store.LessonCancelled && l.Status != store.LessonCancelled {
+		a.notifyLessonAsync(got, l.StudentID, lessonCancelled)
+	} else if got.Start.Unix() != l.Start.Unix() || got.End.Unix() != l.End.Unix() || got.Status != l.Status {
+		a.notifyLessonAsync(got, l.StudentID, lessonMoved)
+	}
 	writeJSON(w, http.StatusOK, lessonOut(got, u.ID))
 }
 
@@ -306,6 +352,7 @@ func (a *app) deleteLesson(w http.ResponseWriter, r *http.Request) {
 		lessonFail(w, err)
 		return
 	}
+	a.notifyLessonAsync(l, l.StudentID, lessonCancelled) // R-131: a deleted lesson is a cancelled one
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -522,6 +569,14 @@ func (a *app) resolveRequest(status string) http.HandlerFunc {
 		if err := a.st.ResolveRequest(id, status, time.Now()); err != nil {
 			lessonFail(w, err)
 			return
+		}
+		if status == store.RequestAccepted {
+			// R-131: accepting moved the lesson, the proposer gets an e-mail.
+			if l, err := a.st.Lesson(q.LessonID); err != nil {
+				slog.Warn("lesson notification: the lesson is gone", "lesson", q.LessonID, "err", err)
+			} else {
+				a.notifyLessonAsync(l, q.ProposerID, lessonMoved)
+			}
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}

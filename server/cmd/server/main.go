@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/maciekgangus/inkroom/server/internal/logx"
+	"github.com/maciekgangus/inkroom/server/internal/mail"
 	"github.com/maciekgangus/inkroom/server/internal/metrics"
 	"github.com/maciekgangus/inkroom/server/internal/recstore"
 	"github.com/maciekgangus/inkroom/server/internal/store"
@@ -71,6 +72,10 @@ func main() {
 	}
 	a.configureVersion(serverVersion(os.Getenv("APP_VERSION"), buildVersion))
 	a.configureLegal(os.Getenv("OPERATOR_NAME"), os.Getenv("CONTACT_EMAIL"))
+	a.configureMailer(mail.FromEnv(os.Getenv))
+	if _, off := a.mailer.(mail.Noop); off {
+		slog.Warn("RESEND_API_KEY is not set: lesson notification e-mails are off")
+	}
 	a.configureAdmin(os.Getenv("CF_ACCESS_TEAM_DOMAIN"), os.Getenv("CF_ACCESS_AUD"))
 	if a.admin == nil {
 		slog.Warn("CF_ACCESS_TEAM_DOMAIN or CF_ACCESS_AUD is not set: the admin page is off")

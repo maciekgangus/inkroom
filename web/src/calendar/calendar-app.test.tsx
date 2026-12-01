@@ -157,14 +157,61 @@ describe("CalendarApp (R-130)", () => {
 		);
 	});
 
-	test("clicking a lesson chip opens the details with journal and actions for the teacher", async () => {
+	test("clicking a lesson chip opens the details: role pill, board button, no journal, teacher actions", async () => {
 		const root = await renderPage();
 		await click(root.querySelector(".cal-ev"));
 		const dialog = root.querySelector(".org-dialog");
 		expect(dialog?.textContent).toContain("Uczeń: bartek");
-		expect(dialog?.textContent).toContain("Notatka z lekcji");
-		expect(dialog?.textContent).toContain("Praca domowa");
+		expect(dialog?.querySelector(".cal-role-pill")?.textContent).toBe(
+			"prowadzący",
+		);
+		// The board is a button, not a link (R-130).
+		expect(dialog?.querySelector("a[href^='/b/']")).toBeNull();
+		expect(dialog?.querySelector(".cal-board-btn")).not.toBeNull();
+		// The journal (note/homework, R-108) is not in the calendar view (user request 2026-12-01).
+		expect(dialog?.textContent).not.toContain("Notatka z lekcji");
+		expect(dialog?.textContent).not.toContain("Praca domowa");
 		expect(dialog?.textContent).toContain("Prośba o zmianę terminu");
 		expect(dialog?.textContent).toContain("Usuń zajęcia");
+	});
+
+	test("right-click on a lesson chip opens the context menu (teacher sees delete)", async () => {
+		const root = await renderPage();
+		const chip = root.querySelector(".cal-ev") as HTMLElement;
+		expect(chip).not.toBeNull();
+		await act(async () => {
+			chip.dispatchEvent(
+				new MouseEvent("contextmenu", {
+					bubbles: true,
+					cancelable: true,
+					clientX: 100,
+					clientY: 100,
+				}),
+			);
+		});
+		const menu = root.querySelector(".context-menu");
+		expect(menu).not.toBeNull();
+		expect(menu?.textContent).toContain("Szczegóły");
+		expect(menu?.textContent).toContain("Usuń zajęcia");
+	});
+
+	test("right-click on an empty day opens the context menu with Nowe zajęcie", async () => {
+		const root = await renderPage();
+		const day = root.querySelector(
+			".cal-day:not(.cal-today) .cal-day-bg",
+		) as HTMLElement;
+		expect(day).not.toBeNull();
+		await act(async () => {
+			day.dispatchEvent(
+				new MouseEvent("contextmenu", {
+					bubbles: true,
+					cancelable: true,
+					clientX: 50,
+					clientY: 50,
+				}),
+			);
+		});
+		const menu = root.querySelector(".context-menu");
+		expect(menu?.textContent).toContain("Nowe zajęcie");
 	});
 });

@@ -30,6 +30,10 @@ interface Props {
 	onLessonClick: (id: number) => void;
 	/** Move a lesson by dragging its block with the right mouse button (teacher only). */
 	onMove: (id: number, start: Date, end: Date) => void;
+	/** Right-click (no drag) on a block: open the context menu there. */
+	onBlockMenu: (l: Lesson, x: number, y: number) => void;
+	/** Right-click on an empty slot: open the context menu there. */
+	onSlotMenu: (day: Date, startMin: number, x: number, y: number) => void;
 }
 
 interface Down {
@@ -67,6 +71,8 @@ export function TimeGrid({
 	onCreate,
 	onLessonClick,
 	onMove,
+	onBlockMenu,
+	onSlotMenu,
 }: Props) {
 	const [drag, setDrag] = useState<{
 		dayKey: string;
@@ -298,6 +304,7 @@ export function TimeGrid({
 					const lanes = layoutLanes(dayLessons);
 					const isToday = sameDay(day, today);
 					return (
+						// biome-ignore lint/a11y/noStaticElementInteractions: right-click opens the slot context menu; pointer handlers manage drag
 						<div
 							key={key}
 							class={`cal-time-col${isToday ? " cal-today" : ""}`}
@@ -305,6 +312,15 @@ export function TimeGrid({
 							onPointerDown={onPointerDown(day)}
 							onPointerMove={onPointerMove}
 							onPointerUp={finish}
+							onContextMenu={(e) => {
+								// Right-click on an empty slot: the context menu (R-130). Dragging with
+								// the right button on a block moves the lesson instead (handled there).
+								e.preventDefault();
+								const { h, m } = yToTime(yOf(e.clientY));
+								const startMin =
+									Math.floor((h * 60 + m) / SNAP_MINUTES) * SNAP_MINUTES;
+								onSlotMenu(day, startMin, e.clientX, e.clientY);
+							}}
 							onPointerCancel={() => {
 								down.current = null;
 								setDrag(null);
@@ -367,7 +383,13 @@ export function TimeGrid({
 										onPointerMove={onBlockPointerMove}
 										onPointerUp={(e) => endMove(true, e)}
 										onPointerCancel={(e) => endMove(false, e)}
-										onContextMenu={(e) => e.preventDefault()}
+										onContextMenu={(e) => {
+											// Right-click without a drag: the context menu (the drag-move path
+											// suppresses this by moving; a plain click lands here).
+											e.preventDefault();
+											e.stopPropagation();
+											onBlockMenu(l, e.clientX, e.clientY);
+										}}
 									>
 										<span class="cal-block-time">
 											{formatTime(new Date(l.start))}–

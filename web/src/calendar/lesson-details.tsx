@@ -2,6 +2,7 @@ import { useState } from "preact/hooks";
 import type { Lesson } from "../api";
 import * as api from "../api";
 import { DialogShell } from "../board-organize-dialog";
+import { Icon } from "../icon";
 import { type Act, STATUS_LABEL } from "./common";
 import "./dialogs.css";
 import { formatLessonRange, toLocalInput } from "./grid";
@@ -20,10 +21,11 @@ interface Props {
 
 /**
  * The lesson details panel (R-104, R-108, R-107, R-130): title and time (editable by the
- * teacher), status, lesson journal with homework and the linked board, a move request, and
- * delete — edit and delete only for the teacher. Sections follow the DESIGN.md dialog spec:
- * hairline rules with small muted labels between Termin, Status, Tablica, Dziennik, the move
- * request and the danger row.
+ * teacher), status, the linked board as a button, a move request, and delete — edit and delete
+ * only for the teacher (the role comes from the API field `role`). Sections follow the DESIGN.md
+ * dialog spec: hairline rules with small muted labels between Termin, Status, Tablica, the move
+ * request and the danger row. The lesson journal (note/homework, R-108) stays in the API but is
+ * not shown in the calendar view (user request 2026-12-01).
  */
 export function LessonDetails({
 	lesson: l,
@@ -39,8 +41,6 @@ export function LessonDetails({
 	const [title, setTitle] = useState(l.title);
 	const [start, setStart] = useState(toLocalInput(new Date(l.start)));
 	const [end, setEnd] = useState(toLocalInput(new Date(l.end)));
-	const [note, setNote] = useState(l.note);
-	const [homework, setHomework] = useState(l.homework);
 	const [move, setMove] = useState("");
 	const [moveNote, setMoveNote] = useState("");
 	const minutes =
@@ -56,6 +56,9 @@ export function LessonDetails({
 			<div class="dlg-body">
 				<p class="cal-details-who">
 					{teacher ? `Uczeń: ${l.student}` : `Prowadzi: ${l.teacher}`}
+					<span class={`cal-role-pill${teacher ? "" : " cal-role-student"}`}>
+						{teacher ? "prowadzący" : "uczeń"}
+					</span>
 					{other && !otherSaved && (
 						<>
 							{" "}
@@ -158,71 +161,28 @@ export function LessonDetails({
 				<section class="dlg-section">
 					<span class="dlg-label">Tablica</span>
 					{l.boardId ? (
-						<p class="dlg-board-link">
-							<a
-								href={`/b/${l.boardId}`}
-								onClick={(e) => {
-									e.preventDefault();
-									navigate(`/b/${l.boardId}`);
-								}}
-							>
-								Otwórz tablicę zajęcia
-							</a>
-						</p>
+						<button
+							type="button"
+							class="cal-board-btn"
+							onClick={() => navigate(`/b/${l.boardId}`)}
+						>
+							<Icon name="link" /> Tablica zajęcia
+						</button>
 					) : (
 						teacher && (
 							<div class="dlg-actions-row">
 								<button
 									type="button"
+									class="cal-board-btn"
 									onClick={() => void act(() => api.linkLessonBoard(l.id))}
 								>
-									Utwórz tablicę
+									<Icon name="plus" /> Utwórz tablicę
 								</button>
 							</div>
 						)
 					)}
 					{!l.boardId && !teacher && (
 						<p class="muted dlg-range">Nie połączono jeszcze z tablicą.</p>
-					)}
-				</section>
-
-				<section class="dlg-section">
-					<span class="dlg-label">Dziennik</span>
-					<div class="dlg-field">
-						<label class="dlg-label" htmlFor="ld-note">
-							Notatka z lekcji
-						</label>
-						<textarea
-							id="ld-note"
-							class="dlg-area"
-							value={note}
-							disabled={!teacher}
-							onInput={(e) => setNote(e.currentTarget.value)}
-						/>
-					</div>
-					<div class="dlg-field">
-						<label class="dlg-label" htmlFor="ld-homework">
-							Praca domowa
-						</label>
-						<textarea
-							id="ld-homework"
-							class="dlg-area"
-							value={homework}
-							disabled={!teacher}
-							onInput={(e) => setHomework(e.currentTarget.value)}
-						/>
-					</div>
-					{teacher && (
-						<div class="dlg-actions-row">
-							<button
-								type="button"
-								onClick={() =>
-									void act(() => api.updateLesson(l.id, { note, homework }))
-								}
-							>
-								Zapisz notatki
-							</button>
-						</div>
 					)}
 				</section>
 

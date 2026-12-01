@@ -24,6 +24,10 @@ interface Props {
 	onLessonClick: (id: number) => void;
 	/** Move a lesson by dragging its chip with the right mouse button (teacher only). */
 	onMove: (id: number, start: Date, end: Date) => void;
+	/** Right-click (no drag) on a chip: open the context menu there. */
+	onChipMenu: (l: Lesson, x: number, y: number) => void;
+	/** Right-click on an empty day: open the context menu there. */
+	onDayMenu: (day: Date, x: number, y: number) => void;
 }
 
 /**
@@ -38,6 +42,8 @@ export function MonthView({
 	onDayClick,
 	onLessonClick,
 	onMove,
+	onChipMenu,
+	onDayMenu,
 }: Props) {
 	const weeks = useMemo(() => monthMatrix(cursor), [cursor]);
 	const names = weekdayNames();
@@ -204,6 +210,10 @@ export function MonthView({
 									aria-label={`Nowe zajęcie: ${formatDayHeader(day)}`}
 									title={`Nowe zajęcie: ${formatDayHeader(day)}`}
 									onClick={() => onDayClick(day)}
+									onContextMenu={(e) => {
+										e.preventDefault();
+										onDayMenu(day, e.clientX, e.clientY);
+									}}
 								/>
 								<span class={`cal-day-num${isToday ? " cal-today-num" : ""}`}>
 									{day.getDate()}
@@ -224,7 +234,11 @@ export function MonthView({
 											onPointerMove={onChipPointerMove}
 											onPointerUp={(e) => endMove(true, e)}
 											onPointerCancel={(e) => endMove(false, e)}
-											onContextMenu={(e) => e.preventDefault()}
+											onContextMenu={(e) => {
+												e.preventDefault();
+												e.stopPropagation();
+												onChipMenu(l, e.clientX, e.clientY);
+											}}
 										>
 											<span class="cal-ev-time">
 												{formatTime(new Date(l.start))}
