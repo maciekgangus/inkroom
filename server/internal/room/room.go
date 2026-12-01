@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/maciekgangus/inkroom/server/internal/store"
@@ -46,8 +47,16 @@ type Client struct {
 	// Avatar is the picture of the account behind the connection (R-111), "" for its first letter.
 	Avatar string
 
+	// queued is how many bytes of messages wait in send; maxQueuedBytes bounds it.
+	queued atomic.Int64
+
 	once sync.Once
 }
+
+// maxQueuedBytes bounds the messages waiting for one client. The count of messages alone allowed
+// a slow client to hold 256 messages of maxMessageBytes each (security audit 2026-12); past this
+// the client is treated as too slow and dropped.
+const maxQueuedBytes = 16 << 20
 
 // Identify says who the client is. The name is trimmed and cut to maxNameLen characters; a
 // missing name or an id that is empty or too long leaves the client anonymous.
@@ -100,6 +109,7 @@ func NewClient(buffer int) *Client {
 func (c *Client) Frames() iter.Seq[[]byte] {
 	return func(yield func([]byte) bool) {
 		for it := range c.send {
+			c.queued.Add(-int64(len(it.msg)))
 			if !c.emit(it, yield) {
 				return
 			}
@@ -129,10 +139,16 @@ func (c *Client) trySend(msg []byte) bool {
 }
 
 func (c *Client) queue(it outgoing) bool {
+	n := int64(len(it.msg))
+	if c.queued.Add(n) > maxQueuedBytes {
+		c.queued.Add(-n)
+		return false
+	}
 	select {
 	case c.send <- it:
 		return true
 	default:
+		c.queued.Add(-n)
 		return false
 	}
 }
@@ -164,6 +180,8 @@ type Room struct {
 	pending []store.Op
 	flushMu sync.Mutex // serializes flushes so batches reach the store in order
 	closed  bool
+	// flushFailures counts saves that failed in a row; the hub gives up on an empty room at a limit.
+	flushFailures int
 
 	now func() time.Time // the clock; tests replace it
 }
@@ -240,6 +258,30 @@ type message struct {
 	Draw   bool            `json:"draw"`
 	On     bool            `json:"on"`
 	Stroke json.RawMessage `json:"stroke"`
+}
+
+// decodeMessage reads the fields of a client message by their exact names. encoding/json matches
+// struct keys case-insensitively (and folds Unicode), but a browser's JSON.parse reads exactly
+// "t": a message like {"t":"snapshot","T":"laser"} would be checked as a laser pointer here and
+// executed as a snapshot by the other clients, which get the raw bytes. Reading the same keys the
+// browser reads removes that gap.
+func decodeMessage(raw []byte) (message, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return message{}, err
+	}
+	var m message
+	for key, dst := range map[string]any{
+		"t": &m.T, "id": &m.ID, "name": &m.Name, "hidden": &m.Hidden,
+		"draw": &m.Draw, "on": &m.On, "stroke": &m.Stroke,
+	} {
+		if v, ok := fields[key]; ok {
+			if err := json.Unmarshal(v, dst); err != nil {
+				return message{}, err
+			}
+		}
+	}
+	return m, nil
 }
 
 // setRevoked loads the people who were saved as not allowed to draw.
@@ -361,8 +403,8 @@ func (r *Room) SetSoleOwner(person string) {
 // Handle applies one message from c. An error means the client misbehaved. It takes ownership
 // of raw: the same bytes are queued for the other clients, so the caller must not reuse them.
 func (r *Room) Handle(c *Client, raw []byte) error {
-	var m message
-	if err := json.Unmarshal(raw, &m); err != nil {
+	m, err := decodeMessage(raw)
+	if err != nil {
 		return err
 	}
 	msg := raw
@@ -742,11 +784,15 @@ func checkID(id string) error {
 }
 
 func strokeID(raw json.RawMessage) (string, error) {
-	var s struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal(raw, &s); err != nil {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
 		return "", err
 	}
-	return s.ID, checkID(s.ID)
+	var id string
+	if v, ok := fields["id"]; ok {
+		if err := json.Unmarshal(v, &id); err != nil {
+			return "", err
+		}
+	}
+	return id, checkID(id)
 }
