@@ -2589,6 +2589,9 @@ canvas {
 	-webkit-user-select: none;
 	user-select: none;
 }
+#bg {
+	pointer-events: none;
+}
 .board-bg {
 	position: fixed;
 	inset: 0;

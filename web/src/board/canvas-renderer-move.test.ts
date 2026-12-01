@@ -2,22 +2,29 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { CanvasRenderer } from "./canvas-renderer";
 import { Viewport } from "./viewport";
 
-/** A context that counts the clears (each paint of a layer starts with one). */
+/** A context that counts the clears and strokes (each paint of a layer starts with a clear). */
 const layer = () => {
 	const ctx = new Proxy(
-		{ clears: 0 },
+		{ clears: 0, strokes: 0 },
 		{
 			get: (t, k) =>
 				k === "clears"
 					? t.clears
-					: k === "canvas"
-						? {}
-						: k === "clearRect" || k === "fillRect"
-							? () => t.clears++
-							: () => ctx,
+					: k === "strokes"
+						? t.strokes
+						: k === "canvas"
+							? {}
+							: k === "clearRect" || k === "fillRect"
+								? () => t.clears++
+								: k === "stroke"
+									? () => t.strokes++
+									: () => ctx,
 			set: () => true,
 		},
-	) as unknown as CanvasRenderingContext2D & { clears: number };
+	) as unknown as CanvasRenderingContext2D & {
+		clears: number;
+		strokes: number;
+	};
 	const canvas = {
 		getContext: () => ctx,
 		width: 100,
@@ -205,5 +212,190 @@ describe("CanvasRenderer.moveView: the view moves without painting every frame",
 		expect(a.canvas.style.transform).not.toBe("");
 		r.redraw([]);
 		expect(a.canvas.style.transform).toBe("");
+	});
+});
+
+describe("CanvasRenderer separated background layer (R-032, R-074)", () => {
+	beforeEach(() => {
+		vi.useFakeTimers();
+		vi.stubGlobal("requestAnimationFrame", undefined);
+		vi.stubGlobal("innerWidth", 1000);
+		vi.stubGlobal("innerHeight", 800);
+		vi.stubGlobal("devicePixelRatio", 1);
+	});
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.unstubAllGlobals();
+	});
+
+	test("plain background keeps bgCanvas collapsed to 0x0 and hidden", () => {
+		const committed = layer();
+		const bg = layer();
+		const r = new CanvasRenderer(
+			committed.canvas,
+			layer().canvas,
+			new Viewport(),
+			null,
+			undefined,
+			bg.canvas,
+		);
+		r.resize();
+		expect(bg.canvas.width).toBe(0);
+		expect(bg.canvas.height).toBe(0);
+		expect(bg.canvas.style.display).toBe("none");
+		expect(bg.ctx.clears).toBe(0);
+		expect(bg.ctx.strokes).toBe(0);
+	});
+
+	test("grid background sizes bgCanvas with 1-period padding and draws grid only on bgCanvas", () => {
+		const committed = layer();
+		const bg = layer();
+		const r = new CanvasRenderer(
+			committed.canvas,
+			layer().canvas,
+			new Viewport(),
+			null,
+			undefined,
+			bg.canvas,
+		);
+		r.background = "grid";
+		r.resize();
+		expect(bg.canvas.width).toBe(1100);
+		expect(bg.canvas.height).toBe(900);
+		expect(bg.canvas.style.width).toBe("1100px");
+		expect(bg.canvas.style.height).toBe("900px");
+		expect(bg.canvas.style.display).not.toBe("none");
+		expect(bg.canvas.style.left).toBeUndefined();
+		expect(bg.ctx.clears).toBe(1);
+		expect(bg.ctx.strokes).toBeGreaterThan(0);
+		// Committed layer holds elements only, not the background grid.
+		expect(committed.ctx.strokes).toBe(0);
+	});
+
+	test("during moveView, pan shifts bgCanvas via modular CSS translate with 0 repaints, while zoom repaints bgCanvas synchronously", () => {
+		const committed = layer();
+		const bg = layer();
+		const v = new Viewport();
+		const r = new CanvasRenderer(
+			committed.canvas,
+			layer().canvas,
+			v,
+			null,
+			undefined,
+			bg.canvas,
+		);
+		r.background = "grid";
+		r.resize();
+		const committedClears = committed.ctx.clears;
+		const bgClears = bg.ctx.clears;
+
+		v.panBy(-40, -25);
+		r.moveView();
+		expect(committed.ctx.clears).toBe(committedClears);
+		expect(committed.canvas.style.transform).not.toBe("");
+		expect(bg.ctx.clears).toBe(bgClears);
+		expect(bg.canvas.style.transform).toBe("translate(-40px, -25px)");
+		expect(bg.canvas.style.transform).not.toContain("scale(");
+
+		// Panning far across many periods keeps zero repaints on bgCanvas and stays inside [-periodPx, 0].
+		v.panBy(-500, -300);
+		r.moveView();
+		expect(bg.ctx.clears).toBe(bgClears);
+		expect(bg.canvas.style.transform).toMatch(
+			/^translate\(-?\d+px, -?\d+px\)$/,
+		);
+
+		// Zooming changes scale, so bgCanvas repaints synchronously at the new scale without CSS scale().
+		const committedBeforeZoom = committed.ctx.clears;
+		v.setScaleAt(200, 150, 1.5);
+		r.moveView();
+		expect(committed.ctx.clears).toBe(committedBeforeZoom);
+		expect(bg.ctx.clears).toBe(bgClears + 1);
+		expect(bg.canvas.style.transform).not.toContain("scale(");
+	});
+
+	test("redraw skips repainting bgCanvas on pan-only changes (updating translate), and repaints on scale changes", () => {
+		const committed = layer();
+		const bg = layer();
+		const v = new Viewport();
+		const r = new CanvasRenderer(
+			committed.canvas,
+			layer().canvas,
+			v,
+			null,
+			undefined,
+			bg.canvas,
+		);
+		r.background = "grid";
+		r.resize();
+		const bgClears = bg.ctx.clears;
+
+		r.redraw([]);
+		expect(bg.ctx.clears).toBe(bgClears);
+
+		v.x = 120;
+		v.y = 80;
+		r.redraw([]);
+		expect(bg.ctx.clears).toBe(bgClears);
+		expect(bg.canvas.style.transform).toBe("translate(-40px, 0px)");
+
+		v.scale = 1.25;
+		r.redraw([]);
+		expect(bg.ctx.clears).toBe(bgClears + 1);
+	});
+
+	test("switching back to plain collapses bgCanvas and clears styles, and theme colour changes repaint it", () => {
+		const bg = layer();
+		const v = new Viewport();
+		v.panBy(-20, -10);
+		const r = new CanvasRenderer(
+			layer().canvas,
+			layer().canvas,
+			v,
+			null,
+			undefined,
+			bg.canvas,
+		);
+		r.background = "lines";
+		r.refresh();
+		expect(bg.canvas.width).toBe(1000);
+		expect(bg.canvas.height).toBe(852);
+		expect(bg.canvas.style.display).not.toBe("none");
+		expect(bg.canvas.style.transform).toContain("translate(");
+		const clears = bg.ctx.clears;
+
+		r.gridColor = "#2c2e39";
+		r.refresh();
+		expect(bg.ctx.clears).toBe(clears + 1);
+
+		r.background = "plain";
+		r.refresh();
+		expect(bg.canvas.width).toBe(0);
+		expect(bg.canvas.height).toBe(0);
+		expect(bg.canvas.style.display).toBe("none");
+		expect(bg.canvas.style.transform).toBe("");
+		expect(bg.canvas.style.width).toBe("");
+		expect(bg.canvas.style.height).toBe("");
+	});
+
+	test("a small touch device caps bgCanvas pixel density at 2 and side at 4096 (R-032, R-077)", () => {
+		vi.stubGlobal("innerWidth", 412);
+		vi.stubGlobal("innerHeight", 915);
+		vi.stubGlobal("devicePixelRatio", 3);
+		vi.stubGlobal("matchMedia", () => ({ matches: true }));
+		vi.stubGlobal("navigator", { deviceMemory: 4 });
+		const bg = layer();
+		const r = new CanvasRenderer(
+			layer().canvas,
+			layer().canvas,
+			new Viewport(),
+			null,
+			undefined,
+			bg.canvas,
+		);
+		r.background = "grid";
+		r.resize();
+		expect(bg.canvas.width).toBe(1024);
+		expect(bg.canvas.height).toBe(2030);
 	});
 });

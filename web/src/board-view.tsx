@@ -158,6 +158,7 @@ export function BoardView({
 	onSetBackground,
 }: Props) {
 	const [background, setBackground] = useState<Background>("plain");
+	const bgRef = useRef<HTMLCanvasElement>(null);
 	const committedRef = useRef<HTMLCanvasElement>(null);
 	const liveRef = useRef<HTMLCanvasElement>(null);
 	const penMarkRef = useRef<HTMLImageElement>(null);
@@ -371,16 +372,24 @@ export function BoardView({
 	} | null>(null);
 
 	useEffect(() => {
+		const bg = bgRef.current;
 		const committed = committedRef.current;
 		const live = liveRef.current;
 		const penMark = penMarkRef.current;
-		if (!committed || !live || !penMark) return;
+		if (!bg || !committed || !live || !penMark) return;
 
 		const board = new Board();
 		boardRef.current = board;
 		const images = new ImageCache(boardId, () => canvas.redraw(board.strokes));
 		imagesRef.current = images;
-		const canvas = new CanvasRenderer(committed, live, viewport, images);
+		const canvas = new CanvasRenderer(
+			committed,
+			live,
+			viewport,
+			images,
+			undefined,
+			bg,
+		);
 		canvas.ink = (c) => displayColor(c, currentTheme());
 		rendererRef.current = canvas;
 		// View culling through the board's spatial index (R-118): the index is consulted only
@@ -1235,7 +1244,7 @@ export function BoardView({
 		};
 	}, [settings, viewport, boardId, authorId, name, connect]);
 
-	// The grid is drawn on the board canvas (R-032): tell it the kind and the theme's colour.
+	// The grid is drawn on its own background canvas (R-032, ADR 0037): tell it the kind and the theme's colour.
 	useEffect(() => {
 		const canvas = rendererRef.current;
 		if (!canvas) return;
@@ -1507,6 +1516,7 @@ export function BoardView({
 	return (
 		<>
 			<div class="board-bg" data-background={background} />
+			<canvas id="bg" ref={bgRef} />
 			<BrandLink />
 			<canvas id="board" ref={committedRef} />
 			<canvas id="live" ref={liveRef} />

@@ -54,6 +54,10 @@ function installCanvasFake() {
 			const el = document.querySelector<HTMLCanvasElement>("canvas#board");
 			return el ? contexts.get(el) : undefined;
 		},
+		bgDraws: () => {
+			const el = document.querySelector<HTMLCanvasElement>("canvas#bg");
+			return el ? contexts.get(el) : undefined;
+		},
 		restore: () => getContext.mockRestore(),
 	};
 }
@@ -161,16 +165,21 @@ describe("ReplayView (R-114)", () => {
 	test("draws the board's grid background and repaints strokes in the new theme even while paused", async () => {
 		await mount();
 		const draws = canvasFake.boardDraws();
+		const bgDraws = canvasFake.bgDraws();
 		expect(draws).toBeDefined();
-		// Grid background adds grid + cluster strokes in addition to the element stroke (#111111).
-		expect(draws?.strokeStyles.length).toBeGreaterThanOrEqual(3);
+		expect(bgDraws).toBeDefined();
+		// Grid background adds grid + cluster strokes on the background canvas; the committed canvas holds only the element stroke (#111111).
+		expect(bgDraws?.strokeStyles.length).toBeGreaterThanOrEqual(2);
 		expect(draws?.strokeStyles).toContain("#111111");
+		expect(draws?.strokeStyles.length).toBe(1);
 
 		const countBeforeTheme = draws?.strokeCount ?? 0;
+		const bgCountBeforeTheme = bgDraws?.strokeCount ?? 0;
 		act(() => setTheme("dark"));
 		await flush();
 
-		// Switching theme while paused repaints the committed canvas with the dark-mode ink colour.
+		// Switching theme while paused repaints both the background and committed canvases with the dark-mode ink colour.
+		expect(bgDraws?.strokeCount).toBeGreaterThan(bgCountBeforeTheme);
 		expect(draws?.strokeCount).toBeGreaterThan(countBeforeTheme);
 		expect(draws?.strokeStyles.slice(countBeforeTheme)).toContain("#8f8fff");
 	});

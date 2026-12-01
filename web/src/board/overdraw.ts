@@ -21,6 +21,8 @@ export const MAX_LAYER_PIXELS_DESKTOP = 16_000_000;
  */
 export const MAX_LAYER_PIXELS_SMALL = 6_000_000;
 export const MAX_LAYER_SIDE_SMALL = 4096;
+/** Background layer pixel density cap on small touch devices (R-032, R-077). */
+export const MAX_BG_DPR_SMALL = 2;
 
 /** The memory a device reports, when it reports any (Safari, so an iPad, does not). */
 interface Env {
@@ -58,6 +60,29 @@ export function currentLayerCap(): number {
 /** The longest side of the layer for the device this page runs on. */
 export function currentLayerMaxSide(): number {
 	return layerMaxSide(device());
+}
+
+/**
+ * Pixel density for the viewport-sized background canvas (R-032, R-077). Small touch devices
+ * cap density at MAX_BG_DPR_SMALL and shrink further if needed so neither side exceeds
+ * MAX_LAYER_SIDE_SMALL device pixels.
+ */
+export function bgPixelRatio(
+	w: number,
+	h: number,
+	dpr: number,
+	env: Env,
+): number {
+	if (!isSmall(env)) return dpr;
+	let capped = Math.min(dpr, MAX_BG_DPR_SMALL);
+	const longest = Math.max(w, h);
+	if (longest > 0) capped = Math.min(capped, MAX_LAYER_SIDE_SMALL / longest);
+	return capped;
+}
+
+/** Background pixel density for the device this page runs on. */
+export function currentBgPixelRatio(w: number, h: number, dpr: number): number {
+	return bgPixelRatio(w, h, dpr, device());
 }
 
 /**
