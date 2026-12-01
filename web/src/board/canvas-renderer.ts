@@ -22,7 +22,7 @@ import {
 	layerMargin,
 } from "./overdraw";
 import { PathBudget } from "./path-budget";
-import { pointCount } from "./points";
+import { packedOf, packedP, packedX, packedY, pointCount } from "./points";
 import { type Frame, HANDLE_PX, ROT_OFFSET_PX } from "./selection-frame";
 import { LABEL_PX, PLANE_CELL, type PlaneLook, partsOf } from "./shape-parts";
 import { isBlockKind, isPolygonKind } from "./shapes";
@@ -73,6 +73,57 @@ const HOVER_HALO_PX = 11;
  */
 const isFilled = (s: Stroke) =>
 	isFreehand(s) && s.dash !== "dashed" && s.dash !== "dotted";
+
+/**
+ * Half the line width perfect-freehand gives a point: the thinning eases it by the pressure
+ * (`size * (0.5 - thinning * (0.5 - pressure))`), before the tapers at the stroke's ends.
+ */
+const halfWidth = (size: number, thinning: number, pressure: number): number =>
+	thinning ? size * (0.5 - thinning * (0.5 - pressure)) : size / 2;
+
+/** perfect-freehand's pressure simulated from the speed, for a pointer without pressure. */
+const simulatedPressure = (
+	v: number,
+	distance: number,
+	size: number,
+): number => {
+	const r = Math.min(1, distance / size);
+	return Math.min(1, v + (Math.min(1, 1 - r) - v) * r * 0.275);
+};
+
+/**
+ * The incremental state of the local stroke being drawn (N-002). The growing stroke is painted
+ * tail by tail on the live layer — rebuilding its whole outline at every move (perfect-freehand
+ * over every point, so O(stroke length) per frame) is what made a long stroke stutter on a
+ * tablet, where the frame budget is tight and the pen reports at 120-240 Hz.
+ */
+interface LiveInc {
+	stroke: Stroke;
+	/** Options as `strokeOptions` gave them once per stroke (it is O(points) for the natural pen). */
+	size: number;
+	thinning: number;
+	streamline: number;
+	/** The natural pen tapers its ends by the length so far (R-037); recomputed per frame. */
+	natural: boolean;
+	/** Simulate the pressure from the speed (a mouse or a finger has none). */
+	simulate: boolean;
+	/** Kept points, smoothed as perfect-freehand's streamline pass does, with running length and half width. */
+	kept: { p: [number, number]; b: number; h: number }[];
+	/** The last kept point (raw points are smoothed towards it). */
+	last: [number, number];
+	/** Running length of the kept points. */
+	run: number;
+	/** Whether a point past the streamline distance was kept (it latches, as in perfect-freehand). */
+	started: boolean;
+	/** The pressure value the simulation runs from (the previous kept point's). */
+	vSim: number;
+	/** The first raw pressure, to tell a uniform one (simulated) from a varying one. */
+	p0: number;
+	/** Raw points consumed so far. */
+	raw: number;
+	/** The last kept point already painted on the live layer (its index in `kept`). */
+	painted: number;
+}
 
 /** The path a freehand stroke runs along, smoothed through the midpoints of its samples. */
 function centerline(s: Stroke): Path2D | null {
@@ -673,8 +724,19 @@ export class CanvasRenderer implements Renderer {
 		elements: Stroke[];
 		offset?: [number, number];
 	} | null = null;
-	/** Repaints asked for since the last frame; they are merged into one per frame. */
-	private pending = { bg: false, committed: false, live: false };
+	/**
+	 * Repaints asked for since the last frame; they are merged into one per frame. `liveFull`
+	 * says the live layer needs a full repaint (something else on it changed); a growing local
+	 * stroke alone does not — then only its new tail is painted (paintLiveTail).
+	 */
+	private pending = {
+		bg: false,
+		committed: false,
+		live: false,
+		liveFull: false,
+	};
+	/** The incremental state of the local stroke in progress (null when not drawn incrementally). */
+	private inc: LiveInc | null = null;
 	private bgShown: {
 		k: number;
 		w: number;
@@ -770,10 +832,18 @@ export class CanvasRenderer implements Renderer {
 
 	/** Sets our own unfinished stroke (null when finished). */
 	drawLive(stroke: Stroke | null): void {
+		// The same stroke only growing needs no full repaint of the live layer: its tail is
+		// enough (paintLiveTail). Anything else — a new stroke, a shape, a finished one — repaints.
+		const grows =
+			stroke !== null &&
+			stroke === this.local &&
+			this.inc !== null &&
+			this.inc.stroke === stroke &&
+			!stroke.kind &&
+			isFilled(stroke);
 		this.local = stroke;
-		// Once per frame: a pen can report several moves in one frame, and each paint builds the
-		// outline of the whole stroke again.
-		this.schedule(false, true);
+		// Once per frame at most: a pen can report several moves in one frame.
+		this.schedule(false, true, false, !grows);
 	}
 
 	/** Shows the selection frame, corner handles and rotation handle (null hides them). */
@@ -885,10 +955,16 @@ export class CanvasRenderer implements Renderer {
 	}
 
 	/** Asks for a repaint of the layers; all the asks of one frame are served together. */
-	private schedule(committed: boolean, live: boolean, bg = false): void {
+	private schedule(
+		committed: boolean,
+		live: boolean,
+		bg = false,
+		liveFull = true,
+	): void {
 		this.pending.bg ||= bg;
 		this.pending.committed ||= committed;
 		this.pending.live ||= live;
+		this.pending.liveFull ||= liveFull;
 		if (this.raf) return;
 		if (typeof requestAnimationFrame !== "function") {
 			this.flush();
@@ -901,15 +977,21 @@ export class CanvasRenderer implements Renderer {
 	}
 
 	private flush(): void {
-		const { bg, committed, live } = this.pending;
-		this.pending = { bg: false, committed: false, live: false };
+		const { bg, committed, live, liveFull } = this.pending;
+		this.pending = {
+			bg: false,
+			committed: false,
+			live: false,
+			liveFull: false,
+		};
 		if (bg || committed) this.paintBg(bg);
 		if (committed) {
 			this.paintCommitted();
 			this.settled("committed");
 		}
 		if (live) {
-			this.paintLive();
+			if (!liveFull && this.canGrowTail()) this.paintLiveTail();
+			else this.paintLive();
 			this.settled("live");
 		}
 	}
@@ -1504,6 +1586,242 @@ export class CanvasRenderer implements Renderer {
 		if (this.marquee) this.drawMarquee(ctx, this.marquee);
 		if (this.lasso) this.drawLasso(ctx, this.lasso);
 		this.drawLasers(ctx);
+		// The whole local stroke is on the layer now: a stroke that grows on can go on tail by tail.
+		this.resetInc();
+	}
+
+	/** True when the local stroke may be painted tail by tail this frame (the view did not move). */
+	private canGrowTail(): boolean {
+		const v = this.viewport;
+		const s = this.shown.live;
+		return !!(
+			this.local &&
+			this.inc &&
+			this.inc.stroke === this.local &&
+			!this.local.kind &&
+			isFilled(this.local) &&
+			s.x === v.x &&
+			s.y === v.y &&
+			s.k === v.scale
+		);
+	}
+
+	/** Rebuilds the incremental state from the local stroke's points (after a full live paint). */
+	private resetInc(): void {
+		const s = this.local;
+		if (!s || s.kind || !isFilled(s)) {
+			this.inc = null;
+			return;
+		}
+		const opts = strokeOptions(s);
+		const inc: LiveInc = {
+			stroke: s,
+			size: opts.size ?? s.size,
+			thinning: opts.thinning ?? 0,
+			streamline: opts.streamline ?? 0.5,
+			natural: s.dash === "natural",
+			simulate: !!opts.simulatePressure,
+			kept: [],
+			last: [0, 0],
+			run: 0,
+			started: false,
+			vSim: 0.5,
+			p0: 0,
+			raw: 0,
+			painted: -1,
+		};
+		this.inc = inc;
+		this.consumeLive(inc);
+		inc.painted = inc.kept.length - 1;
+	}
+
+	/**
+	 * Consumes the raw points not seen yet into `inc`, smoothing and thinning them the way
+	 * perfect-freehand's streamline pass does, so the live tail matches the committed outline.
+	 * Sets `this.inc` to null when the pressure turns out not uniform (then no pressure is
+	 * simulated and the caller must repaint in full).
+	 */
+	private consumeLive(inc: LiveInc): void {
+		const s = inc.stroke;
+		const a = packedOf(s);
+		const pts = s.points as [number, number, number][];
+		const n = pointCount(s);
+		const sF = 0.15 + (1 - inc.streamline) * 0.85;
+		for (let i = inc.raw; i < n; i++) {
+			const x = a ? packedX(a, i) : pts[i][0];
+			const y = a ? packedY(a, i) : pts[i][1];
+			const p = a ? packedP(a, i) : pts[i][2];
+			if (inc.simulate && Math.abs(p - inc.p0) >= 0.01) {
+				this.inc = null; // not uniform after all: perfect-freehand would use the raw pressure
+				return;
+			}
+			if (i === 0) {
+				inc.p0 = p;
+				inc.last = [x, y];
+				inc.vSim = p;
+				inc.kept.push({
+					p: [x, y],
+					b: 0,
+					h: halfWidth(inc.size, inc.thinning, p),
+				});
+				inc.raw = 1;
+				continue;
+			}
+			const tx = inc.last[0] + (x - inc.last[0]) * sF;
+			const ty = inc.last[1] + (y - inc.last[1]) * sF;
+			inc.raw = i + 1;
+			if (tx === inc.last[0] && ty === inc.last[1]) continue;
+			const d = Math.hypot(tx - inc.last[0], ty - inc.last[1]);
+			inc.run += d;
+			if (i < n - 1 && !inc.started && inc.run < inc.size) continue;
+			inc.started = true;
+			const pr = inc.simulate ? simulatedPressure(inc.vSim, d, inc.size) : p;
+			inc.vSim = pr;
+			inc.kept.push({
+				p: [tx, ty],
+				b: inc.run,
+				h: halfWidth(inc.size, inc.thinning, pr),
+			});
+			inc.last = [tx, ty];
+		}
+	}
+
+	/**
+	 * Paints only the new tail of the local stroke on the live layer, leaving the ink already
+	 * there: O(new points) per frame instead of O(whole stroke). The tail that the end taper can
+	 * still change is cleared and filled again as one polygon, so a translucent stroke (the
+	 * highlighter) does not get darker where the frames overlap.
+	 */
+	private paintLiveTail(): void {
+		const ctx = this.live;
+		const inc = this.inc;
+		if (!ctx || !inc) return;
+		this.consumeLive(inc);
+		if (this.inc !== inc) return; // the pressure was not uniform: repaint in full instead
+		const s = inc.stroke;
+		const kept = inc.kept;
+		if (kept.length === 0) return;
+		// The tapers as perfect-freehand computes them for the length so far (R-037).
+		const F = inc.run;
+		const size = inc.size;
+		const tapered = inc.natural && F >= size * 3;
+		const startTaper = tapered ? Math.min(size * 2.5, F * 0.4) : 0;
+		const endTaper = tapered ? Math.min(size * 4, F * 0.6) : 0;
+		const hw = (b: number, h: number): number => {
+			let f = 1;
+			if (b < startTaper) {
+				const e = b / startTaper;
+				f = Math.min(f, e * (2 - e));
+			}
+			if (F - b < endTaper) {
+				const e = (F - b) / endTaper;
+				f = Math.min(f, 1 - (1 - e) ** 3);
+			}
+			return Math.max(0.01, h * f);
+		};
+		// The window: the tail the end taper can still change — but never starting past the last
+		// painted point: a burst of coalesced events can grow the stroke by more than the window
+		// between two frames, and the points in between would never be painted at all.
+		let j = kept.length - 1;
+		while (j > 0 && kept[j].b > F - (endTaper + size * 2)) j--;
+		const from = Math.max(0, Math.min(j, inc.painted) - 1);
+		const n = kept.length;
+		const normal = (k: number): [number, number] => {
+			const a = kept[Math.max(0, k - 1)].p;
+			const b = kept[Math.min(n - 1, k + 1)].p;
+			const dx = b[0] - a[0];
+			const dy = b[1] - a[1];
+			const len = Math.hypot(dx, dy) || 1;
+			return [-dy / len, dx / len];
+		};
+		// The tail as one polygon of points: the left side forward, around the tip cap, the right
+		// side back (and the start cap when the window begins at the stroke's first point).
+		const poly: [number, number][] = [];
+		if (n === 1) {
+			// A tap so far: a dot, as the round cap of a one-point stroke.
+			const h = hw(0, kept[0].h);
+			for (let k = 0; k < 16; k++) {
+				const a = (Math.PI * 2 * k) / 16;
+				poly.push([
+					kept[0].p[0] + Math.cos(a) * h,
+					kept[0].p[1] + Math.sin(a) * h,
+				]);
+			}
+		} else {
+			const left: [number, number][] = [];
+			const right: [number, number][] = [];
+			for (let k = from; k < n; k++) {
+				const h = hw(kept[k].b, kept[k].h);
+				const [nx, ny] = normal(k);
+				left.push([kept[k].p[0] + nx * h, kept[k].p[1] + ny * h]);
+				right.push([kept[k].p[0] - nx * h, kept[k].p[1] - ny * h]);
+			}
+			poly.push(...left);
+			// The cap at the tip: a semicircle from the last left point to the last right one.
+			const [tnx, tny] = normal(n - 1);
+			const a0 = Math.atan2(tny, tnx);
+			const prev = kept[n - 2].p;
+			const travel = Math.atan2(
+				kept[n - 1].p[1] - prev[1],
+				kept[n - 1].p[0] - prev[0],
+			);
+			let d = travel - a0;
+			while (d > Math.PI) d -= 2 * Math.PI;
+			while (d < -Math.PI) d += 2 * Math.PI;
+			const hTip = hw(kept[n - 1].b, kept[n - 1].h);
+			for (let k = 1; k <= 8; k++) {
+				const a = a0 + (d * k) / 8;
+				poly.push([
+					kept[n - 1].p[0] + Math.cos(a) * hTip,
+					kept[n - 1].p[1] + Math.sin(a) * hTip,
+				]);
+			}
+			for (let k = right.length - 1; k >= 0; k--) poly.push(right[k]);
+			if (from === 0) {
+				// The cap at the start of the stroke, bulging back from the first segment.
+				const [snx, sny] = normal(0);
+				const b0 = Math.atan2(sny, snx);
+				const fwd = Math.atan2(
+					kept[1].p[1] - kept[0].p[0],
+					kept[1].p[0] - kept[0].p[0],
+				);
+				let d2 = fwd + Math.PI - b0;
+				while (d2 > Math.PI) d2 -= 2 * Math.PI;
+				while (d2 < -Math.PI) d2 += 2 * Math.PI;
+				const h0 = hw(0, kept[0].h);
+				for (let k = 1; k <= 8; k++) {
+					const a = b0 + (d2 * k) / 8;
+					poly.push([
+						kept[0].p[0] + Math.cos(a) * h0,
+						kept[0].p[1] + Math.sin(a) * h0,
+					]);
+				}
+			}
+		}
+		const dpr = window.devicePixelRatio || 1;
+		const { scale, x: vx, y: vy } = this.viewport;
+		ctx.setTransform(
+			dpr * scale,
+			0,
+			0,
+			dpr * scale,
+			-vx * scale * dpr,
+			-vy * scale * dpr,
+		);
+		const path = new Path2D();
+		path.moveTo(poly[0][0], poly[0][1]);
+		for (let k = 1; k < poly.length; k++) path.lineTo(poly[k][0], poly[k][1]);
+		path.closePath();
+		// Erase exactly the polygon (not its bounding box, which on a curve would wipe the ink
+		// beside it), then paint it once: a translucent stroke stays uniform where frames overlap.
+		ctx.globalCompositeOperation = "destination-out";
+		ctx.fill(path);
+		ctx.globalCompositeOperation = "source-over";
+		ctx.fillStyle = this.ink(s.color);
+		if (s.opacity !== undefined) ctx.globalAlpha = s.opacity;
+		ctx.fill(path);
+		if (s.opacity !== undefined) ctx.globalAlpha = 1;
+		inc.painted = kept.length - 1;
 	}
 
 	/**
