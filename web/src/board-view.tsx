@@ -75,7 +75,12 @@ import { type Peer, type SocketLike, SyncClient } from "./sync/sync";
 import type { TextFormat } from "./text-toolbar";
 import { currentTheme, displayColor, useTheme } from "./theme";
 import { type CursorImage, penCursor, toolCursor } from "./tool-cursor";
-import { rememberColor, restoreStart, switchTool } from "./tool-style";
+import {
+	HIGHLIGHTER_QUICK_COLORS,
+	rememberColor,
+	restoreStart,
+	switchTool,
+} from "./tool-style";
 import { COLORS, QUICK_COLORS, SIZES, Toolbar } from "./toolbar";
 import { usePhone, useToolbarLayout } from "./toolbar-layout";
 import { versionWatch } from "./version";
@@ -1119,18 +1124,23 @@ export function BoardView({
 				e.preventDefault();
 				return;
 			}
-			// 1 to 3 pick a quick colour and 4 the extra one (R-079): the selection takes it when there
-			// is one, otherwise the next drawing does.
+			// 1 to 3 pick a quick colour and 4 the extra one (R-079, R-131): the selection takes it
+			// when there is one, otherwise the next drawing does.
+			const isHl = settings.tool === "highlighter";
+			const quick = isHl ? HIGHLIGHTER_QUICK_COLORS : QUICK_COLORS;
+			const slot = isHl ? "highlighter" : "pen";
 			const colour = e.repeat
 				? null
-				: colorForKey(e, QUICK_COLORS, getExtraColor());
+				: colorForKey(e, quick, getExtraColor(slot));
 			if (colour) {
 				if (controller.selection.length > 0) {
 					controller.setProps({ color: colour });
 				} else {
-					if (!QUICK_COLORS.includes(colour)) setExtraColor(colour);
+					if (!quick.includes(colour)) setExtraColor(colour, slot);
 					if (
-						!["pen", "line", "shape", "text", "plane"].includes(settings.tool)
+						!["pen", "highlighter", "line", "shape", "text", "plane"].includes(
+							settings.tool,
+						)
 					)
 						switchTool(settings, "pen");
 					// After the switch, so the colour chosen wins over the one the pen had (R-097).

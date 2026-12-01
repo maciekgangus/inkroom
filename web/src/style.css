@@ -3387,7 +3387,8 @@ canvas {
 	height: 16px;
 }
 
-/* The shape button has a list of shapes behind it (R-033): a small corner mark hints at it. */
+/* The pen and shape buttons have lists behind them (R-033, R-131): a small corner mark hints at it. */
+.pen-wrap,
 .shape-wrap,
 .flyout-wrap {
 	position: relative;
@@ -3406,6 +3407,7 @@ canvas {
 	border-bottom-color: currentColor;
 	opacity: 0.55;
 }
+.pen-list,
 .shape-list,
 .style-list,
 .stroke-popover {
@@ -3422,6 +3424,7 @@ canvas {
 	background: var(--surface);
 	box-shadow: var(--shadow);
 }
+.toolbar .pen-list button,
 .toolbar .shape-list button,
 .toolbar .style-list button {
 	display: flex;
@@ -3437,14 +3440,29 @@ canvas {
 	font-size: 14px;
 	text-align: left;
 }
+.toolbar .pen-list button:hover,
 .toolbar .shape-list button:hover,
 .toolbar .style-list button:hover {
 	background: var(--surface-hover);
 }
+.toolbar .pen-list button.active,
 .toolbar .shape-list button.active,
 .toolbar .style-list button.active {
 	background: var(--accent-soft);
 	color: var(--accent);
+}
+.toolbar .pen-list button svg {
+	flex-shrink: 0;
+}
+.toolbar .pen-list .menu-key {
+	margin-left: auto;
+	font-size: 12px;
+	color: var(--muted);
+	font-variant-numeric: tabular-nums;
+}
+.toolbar .pen-list button.active .menu-key {
+	color: currentColor;
+	opacity: 0.75;
 }
 
 .stroke-popover {
@@ -4097,6 +4115,7 @@ dialog.shortcuts-dialog::backdrop {
 .toolbar.rail .settings-list {
 	max-height: calc(100dvh - 68px - 12px);
 }
+.toolbar.rail .pen-list,
 .toolbar.rail .shape-list,
 .toolbar.rail .style-list,
 .toolbar.rail .stroke-popover,
@@ -5086,10 +5105,12 @@ dialog.shortcuts-dialog::backdrop {
 		width: auto;
 		min-width: 56px;
 	}
-	/* The rows of the settings list (line styles, the shapes switch) span it, as on a computer. */
+	/* The rows of the pen menu and settings list span their menu, as on a computer. */
+	.toolbar .pen-list button,
 	.toolbar .settings-styles button,
 	.toolbar button.snap-toggle {
 		width: 100%;
+		min-width: 0;
 		height: 40px;
 	}
 	.toolbar button:not(.swatch) svg,
@@ -5126,6 +5147,7 @@ dialog.shortcuts-dialog::backdrop {
 	}
 	.context-menu,
 	.person-popover,
+	.pen-list,
 	.shape-list,
 	.style-list,
 	.stroke-popover,

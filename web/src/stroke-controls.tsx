@@ -4,12 +4,16 @@ import type { Dash } from "./board/style";
 import { closeOnDismiss } from "./dismiss";
 import { Icon } from "./icon";
 import { Slider } from "./slider";
+import { HIGHLIGHTER_SIZES } from "./tool-style";
 
 /**
  * The three ready widths of the quick settings: fine, so the middle one is comfortable to write
  * with, and a thick one that stands out clearly from it.
  */
 export const SIZES = [1, 2, 8];
+
+/** Dot diameters (px) for highlighter ready widths so thick strokes stay inside the tool button. */
+const HIGHLIGHTER_DOTS = [10, 15, 20];
 
 /**
  * The width shown is this many times the width drawn: a line of 1 px reads as "2 px", so the
@@ -61,9 +65,9 @@ export function StrokeControls({ settings, onChange, inline }: Props) {
 			: chosen;
 	const current = LINE_STYLES.find((s) => s.style === shown) ?? LINE_STYLES[1];
 
-	// Only the pen straightens its strokes into shapes (R-095).
+	// Both pen and highlighter straighten strokes into shapes when held still (R-095, R-131).
 	const snapToggle =
-		settings.tool === "pen" ? (
+		settings.tool === "pen" || settings.tool === "highlighter" ? (
 			<button
 				type="button"
 				role="switch"
@@ -78,21 +82,26 @@ export function StrokeControls({ settings, onChange, inline }: Props) {
 			</button>
 		) : null;
 
-	const sizeButtons = SIZES.map((s) => (
-		<button
-			type="button"
-			key={s}
-			aria-label={`size ${s}`}
-			aria-pressed={settings.size === s}
-			class={on(settings.size === s)}
-			onClick={() => onChange({ size: s })}
-		>
-			<span
-				class="dot"
-				style={{ width: `${s * 2 + 2}px`, height: `${s * 2 + 2}px` }}
-			/>
-		</button>
-	));
+	const isHighlighter = settings.tool === "highlighter";
+	const sizes = isHighlighter ? HIGHLIGHTER_SIZES : SIZES;
+	const sizeButtons = sizes.map((s, i) => {
+		const dotPx = isHighlighter ? HIGHLIGHTER_DOTS[i] : s * 2 + 2;
+		return (
+			<button
+				type="button"
+				key={s}
+				aria-label={`size ${s}`}
+				aria-pressed={settings.size === s}
+				class={on(settings.size === s)}
+				onClick={() => onChange({ size: s })}
+			>
+				<span
+					class="dot"
+					style={{ width: `${dotPx}px`, height: `${dotPx}px` }}
+				/>
+			</button>
+		);
+	});
 	const sliders = (
 		<>
 			{!inline && <span class="slider-title">Grubość</span>}
@@ -147,21 +156,7 @@ export function StrokeControls({ settings, onChange, inline }: Props) {
 
 	return (
 		<>
-			{SIZES.map((s) => (
-				<button
-					type="button"
-					key={s}
-					aria-label={`size ${s}`}
-					aria-pressed={settings.size === s}
-					class={on(settings.size === s)}
-					onClick={() => onChange({ size: s })}
-				>
-					<span
-						class="dot"
-						style={{ width: `${s * 2 + 2}px`, height: `${s * 2 + 2}px` }}
-					/>
-				</button>
-			))}
+			{sizeButtons}
 			<div class="flyout-wrap">
 				<button
 					type="button"
