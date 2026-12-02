@@ -51,6 +51,7 @@ import { PersonPopover, type PersonPopoverAction } from "./person-popover";
 import { forgetPreviews } from "./preview-cache";
 import { Segmented } from "./segmented";
 import { ThemeToggle } from "./theme";
+import { UpcomingLessons } from "./upcoming-lessons";
 import { versionWatch } from "./version";
 
 const VIEW_KEY = "inkroom.boardView";
@@ -1558,6 +1559,8 @@ export function Panel({
 							{creating ? "Tworzenie…" : "Utwórz tablicę"}
 						</button>
 					</form>
+
+					{account.teacher && <UpcomingLessons navigate={navigate} />}
 
 					{/* Always-visible search + compact view/filter controls */}
 					<div class="workspace-bar">
