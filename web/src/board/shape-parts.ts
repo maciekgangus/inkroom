@@ -1,5 +1,6 @@
 import type { ElementKind, Stroke } from "./board";
 import { clamp } from "./clamp";
+import { maxOf, minOf } from "./extent";
 import { isPolygonKind, polygonPoints } from "./shapes";
 
 type Vec = [number, number];
@@ -129,12 +130,7 @@ function fitted(parts: ShapeParts, b: Box): ShapeParts {
 	const all = [...parts.lines, ...parts.hidden].flat();
 	const xs = all.map((p) => p[0]);
 	const ys = all.map((p) => p[1]);
-	const [minX, maxX, minY, maxY] = [
-		Math.min(...xs),
-		Math.max(...xs),
-		Math.min(...ys),
-		Math.max(...ys),
-	];
+	const [minX, maxX, minY, maxY] = [minOf(xs), maxOf(xs), minOf(ys), maxOf(ys)];
 	const sx = maxX - minX > 1e-9 ? b.w / (maxX - minX) : 0;
 	const sy = maxY - minY > 1e-9 ? b.h / (maxY - minY) : 0;
 	return map(parts, ([x, y]) => [
@@ -559,6 +555,14 @@ function direct(
 		}
 		case "plane":
 			return planeParts(b, numbered, plane);
+		case "space":
+			// Only the sheet: the scene on it is drawn by the renderer from the camera (R-132).
+			return planeParts(b, false, {
+				cell: PLANE_CELL,
+				grid: false,
+				axes: false,
+				axisWidth: 3,
+			});
 		default:
 			return null;
 	}

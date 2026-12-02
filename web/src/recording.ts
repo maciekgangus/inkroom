@@ -330,10 +330,16 @@ export async function startBoardRecording(
 		throw e;
 	}
 
-	const recorder = new MediaRecorder(voice.stream, {
-		mimeType: mime,
-		audioBitsPerSecond: AUDIO_BITS_PER_SECOND,
-	});
+	let recorder: MediaRecorder;
+	try {
+		recorder = new MediaRecorder(voice.stream, {
+			mimeType: mime,
+			audioBitsPerSecond: AUDIO_BITS_PER_SECOND,
+		});
+	} catch (e) {
+		release();
+		throw e;
+	}
 	const cutter = new PartCutter(partSize);
 	let partNo = 0;
 	let segment = 0;
@@ -415,6 +421,11 @@ export async function startBoardRecording(
 			void endByItself();
 		});
 	}
-	recorder.start(CHUNK_MS);
+	try {
+		recorder.start(CHUNK_MS);
+	} catch (e) {
+		release(); // the microphone must not stay on for a recording that never began
+		throw e;
+	}
 	return { stop };
 }

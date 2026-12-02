@@ -33,7 +33,7 @@ describe("syncAccountShortcuts (R-086)", () => {
 	});
 
 	test("the account's keys win over this device's", async () => {
-		setShortcut("pen", "KeyB");
+		setShortcut("pen", "KeyJ");
 		answer({ eraser: "KeyX" });
 		await syncAccountShortcuts();
 		expect(exportShortcuts()).toEqual({ eraser: "KeyX" });
@@ -42,10 +42,10 @@ describe("syncAccountShortcuts (R-086)", () => {
 	});
 
 	test("an account with none takes this device's keys", async () => {
-		setShortcut("pen", "KeyB");
+		setShortcut("pen", "KeyJ");
 		answer({});
 		await syncAccountShortcuts();
-		expect(puts()).toEqual([{ shortcuts: { pen: "KeyB" } }]);
+		expect(puts()).toEqual([{ shortcuts: { pen: "KeyJ" } }]);
 	});
 
 	test("later changes are sent to the account", async () => {
@@ -57,9 +57,9 @@ describe("syncAccountShortcuts (R-086)", () => {
 	});
 
 	test("a failing server leaves the local keys alone", async () => {
-		setShortcut("pen", "KeyB");
+		setShortcut("pen", "KeyJ");
 		fetchMock.mockRejectedValue(new Error("offline"));
 		await syncAccountShortcuts();
-		expect(toolKey("pen")?.code).toBe("KeyB");
+		expect(toolKey("pen")?.code).toBe("KeyJ");
 	});
 });

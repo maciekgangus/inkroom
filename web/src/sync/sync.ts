@@ -1,7 +1,9 @@
 import { type Background, isBackground } from "../board/background";
 import type { Board, BoardOp, Point, Stroke } from "../board/board";
 import { packStroke } from "../board/points";
+import { onlyViewChanged } from "../board/space";
 import type { Rect } from "../board/viewport";
+import { cleanPoints, isSaneStroke, MAX_LIVE_POINTS } from "./validate";
 
 /** The subset of WebSocket the client uses (lets tests supply a fake). */
 export interface SocketLike {
@@ -58,6 +60,12 @@ interface Options {
 	onUpdate: () => void;
 	/** Called with another person's laser pointer points (R-068); `start` begins a new line. */
 	onLaser?: (id: string, points: [number, number][], start: boolean) => void;
+	/**
+	 * Called with a 3D sheet when only how it is looked at changed (another person turning it,
+	 * R-132): it glides on the live layer, the board is not painted again. Without it `onUpdate`
+	 * is called.
+	 */
+	onView?: (sheet: Stroke) => void;
 	/** Called when only other people's unfinished strokes changed; without it `onUpdate` is called. */
 	onLive?: () => void;
 	/** Called when the server refused one of our changes because the board is full. */
@@ -727,17 +735,21 @@ export class SyncClient {
 	private applyServerOp(m: ServerOp): boolean {
 		switch (m.t) {
 			case "add": {
-				if (!m.stroke) return false;
+				if (!isSaneStroke(m.stroke)) return false;
 				const added = this.board.applyRemote({ t: "add", stroke: m.stroke });
 				this.liveIn.delete(m.stroke.id);
 				this.acknowledge("add", m.stroke.id);
 				return added; // the echo of our own is on the board already, nothing to draw
 			}
-			case "update":
-				if (!m.stroke) return false;
+			case "update": {
+				if (!isSaneStroke(m.stroke)) return false;
+				const before = this.board.get(m.stroke.id);
+				if (this.opts.onView && before && onlyViewChanged(before, m.stroke))
+					return this.applyView(before, m.stroke);
 				this.board.applyRemote({ t: "update", stroke: m.stroke });
 				this.acknowledge("update", m.stroke.id, m.stroke);
 				return true;
+			}
 			case "remove":
 				if (!m.id) return false;
 				this.board.applyRemote({ t: "remove", id: m.id });
@@ -748,11 +760,33 @@ export class SyncClient {
 		}
 	}
 
+	/**
+	 * A change of how a 3D sheet is looked at (ADR 0036): the echo of an older view of ours is
+	 * skipped (the newer one is on its way, and showing the old one would turn the sheet back for
+	 * a moment); another view is put on the board and told through `onView`. Never a repaint.
+	 */
+	private applyView(before: Stroke, after: Stroke): false {
+		const mine = this.pending.get(after.id);
+		const older =
+			mine?.op.t === "update" &&
+			JSON.stringify(mine.op.stroke) !== JSON.stringify(after);
+		this.acknowledge("update", after.id, after);
+		if (older || JSON.stringify(before.cam) === JSON.stringify(after.cam))
+			return false;
+		this.board.applyRemote({ t: "update", stroke: after });
+		this.opts.onView?.(this.board.get(after.id) ?? after);
+		return false;
+	}
+
 	private addLive(m: Partial<Stroke> & { points?: Point[] }): void {
-		if (!m.id || !m.points) return;
+		if (typeof m.id !== "string" || !m.id || m.id.length > 64) return;
+		const points = cleanPoints(m.points);
+		if (points.length === 0) return;
 		const existing = this.liveIn.get(m.id);
 		if (existing) {
-			existing.points.push(...m.points);
+			const room = MAX_LIVE_POINTS - existing.points.length;
+			for (const p of points.slice(0, Math.max(0, room)))
+				existing.points.push(p); // not push(...points): a long list overflows the stack
 		} else {
 			this.liveIn.set(m.id, {
 				id: m.id,
@@ -762,7 +796,7 @@ export class SyncClient {
 				z: m.z ?? 0,
 				...(m.dash ? { dash: m.dash } : {}),
 				...(m.opacity !== undefined ? { opacity: m.opacity } : {}),
-				points: [...m.points],
+				points,
 			});
 		}
 	}

@@ -118,9 +118,14 @@ export const SHAPES: ShapeEntry[] = SHAPE_GROUPS.flatMap((g) => g.shapes);
  * The kinds drawn from the box of their two corners by `shapeParts` (everything of the list
  * except the rectangle and the ellipse, which have their own paths).
  */
-const PARAMETRIC: ElementKind[] = SHAPES.map((s) => s.kind)
-	.filter((k) => k !== "rect" && k !== "ellipse")
-	.concat("plane"); // the coordinate plane is drawn from parts too, but has no place in the list
+const PARAMETRIC: ElementKind[] = [
+	...SHAPES.map((s): ElementKind => s.kind).filter(
+		(k) => k !== "rect" && k !== "ellipse",
+	),
+	// The sheets are drawn from parts too, but have no place in the list.
+	"plane",
+	"space",
+];
 
 /** The kinds without an inside: curves and the coordinate system. */
 const OPEN: ElementKind[] = [
@@ -131,6 +136,7 @@ const OPEN: ElementKind[] = [
 	"parabola",
 	"axes",
 	"plane",
+	"space",
 ];
 
 /** Whether a shape has an inside that can be filled and hit (false for curves and axes). */
@@ -142,7 +148,14 @@ export const hasInside = (kind: ElementKind | undefined): boolean =>
  * anywhere inside takes them, and a frame or a lasso takes them only whole.
  */
 export const isBlockKind = (kind: ElementKind | undefined): boolean =>
-	kind === "image" || kind === "plane";
+	kind === "image" || isSheetKind(kind);
+
+/**
+ * The kinds that are an opaque sheet laid on the board: the coordinate plane (R-084) and the 3D
+ * sheet (R-132). They share its look, its frame and its glow, and the eraser passes over them.
+ */
+export const isSheetKind = (kind: ElementKind | undefined): boolean =>
+	kind === "plane" || kind === "space";
 
 /** Whether the element is drawn from parts computed from the box of its two corners. */
 export const isPolygonKind = (kind: ElementKind | undefined): boolean =>

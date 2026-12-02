@@ -149,7 +149,7 @@ function ColorPopover({
 		let frame = 0;
 		const place = () => {
 			const t = tile.current;
-			const menu = t?.closest(".properties");
+			const menu = t?.closest(".properties, .space-strip");
 			const b = box.current;
 			if (t && menu && b) {
 				const next = popoverSpot(
@@ -187,7 +187,7 @@ function ColorPopover({
 		if (typeof ResizeObserver !== "undefined") {
 			ro = new ResizeObserver(schedule);
 			if (tile.current) ro.observe(tile.current);
-			const menu = tile.current?.closest(".properties");
+			const menu = tile.current?.closest(".properties, .space-strip");
 			if (menu) ro.observe(menu);
 			if (box.current) ro.observe(box.current);
 		}

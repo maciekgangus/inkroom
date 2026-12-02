@@ -113,3 +113,16 @@ describe("ImageCache", () => {
 		});
 	});
 });
+
+describe("ImageCache src encoding", () => {
+	test("a src from the network cannot climb out of the board's image path", () => {
+		const created: FakeImage[] = [];
+		const cache = new ImageCache("b1", vi.fn(), () => {
+			const img = new FakeImage();
+			created.push(img);
+			return img;
+		});
+		cache.get("../../auth/me");
+		expect(created[0].src).toBe("/api/boards/b1/images/..%2F..%2Fauth%2Fme");
+	});
+});

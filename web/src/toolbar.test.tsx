@@ -86,6 +86,7 @@ describe("Toolbar", () => {
 			"line",
 			"shape",
 			"plane",
+			"space",
 			"text",
 		]);
 	});

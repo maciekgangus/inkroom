@@ -46,10 +46,12 @@ describe("ShortcutsDialog (own shortcuts)", () => {
 			"Kształty",
 			"Wskaźnik",
 			"Układ współrzędnych",
+			"Przestrzeń 3D",
 		]);
 		expect(
 			row("Układ współrzędnych").querySelector("button")?.textContent,
 		).toBe("U");
+		expect(row("Przestrzeń 3D").querySelector("button")?.textContent).toBe("B");
 		expect(row("Zaznacz").querySelector("button")?.textContent).toBe("Q");
 		expect(row("Pióro").querySelector("button")?.textContent).toBe("F");
 		expect(row("Zakreślacz").querySelector("button")?.textContent).toBe("H");

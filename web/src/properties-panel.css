@@ -668,3 +668,137 @@
 		);
 	}
 }
+
+/* The 3D sheet's part of the menu (R-132). Turning it is the first thing offered: a whole row. */
+.properties button.space-turn {
+	flex: 1;
+	justify-content: center;
+	background: var(--accent-soft);
+	color: var(--accent);
+	font-weight: 600;
+}
+/* The solid: a field with its picture and name; the list of solids opens under it, in the menu,
+   grouped like the list of ready tasks. */
+.space-kind {
+	display: flex;
+	flex-direction: column;
+	flex: 1;
+	gap: 4px;
+	min-width: 0;
+}
+.properties button.space-kind-button {
+	display: flex;
+	align-items: center;
+	justify-content: flex-start;
+	gap: 10px;
+	width: auto;
+	margin: 0 6px;
+	padding: 0 10px;
+	border-color: var(--border);
+	background: var(--surface);
+	color: var(--text);
+	text-align: left;
+}
+.properties button.space-kind-button[aria-expanded="true"] {
+	border-color: var(--accent);
+}
+.properties .space-kind button.space-kind-button svg {
+	flex: none;
+	width: 20px;
+	height: 20px;
+	color: var(--icon);
+}
+.space-kind-name {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.properties .space-kind button.space-kind-button svg:last-child {
+	width: 16px;
+	height: 16px;
+	transition: transform 0.15s;
+}
+.properties
+	.space-kind
+	button.space-kind-button[aria-expanded="true"]
+	svg:last-child {
+	transform: rotate(180deg);
+}
+/* The list of solids floats on the page (outside the menu, which scrolls and would cut it off). */
+.space-kind-pop {
+	position: fixed;
+	z-index: 5;
+	box-sizing: border-box;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	padding: 6px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-lg);
+	background: var(--surface);
+	box-shadow: var(--shadow);
+	font-family: inherit;
+}
+.space-kind-group + .space-kind-group {
+	margin-top: 4px;
+	padding-top: 4px;
+	border-top: 1px solid var(--border);
+}
+.space-kind-title {
+	padding: 4px 8px 2px;
+	color: var(--muted);
+	font-size: 12px;
+	font-weight: 600;
+}
+.space-kind-pop .space-kind-list button {
+	display: flex;
+	align-items: center;
+	justify-content: flex-start;
+	gap: 10px;
+	box-sizing: border-box;
+	width: 100%;
+	height: 36px;
+	padding: 0 8px;
+	border: 0;
+	border-radius: var(--radius);
+	background: transparent;
+	color: var(--text);
+	font: inherit;
+	font-size: 14px;
+	text-align: left;
+	cursor: pointer;
+}
+@media (hover: hover) {
+	.space-kind-pop .space-kind-list button:hover {
+		background: var(--surface-hover);
+	}
+}
+.space-kind-pop .space-kind-list button.active {
+	background: var(--accent-soft);
+	color: var(--accent);
+}
+.space-kind-pop .space-kind-list button svg {
+	flex: none;
+	width: 20px;
+	height: 20px;
+	color: var(--icon);
+}
+.space-kind-pop .space-kind-list button.active svg {
+	color: var(--accent);
+}
+@media (pointer: coarse) {
+	.space-kind-pop .space-kind-list button {
+		height: 40px;
+	}
+}
+/* The short name of a size (a, H, r) in the place of a slider's icon, as on a drawing. */
+.prop-group.sliders .dim-name {
+	font-style: italic;
+	font-weight: 600;
+	color: var(--icon);
+}
+.properties button.space-persp,
+.properties button.space-reshape {
+	flex: 1;
+}

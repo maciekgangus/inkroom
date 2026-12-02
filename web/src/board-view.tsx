@@ -28,6 +28,10 @@ import { prepareImage, uploadImage } from "./board/image-upload";
 import { LaserTrails } from "./board/laser";
 import { contentBounds, fitView } from "./board/minimap";
 import { loadShape } from "./board/shapes";
+import { camOf, VIEWS } from "./board/space";
+import { type BuildHost, SpaceBuild } from "./board/space-build";
+import { SpaceOrbit } from "./board/space-orbit";
+import { SpaceReshape } from "./board/space-reshape";
 import { applyStyle, type StylePatch } from "./board/style";
 import {
 	fontSizeFor,
@@ -36,6 +40,7 @@ import {
 	setFontReadyHandler,
 } from "./board/text";
 import { fontKeyOf, TEXT_FONT_FAMILY, textFont } from "./board/text-wrap";
+import { elementCorners } from "./board/transform";
 import { createViewSaver } from "./board/view-saver";
 import { clampScale, type Rect, Viewport } from "./board/viewport";
 import { stepZoom, wheelZoomFactor } from "./board/zoom";
@@ -71,6 +76,7 @@ import {
 	historyAction,
 } from "./shortcuts";
 import { ShortcutsDialog } from "./shortcuts-dialog";
+import { SpaceStrip } from "./space-strip";
 import { type Peer, type SocketLike, SyncClient } from "./sync/sync";
 import type { TextFormat } from "./text-toolbar";
 import { currentTheme, displayColor, useTheme } from "./theme";
@@ -240,6 +246,13 @@ export function BoardView({
 		(id: string, points: [number, number][], start: boolean) => void
 	>(() => {});
 	const laserRafId = useRef(0);
+	/** Another person's turn of a 3D sheet reaches the turning mode from the network (R-132). */
+	const viewBridge = useRef<(sheet: Stroke) => void>(() => {});
+	/** The turning mode of 3D sheets (R-132), set up with the board. */
+	const orbitRef = useRef<SpaceOrbit | null>(null);
+	/** The constructions drawn on the sheet being turned (R-133, a prototype). */
+	const buildRef = useRef<SpaceBuild | null>(null);
+	const reshapeRef = useRef<SpaceReshape | null>(null);
 	const pasteBusy = () => performance.now() - pasteEnded.current < PASTE_GAP_MS;
 	const pasteDone = () => {
 		pasteEnded.current = performance.now();
@@ -363,6 +376,8 @@ export function BoardView({
 	/** Shows the cursor of the active tool on the board (set up by the effect below). */
 	const applyCursor = useRef<() => void>(() => {});
 	const setOverTurn = useRef<(over: boolean) => void>(() => {});
+	/** Begins turning a 3D sheet (R-132): selected, its strip shown. */
+	const turnSpace = useRef<(id: string) => void>(() => {});
 	/** The open right-click menu: where, what is under it and the board position clicked. */
 	const [menu, setMenu] = useState<{
 		x: number;
@@ -426,6 +441,7 @@ export function BoardView({
 			onName: setTitle,
 			onUpdate: () => remote.mark(BOARD),
 			onLaser: (id, points, start) => laserBridge.current(id, points, start),
+			onView: (sheet) => viewBridge.current(sheet),
 			onLive: () => remote.mark(LIVE),
 			onFull: () =>
 				showBoardNotice(
@@ -557,6 +573,61 @@ export function BoardView({
 			newId,
 		);
 		ctl.current = controller;
+		// Turning a 3D sheet (R-132): drawn at once on the live layer, the board painted once still.
+		const orbit = new SpaceOrbit(board, viewport, {
+			show: (id, cam) => canvas.showSpace(id, cam, false),
+			changed: () => {
+				controller.setOrbiting(orbit.id);
+				if (!orbit.active) {
+					build.reset();
+					reshape.reset();
+				}
+				bump();
+			},
+			reducedMotion:
+				typeof matchMedia === "function" &&
+				matchMedia("(prefers-reduced-motion: reduce)").matches,
+		});
+		orbitRef.current = orbit;
+		const css = (name: string) =>
+			getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+		const darkTheme = () => document.documentElement.dataset.theme === "dark";
+		const spaceHost: BuildHost = {
+			overlay: (fn) => canvas.setSpaceOverlay(fn),
+			changed: bump,
+			redraw: () => {
+				controller.refreshSelection();
+				canvas.redraw(board.strokes);
+			},
+			draft: (el) => canvas.setSpaceDraft(el, orbit.cam),
+			authorId,
+			accent: () => css("--accent") || "#5b5bf0",
+			paper: () => (darkTheme() ? "#1c1e26" : "#ffffff"),
+			ink: () => (darkTheme() ? "#e6e8ef" : "#1d2230"),
+			font: TEXT_FONT_FAMILY,
+		};
+		const build = new SpaceBuild(board, viewport, orbit, spaceHost);
+		buildRef.current = build;
+		// The mode Kształt (R-134): the same live layer, one mode at a time.
+		const reshape = new SpaceReshape(board, viewport, orbit, spaceHost);
+		reshapeRef.current = reshape;
+		turnSpace.current = (id) => {
+			if (controller.readOnly) return;
+			controller.select(id);
+			orbit.enter(id);
+		};
+		viewBridge.current = (sheet) => {
+			const cam = camOf(sheet.cam);
+			// While our own hand turns it, theirs waits: ours is sent last and wins.
+			if (!orbit.remote(sheet.id, cam)) canvas.showSpace(sheet.id, cam, true);
+		};
+		// A sheet that is gone (erased here or elsewhere) ends its turning mode.
+		board.onChange(() => {
+			if (orbit.id && !board.get(orbit.id))
+				queueMicrotask(() => {
+					if (orbit.id && !board.get(orbit.id)) orbit.exit();
+				});
+		});
 		// The red laser pointer: trails that fade, ours and other people's, drawn on the live layer.
 		const lasers = new LaserTrails();
 		const paintLasers = () => {
@@ -924,6 +995,18 @@ export function BoardView({
 				};
 			trackPen(e);
 			if (e.pointerType === "pen") gestures.penSeen();
+			// On a sheet being turned a handle changes its shape (R-134), the pen draws constructions
+			// (R-133), the rest turns it (R-132).
+			if (reshape.down(e) || build.down(e)) {
+				if (e.pointerType !== "touch") live.setPointerCapture(e.pointerId);
+				return;
+			}
+			// The turning mode takes every pointer on its sheet, a finger as well as a pen (R-132).
+			if (orbit.down(e)) {
+				if (e.pointerType !== "touch") live.setPointerCapture(e.pointerId);
+				return;
+			}
+			orbit.noteDown(e);
 			if (e.pointerType === "touch") {
 				// In graph mode a finger on the sheet, and every finger after it, moves the graph.
 				if (
@@ -945,6 +1028,8 @@ export function BoardView({
 		const move = (e: PointerEvent) => {
 			trackPen(e);
 			if (e.pointerType === "pen") gestures.penSeen(); // also while it hovers
+			if (reshape.move(e) || build.move(e)) return;
+			if (orbit.move(e)) return;
 			if (e.pointerType === "touch") {
 				if (graphTouches.has(e.pointerId)) {
 					graphTouches.set(e.pointerId, [e.clientX, e.clientY]);
@@ -981,6 +1066,16 @@ export function BoardView({
 		const up = (e: PointerEvent) => {
 			penDown = false;
 			if (e.pointerType === "pen") gestures.penSeen();
+			if (reshape.up(e) || build.up(e)) return;
+			if (orbit.up(e)) return;
+			// A double tap on a 3D sheet begins turning it: with a finger in any tool, with a mouse or
+			// a pen in Zaznacz (in the others they draw).
+			const twice = orbit.noteUp(e, () =>
+				e.pointerType === "touch" || settings.tool === "select"
+					? controller.spaceAt(e.clientX, e.clientY)
+					: null,
+			);
+			if (twice) turnSpace.current(twice);
 			if (e.pointerType === "touch") {
 				const graph = graphTouches.delete(e.pointerId);
 				if (graph) moveGraph();
@@ -996,6 +1091,8 @@ export function BoardView({
 			penDown = false;
 			tapDown = null;
 			trackPen(e, false);
+			if (reshape.cancel(e) || build.cancel(e)) return;
+			if (orbit.cancel(e)) return;
 			if (e.pointerType === "touch") {
 				if (graphTouches.delete(e.pointerId)) return moveGraph();
 				return gestures.cancel(e);
@@ -1006,6 +1103,12 @@ export function BoardView({
 		const wheel = (e: WheelEvent) => {
 			e.preventDefault(); // otherwise Ctrl + wheel (and trackpad pinch) zooms the whole page
 			const k = e.deltaMode === 1 ? LINE_HEIGHT_PX : 1;
+			// Over a sheet being turned, the wheel zooms its scene, not the board (R-132).
+			if (
+				!e.shiftKey &&
+				orbit.wheel(e.clientX, e.clientY, e.deltaY * k, e.ctrlKey)
+			)
+				return;
 			if (e.shiftKey && !e.ctrlKey && !e.metaKey) {
 				// Shift moves the board, like the hand tool; the plain wheel zooms.
 				viewport.panBy(-e.deltaX * k, -e.deltaY * k);
@@ -1117,10 +1220,18 @@ export function BoardView({
 				e.preventDefault();
 				return;
 			}
+			// The keys of the turning mode: Esc, the arrows, 1 2 3 0, P, + and − (R-132).
+			if (orbit.active && !e.ctrlKey && !e.metaKey && !e.altKey) {
+				if (build.key(e.key) || orbit.key(e.key)) {
+					e.preventDefault();
+					return;
+				}
+			}
 			if (
 				!e.repeat &&
 				applyToolShortcut(e, settings, () => controller.select(null))
 			) {
+				orbit.exit(); // a change of tool ends the turning mode
 				if (settings.tool !== "select") controller.clearHover();
 				e.preventDefault();
 				bump();
@@ -1147,9 +1258,15 @@ export function BoardView({
 				} else {
 					if (!quick.includes(colour)) setExtraColor(colour, slot);
 					if (
-						!["pen", "highlighter", "line", "shape", "text", "plane"].includes(
-							settings.tool,
-						)
+						![
+							"pen",
+							"highlighter",
+							"line",
+							"shape",
+							"text",
+							"plane",
+							"space",
+						].includes(settings.tool)
 					)
 						switchTool(settings, "pen");
 					// After the switch, so the colour chosen wins over the one the pen had (R-097).
@@ -1354,6 +1471,7 @@ export function BoardView({
 		if (!c) return;
 		c.readOnly = readOnly;
 		if (readOnly) {
+			orbitRef.current?.exit();
 			c.clearHover();
 			c.select(null);
 			toolBeforeReadOnly.current ??= settings.tool;
@@ -1458,6 +1576,37 @@ export function BoardView({
 			: selectionBox
 				? onScreen(selectionBox)
 				: null;
+	/** The one element selected, if one (the 3D sheet's menu turns it, R-132). */
+	const lone =
+		panelElements.length === 1 && !readOnly ? panelElements[0] : undefined;
+	/** The strip under a 3D sheet being turned: where (the middle of its lower edge) and its state. */
+	const strip = (() => {
+		const o = orbitRef.current;
+		const el = o?.id ? boardRef.current?.get(o.id) : undefined;
+		if (!o || !el) return null;
+		const pts = elementCorners(el).map(([x, y]) => viewport.toScreen(x, y));
+		return {
+			at: {
+				x: pts.reduce((s, p) => s + p[0], 0) / pts.length,
+				y: Math.max(...pts.map((p) => p[1])),
+			},
+			persp: o.cam.persp === true,
+			build: {
+				tool: buildRef.current?.tool ?? null,
+				color: buildRef.current?.color ?? "",
+				values: buildRef.current?.values ?? false,
+				finger: buildRef.current?.fingerDraws ?? false,
+				hint: buildRef.current?.hint() ?? { text: "", warn: false },
+			},
+			shape: {
+				on: reshapeRef.current?.on ?? false,
+				regular: reshapeRef.current?.isRegular() ?? true,
+				canFree: reshapeRef.current?.canFree() ?? false,
+				edited: reshapeRef.current?.edited() ?? false,
+				hint: reshapeRef.current?.hint().text ?? "",
+			},
+		};
+	})();
 	/** A change in the panel: to the text being typed, or to the selection. */
 	const changeStyle = (patch: StylePatch, preview: boolean) => {
 		if (typing) {
@@ -1566,7 +1715,73 @@ export function BoardView({
 				display={(c) => displayColor(c, currentTheme())}
 				onPreview={(patch) => changeStyle(patch, true)}
 				onChange={(patch) => changeStyle(patch, false)}
+				onTurn={
+					lone?.kind === "space" && orbitRef.current?.id !== lone.id
+						? () => turnSpace.current(lone.id)
+						: undefined
+				}
+				onReshape={
+					lone?.kind === "space" && !reshapeRef.current?.on
+						? () => {
+								if (orbitRef.current?.id !== lone.id)
+									turnSpace.current(lone.id);
+								buildRef.current?.setTool(null);
+								reshapeRef.current?.setOn(true);
+								bump();
+							}
+						: undefined
+				}
+				onPersp={
+					lone?.kind === "space"
+						? (on) => {
+								orbitRef.current?.setPerspOf(lone.id, on);
+								bump();
+							}
+						: undefined
+				}
 			/>
+			{strip && (
+				<SpaceStrip
+					at={strip.at}
+					persp={strip.persp}
+					onView={(v) =>
+						orbitRef.current?.goTo(
+							v === "iso" ? { ...VIEWS.iso, zoom: 1 } : VIEWS[v],
+						)
+					}
+					onPersp={() => {
+						orbitRef.current?.setPersp(!strip.persp);
+						bump();
+					}}
+					onDone={() => orbitRef.current?.exit()}
+					build={strip.build}
+					onBuild={(c) => {
+						const b = buildRef.current;
+						if (!b) return;
+						if ("tool" in c) {
+							if (c.tool) reshapeRef.current?.setOn(false);
+							b.setTool(c.tool);
+						} else if ("color" in c) b.color = c.color;
+						else if ("values" in c) {
+							b.values = c.values;
+							rendererRef.current?.setSpaceValues(c.values);
+						} else if ("finger" in c) b.fingerDraws = c.finger;
+						else b.template(c.template);
+						bump();
+					}}
+					shape={strip.shape}
+					onShape={(c) => {
+						const r = reshapeRef.current;
+						if (!r) return;
+						if ("on" in c) {
+							if (c.on) buildRef.current?.setTool(null);
+							r.setOn(c.on);
+						} else if ("regular" in c) r.setRegular(c.regular);
+						else r.restore();
+						bump();
+					}}
+				/>
+			)}
 			{textAt && (
 				<MarkdownTextEditor
 					key={`${textAt.x},${textAt.y}`}
@@ -1637,6 +1852,7 @@ export function BoardView({
 					<Toolbar
 						settings={settings}
 						onToolChange={() => {
+							orbitRef.current?.exit(); // a change of tool ends the turning mode
 							// Choosing a drawing tool lets go of the selection, so colour and width are back.
 							if (dropsSelection(settings.tool)) ctl.current?.select(null);
 							if (settings.tool !== "select") ctl.current?.clearHover();

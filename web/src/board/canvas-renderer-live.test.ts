@@ -296,6 +296,25 @@ describe("CanvasRenderer live layer while a stroke grows (N-002)", () => {
 		stroke.points.push([250, 0, 0.5]);
 		r.drawLive(stroke);
 		expect(live.stats.fullClears).toBe(clearsResumed);
+
+		// Active 3D space construction overlay also forces full repaint and clears CSS opacity.
+		const hl = strokeWith([[0, 100, 0.5]], { id: "hl", opacity: 0.35 });
+		r.drawLive(hl);
+		expect(live.canvas.style.opacity).toBe("0.35");
+		r.setSpaceOverlay(() => {});
+		expect(live.canvas.style.opacity).toBe("");
+		const clearsWithSpaceOverlay = live.stats.fullClears;
+		hl.points.push([50, 100, 0.5]);
+		r.drawLive(hl);
+		expect(live.stats.fullClears).toBe(clearsWithSpaceOverlay + 1);
+		r.setSpaceOverlay(null);
+		hl.points.push([100, 100, 0.5]);
+		r.drawLive(hl);
+		const clearsSpaceResumed = live.stats.fullClears;
+		hl.points.push([150, 100, 0.5]);
+		r.drawLive(hl);
+		expect(live.stats.fullClears).toBe(clearsSpaceResumed);
+
 		expect(clearsBeforeRemote).toBeLessThanOrEqual(2);
 		expect(
 			live.stats.recorded.every((rec) => rec.composite === "source-over"),

@@ -1,4 +1,5 @@
 import type { Stroke } from "./board";
+import { maxOf } from "./extent";
 import { isPlain, type MdBlock, parseMarkdown, plainText } from "./markdown";
 import {
 	CHAR_WIDTH,
@@ -269,7 +270,7 @@ function plainLayout(s: Stroke, text: string): TextLayout {
 					measureRun(t, px, textFont(px, family)),
 				);
 	const h = fs * LINE_HEIGHT;
-	const longest = Math.max(1, ...texts.map((l) => l.length));
+	const longest = Math.max(1, maxOf(texts.map((l) => l.length)));
 	return {
 		lines: texts.map((t, i) => ({
 			y: i * h,

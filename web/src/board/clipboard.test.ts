@@ -401,3 +401,72 @@ describe("functions of a coordinate plane in the clipboard (R-092)", () => {
 		expect(bad([{ ...fns[0], c: [1, 2] }])).toBeNull();
 	});
 });
+
+describe("parseClipboard size limits on text", () => {
+	const wrap = (elements: unknown[]) =>
+		JSON.stringify({ inkroom: 1, board: "b", elements });
+	const textEl = (s: string) => ({
+		kind: "text",
+		color: "#000",
+		size: 4,
+		text: s,
+		points: [[0, 0, 0.5]],
+	});
+	test("refuses one huge text", () => {
+		expect(parseClipboard(wrap([textEl("a".repeat(2_000_000))]))).toBeNull();
+	});
+	test("refuses many texts that are too big together", () => {
+		const many = Array.from({ length: 100 }, () => textEl("a".repeat(15_000)));
+		expect(parseClipboard(wrap(many))).toBeNull();
+	});
+	test("still takes ordinary text", () => {
+		expect(
+			parseClipboard(wrap([textEl("hello\nworld")]))?.elements,
+		).toHaveLength(1);
+	});
+});
+
+describe("a 3D sheet in the clipboard (R-132)", () => {
+	const sheet = {
+		id: "s",
+		authorId: "a",
+		color: "#111111",
+		size: 2,
+		z: 1,
+		kind: "space",
+		numbered: true,
+		grid: false,
+		labels: false,
+		hidden: false,
+		faces: false,
+		cam: { yaw: 90, pitch: 10, zoom: 2, pan: [1, -1], persp: true },
+		solids: [{ id: "s1", k: "cone", d: [2, 5], color: "#1f9d6b" }],
+		points: [
+			[0, 0, 0.5],
+			[480, 480, 0.5],
+		],
+	} as Stroke;
+
+	test("its solid, its view and its switches survive a copy and a paste", () => {
+		const clip = parseClipboard(serializeSelection([sheet], "b"));
+		expect(clip?.elements[0]).toMatchObject({
+			kind: "space",
+			grid: false,
+			labels: false,
+			hidden: false,
+			faces: false,
+			cam: sheet.cam,
+			solids: sheet.solids,
+		});
+	});
+
+	test("an unknown solid or a broken view is refused", () => {
+		const bad = (patch: object) =>
+			parseClipboard(
+				serializeSelection([{ ...sheet, ...patch } as Stroke], "b"),
+			);
+		expect(bad({ solids: [{ k: "teapot" }] })).toBeNull();
+		expect(bad({ cam: "front" })).toBeNull();
+		expect(bad({ labels: "no" })).toBeNull();
+	});
+});
