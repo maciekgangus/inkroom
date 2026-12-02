@@ -1189,14 +1189,16 @@ export function Panel({ account, navigate, onLogout, onAccount }: Props) {
 				</h1>
 				<span class="row panel-header-right">
 					<span class="panel-tools">
-						<a
-							class="panel-icon-btn"
-							href="/calendar"
-							aria-label="Kalendarz"
-							title="Kalendarz"
-						>
-							<Icon name="calendar" />
-						</a>
+						{account.teacher && (
+							<a
+								class="panel-icon-btn"
+								href="/calendar"
+								aria-label="Kalendarz"
+								title="Kalendarz"
+							>
+								<Icon name="calendar" />
+							</a>
+						)}
 						<FeedbackButton />
 						<ThemeToggle />
 					</span>
