@@ -715,6 +715,109 @@ input::placeholder {
 .new-board-form button.primary {
 	height: 44px;
 }
+/* "Najbliższe zajęcia" above the boards (R-139): a teacher's next lessons, one tap to the board. */
+.upcoming {
+	margin-top: 12px;
+	padding: 12px 14px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	background: var(--surface);
+}
+.upcoming-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	margin-bottom: 6px;
+}
+.upcoming-head h2 {
+	margin: 0;
+	font-size: 15px;
+	font-weight: 650;
+}
+.upcoming-calendar {
+	height: 36px;
+	gap: 6px;
+	padding: 0 10px;
+	border-color: transparent;
+	background: transparent;
+	color: var(--muted);
+	font-size: 14px;
+}
+.upcoming-list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+.upcoming-item {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	padding: 8px 0;
+	border-top: 1px solid var(--border);
+}
+.upcoming-item:first-child {
+	border-top: none;
+}
+.upcoming-when {
+	display: flex;
+	flex-direction: column;
+	width: 92px;
+	flex: none;
+	font-variant-numeric: tabular-nums;
+}
+.upcoming-day {
+	font-size: 13px;
+	font-weight: 600;
+}
+.is-live .upcoming-day {
+	color: var(--accent);
+}
+.upcoming-time,
+.upcoming-who {
+	font-size: 13px;
+	color: var(--muted);
+}
+.upcoming-what {
+	display: flex;
+	flex-direction: column;
+	flex: 1;
+	min-width: 0;
+}
+.upcoming-title {
+	font-size: 15px;
+	font-weight: 550;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.upcoming-item > button {
+	flex: none;
+	font-size: 14px;
+}
+/* On a phone the time goes in one line above the title, so the title keeps its width. */
+@media (max-width: 560px) {
+	.upcoming-item {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		column-gap: 10px;
+		row-gap: 2px;
+	}
+	.upcoming-when {
+		flex-direction: row;
+		gap: 6px;
+		width: auto;
+		grid-column: 1;
+	}
+	.upcoming-what {
+		grid-column: 1;
+	}
+	.upcoming-item > button {
+		grid-column: 2;
+		grid-row: 1 / span 2;
+		padding: 0 10px;
+	}
+}
 .workspace-bar {
 	display: flex;
 	align-items: center;
