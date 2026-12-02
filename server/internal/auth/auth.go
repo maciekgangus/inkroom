@@ -470,7 +470,16 @@ func readCredentials(w http.ResponseWriter, r *http.Request) (credentials, bool)
 func respondUser(w http.ResponseWriter, status int, u store.User) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{"email": u.Email, "username": u.Username, "hasPassword": u.Hash != "", "avatar": u.Avatar, "teacher": u.Teacher, "lessonMails": !u.NoLessonMails})
+	_ = json.NewEncoder(w).Encode(map[string]any{"email": u.Email, "username": u.Username, "hasPassword": u.Hash != "", "avatar": u.Avatar, "teacher": u.Teacher, "lessonMails": !u.NoLessonMails, "calendarFeed": FeedPath(u)})
+}
+
+// FeedPath is the path of the account's subscribed calendar (R-138): "" while it is off or the
+// account is not a teacher (R-135).
+func FeedPath(u store.User) string {
+	if !u.Teacher || u.CalendarFeed == "" {
+		return ""
+	}
+	return "/cal/" + u.CalendarFeed + ".ics"
 }
 
 func fail(w http.ResponseWriter, status int, msg string) {
