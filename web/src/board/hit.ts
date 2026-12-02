@@ -2,7 +2,12 @@ import type { Stroke } from "./board";
 import { maxOf, minOf } from "./extent";
 import { packedOf, packedX, packedY, pointCount } from "./points";
 import { partsOf } from "./shape-parts";
-import { isBlockKind, isPolygonKind, pointInPolygon } from "./shapes";
+import {
+	isBlockKind,
+	isPolygonKind,
+	isSheetKind,
+	pointInPolygon,
+} from "./shapes";
 import { textBox } from "./text";
 import { geomBox, toLocal, worldBounds } from "./transform";
 
@@ -145,8 +150,8 @@ function hitLocal(
 	radius: number,
 ): boolean {
 	const reach = radius + stroke.size / 2;
-	// A coordinate plane is like a picture: the eraser passes over it (R-084).
-	if (stroke.kind === "plane") return false;
+	// A coordinate plane or a 3D sheet is like a picture: the eraser passes over it (R-084, R-132).
+	if (isSheetKind(stroke.kind)) return false;
 	if (isPolygonKind(stroke.kind)) {
 		// A shape made of lines (R-039): near any of its lines, hidden edges included.
 		const parts = partsOf(stroke);

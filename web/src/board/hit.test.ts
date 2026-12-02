@@ -492,3 +492,27 @@ describe("a coordinate plane behaves like a picture (R-084)", () => {
 		expect(loopTouches(plane, square(50, 50, 550, 550), 1)).toBe(true);
 	});
 });
+
+describe("a 3D sheet behaves like a coordinate plane (R-132)", () => {
+	const sheet: Stroke = {
+		...line("sp", [
+			[100, 100],
+			[500, 500],
+		]),
+		kind: "space",
+	};
+
+	test("the eraser never takes it, and finds the stroke drawn on it", () => {
+		expect(strokeHit(sheet, 300, 300, 20)).toBe(false);
+		const ink = line("ink", [
+			[200, 300],
+			[400, 300],
+		]);
+		expect(findHit([sheet, ink], 300, 300, 10)?.id).toBe("ink");
+	});
+
+	test("it is grabbed by a click anywhere inside", () => {
+		expect(objectHit(sheet, 240, 410, 8)).toBe(true);
+		expect(objectHit(sheet, 40, 40, 8)).toBe(false);
+	});
+});

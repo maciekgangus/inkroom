@@ -1280,4 +1280,59 @@ describe("SyncClient", () => {
 			);
 		});
 	});
+
+	describe("how a 3D sheet is looked at (R-132, ADR 0036)", () => {
+		const sheet = (yaw: number, extra: Partial<Stroke> = {}): Stroke => ({
+			id: "sp",
+			authorId: "other",
+			kind: "space",
+			color: "#111111",
+			size: 2,
+			z: 5,
+			points: [
+				[0, 0, 0.5],
+				[480, 480, 0.5],
+			],
+			cam: { yaw, pitch: 20, zoom: 1, pan: [0, 0] },
+			...extra,
+		});
+		const withView = () => {
+			const onView = vi.fn();
+			const c = new SyncClient(board, {
+				createSocket: () => {
+					const s = new FakeSocket();
+					sockets.push(s);
+					return s;
+				},
+				onUpdate,
+				onView,
+				self: { authorId: "me", name: "Ola" },
+			});
+			c.connect();
+			connectAndJoin([sheet(10)]);
+			return onView;
+		};
+
+		test("another person's turn is told as a view, without repainting the board", () => {
+			const onView = withView();
+			const calls = vi.mocked(onUpdate).mock.calls.length;
+			sock().receive({ t: "update", stroke: sheet(40) });
+			expect(board.get("sp")?.cam?.yaw).toBe(40);
+			expect(onView).toHaveBeenCalledWith(board.get("sp"));
+			expect(vi.mocked(onUpdate).mock.calls.length).toBe(calls);
+			// Any other change of the sheet repaints as usual.
+			sock().receive({ t: "update", stroke: sheet(40, { color: "#d32f2f" }) });
+			expect(vi.mocked(onUpdate).mock.calls.length).toBe(calls + 1);
+		});
+
+		test("the echo of an older view of ours is skipped: the newer one stays", () => {
+			withView();
+			board.setView("sp", { yaw: 50, pitch: 20, zoom: 1, pan: [0, 0] });
+			board.setView("sp", { yaw: 60, pitch: 20, zoom: 1, pan: [0, 0] });
+			sock().receive({ t: "update", stroke: sheet(50) });
+			expect(board.get("sp")?.cam?.yaw).toBe(60);
+			sock().receive({ t: "update", stroke: sheet(60) });
+			expect(board.get("sp")?.cam?.yaw).toBe(60);
+		});
+	});
 });

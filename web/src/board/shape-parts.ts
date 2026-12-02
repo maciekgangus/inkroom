@@ -555,6 +555,14 @@ function direct(
 		}
 		case "plane":
 			return planeParts(b, numbered, plane);
+		case "space":
+			// Only the sheet: the scene on it is drawn by the renderer from the camera (R-132).
+			return planeParts(b, false, {
+				cell: PLANE_CELL,
+				grid: false,
+				axes: false,
+				axisWidth: 3,
+			});
 		default:
 			return null;
 	}

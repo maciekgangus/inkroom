@@ -398,3 +398,77 @@ describe("Board.get (O(1) lookup by id)", () => {
 		expect(b.get("g3")).toBe(s5);
 	});
 });
+
+describe("Board.setView: how a 3D sheet is looked at (R-132, ADR 0036)", () => {
+	const sheet = (): Stroke => ({
+		id: "s",
+		authorId: "a",
+		kind: "space",
+		color: "#111111",
+		size: 2,
+		z: 1,
+		points: [
+			[0, 0, 0.5],
+			[480, 480, 0.5],
+		],
+		cam: { yaw: 35, pitch: 24, zoom: 1, pan: [0, 0] },
+	});
+
+	test("is sent like any change but makes no undo step", () => {
+		const board = new Board();
+		const ops: BoardOp[] = [];
+		board.onOp = (op) => ops.push(op);
+		board.addStroke(sheet());
+		const cam = { yaw: 90, pitch: 0, zoom: 1, pan: [0, 0] as [number, number] };
+		expect(board.setView("s", cam)).toBe(true);
+		expect(board.get("s")?.cam).toEqual(cam);
+		expect(ops.at(-1)).toEqual({ t: "update", stroke: board.get("s") });
+		// The only undo step is the add: undoing it takes the sheet away.
+		expect(board.undo("a")).toBe(true);
+		expect(board.get("s")).toBeUndefined();
+		expect(board.setView("gone", cam)).toBe(false);
+	});
+
+	test("sendLive: the others see a shape being dragged; nothing changes here, no undo step (R-134)", () => {
+		const board = new Board();
+		const ops: BoardOp[] = [];
+		board.onOp = (op) => ops.push(op);
+		board.addStroke(sheet());
+		const before = board.get("s") as Stroke;
+		const live: Stroke = { ...before, color: "#d32f2f" };
+		expect(board.sendLive(live)).toBe(true);
+		expect(ops.at(-1)).toEqual({ t: "update", stroke: live });
+		expect(board.get("s")).toBe(before);
+		// The server sends it back to us as well: here it stands on the board for a while.
+		board.applyRemote({ t: "update", stroke: live });
+		// Let go: one change, from the state before the drag, not from the echo.
+		const done: Stroke = { ...before, color: "#1f9d6b" };
+		expect(board.endLive("a", before, done)).toBe(true);
+		expect(ops.at(-1)).toEqual({ t: "update", stroke: done });
+		board.undo("a");
+		expect(board.get("s")?.color).toBe("#111111");
+		board.redo("a");
+		expect(board.get("s")?.color).toBe("#1f9d6b");
+		expect(board.sendLive({ ...live, id: "gone" })).toBe(false);
+	});
+
+	test("undoing another change of the sheet keeps the view it has now", () => {
+		const board = new Board();
+		board.addStroke(sheet());
+		const before = board.get("s") as Stroke;
+		board.updateElement("a", { ...before, color: "#d32f2f" });
+		const cam = {
+			yaw: -60,
+			pitch: 50,
+			zoom: 2,
+			pan: [1, 0] as [number, number],
+		};
+		board.setView("s", cam);
+		board.undo("a");
+		expect(board.get("s")?.color).toBe("#111111");
+		expect(board.get("s")?.cam).toEqual(cam);
+		board.redo("a");
+		expect(board.get("s")?.color).toBe("#d32f2f");
+		expect(board.get("s")?.cam).toEqual(cam);
+	});
+});

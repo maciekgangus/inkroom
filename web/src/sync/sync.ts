@@ -1,6 +1,7 @@
 import { type Background, isBackground } from "../board/background";
 import type { Board, BoardOp, Point, Stroke } from "../board/board";
 import { packStroke } from "../board/points";
+import { onlyViewChanged } from "../board/space";
 import type { Rect } from "../board/viewport";
 import { cleanPoints, isSaneStroke, MAX_LIVE_POINTS } from "./validate";
 
@@ -59,6 +60,12 @@ interface Options {
 	onUpdate: () => void;
 	/** Called with another person's laser pointer points (R-068); `start` begins a new line. */
 	onLaser?: (id: string, points: [number, number][], start: boolean) => void;
+	/**
+	 * Called with a 3D sheet when only how it is looked at changed (another person turning it,
+	 * R-132): it glides on the live layer, the board is not painted again. Without it `onUpdate`
+	 * is called.
+	 */
+	onView?: (sheet: Stroke) => void;
 	/** Called when only other people's unfinished strokes changed; without it `onUpdate` is called. */
 	onLive?: () => void;
 	/** Called when the server refused one of our changes because the board is full. */
@@ -734,11 +741,15 @@ export class SyncClient {
 				this.acknowledge("add", m.stroke.id);
 				return added; // the echo of our own is on the board already, nothing to draw
 			}
-			case "update":
+			case "update": {
 				if (!isSaneStroke(m.stroke)) return false;
+				const before = this.board.get(m.stroke.id);
+				if (this.opts.onView && before && onlyViewChanged(before, m.stroke))
+					return this.applyView(before, m.stroke);
 				this.board.applyRemote({ t: "update", stroke: m.stroke });
 				this.acknowledge("update", m.stroke.id, m.stroke);
 				return true;
+			}
 			case "remove":
 				if (!m.id) return false;
 				this.board.applyRemote({ t: "remove", id: m.id });
@@ -747,6 +758,24 @@ export class SyncClient {
 			default:
 				return false;
 		}
+	}
+
+	/**
+	 * A change of how a 3D sheet is looked at (ADR 0036): the echo of an older view of ours is
+	 * skipped (the newer one is on its way, and showing the old one would turn the sheet back for
+	 * a moment); another view is put on the board and told through `onView`. Never a repaint.
+	 */
+	private applyView(before: Stroke, after: Stroke): false {
+		const mine = this.pending.get(after.id);
+		const older =
+			mine?.op.t === "update" &&
+			JSON.stringify(mine.op.stroke) !== JSON.stringify(after);
+		this.acknowledge("update", after.id, after);
+		if (older || JSON.stringify(before.cam) === JSON.stringify(after.cam))
+			return false;
+		this.board.applyRemote({ t: "update", stroke: after });
+		this.opts.onView?.(this.board.get(after.id) ?? after);
+		return false;
 	}
 
 	private addLive(m: Partial<Stroke> & { points?: Point[] }): void {

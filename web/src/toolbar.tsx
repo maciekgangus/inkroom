@@ -76,6 +76,7 @@ const TOOLS: { tool: Settings["tool"]; label: string }[] = [
 	{ tool: "line", label: "Linia" },
 	{ tool: "shape", label: "Kształty" },
 	{ tool: "plane", label: "Układ współrzędnych" },
+	{ tool: "space", label: "Przestrzeń 3D" },
 	{ tool: "text", label: "Tekst" },
 ];
 
@@ -87,6 +88,7 @@ const colourTools: Settings["tool"][] = [
 	"shape",
 	"text",
 	"plane",
+	"space",
 ];
 
 /** Tool palette: tools, color, size, undo/redo. Mutates `settings` in place. */
