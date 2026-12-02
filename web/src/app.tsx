@@ -161,6 +161,7 @@ function Home({
 			navigate={navigate}
 			onLogout={() => setAccount(null)}
 			onAccount={setAccount}
+			openAccount={new URLSearchParams(search).has("konto")}
 		/>
 	);
 }

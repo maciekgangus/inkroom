@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/maciekgangus/inkroom/server/internal/calendar"
+	"github.com/maciekgangus/inkroom/server/internal/mail"
 	"github.com/maciekgangus/inkroom/server/internal/store"
 )
 
@@ -248,6 +249,8 @@ func (a *app) createLesson(w http.ResponseWriter, r *http.Request) {
 		lessonFail(w, err)
 		return
 	}
+	a.notify(u.ID, student.ID, a.lessonMail(mail.Created, l, u.Username)) // R-137
+	a.toldAbout(l, time.Now())
 	writeJSON(w, http.StatusCreated, lessonOut(l, u.ID))
 }
 
@@ -305,6 +308,23 @@ func (a *app) updateLesson(w http.ResponseWriter, r *http.Request) {
 		lessonFail(w, err)
 		return
 	}
+	// R-137: the student hears about a cancel, a cancelled lesson brought back, or a new time;
+	// not about a note, homework, a title or the lesson marked done.
+	kind := mail.Kind("")
+	switch {
+	case got.Status == store.LessonCancelled && l.Status != store.LessonCancelled:
+		kind = mail.Cancelled
+	case l.Status == store.LessonCancelled && got.Status == store.LessonScheduled:
+		kind = mail.Created
+	case got.Status == store.LessonScheduled && (!got.Start.Equal(l.Start) || !got.End.Equal(l.End)):
+		kind = mail.Moved
+	}
+	if kind != "" {
+		a.notify(u.ID, l.StudentID, a.lessonMail(kind, got, u.Username))
+		if kind != mail.Cancelled {
+			a.toldAbout(got, time.Now())
+		}
+	}
 	writeJSON(w, http.StatusOK, lessonOut(got, u.ID))
 }
 
@@ -320,6 +340,10 @@ func (a *app) deleteLesson(w http.ResponseWriter, r *http.Request) {
 	if err := a.st.DeleteLesson(l.ID); err != nil {
 		lessonFail(w, err)
 		return
+	}
+	// R-137: deleting a coming lesson cancels it; a cancelled or past one needs no e-mail.
+	if l.Status == store.LessonScheduled && l.End.After(time.Now()) {
+		a.notify(u.ID, l.StudentID, a.lessonMail(mail.Cancelled, l, u.Username))
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -403,6 +427,13 @@ func (a *app) createSeries(w http.ResponseWriter, r *http.Request) {
 		lessonFail(w, err)
 		return
 	}
+	// R-137: one e-mail for the whole series, about its first lesson.
+	if first, ok := a.seriesLessons(u.ID, id, pairs[0][0]); ok {
+		m := a.lessonMail(mail.SeriesCreated, first[0], u.Username)
+		m.Count = len(pairs)
+		a.notify(u.ID, student.ID, m)
+		a.toldAbout(first[0], time.Now())
+	}
 	writeJSON(w, http.StatusCreated, map[string]any{"id": id, "lessons": len(pairs)})
 }
 
@@ -425,10 +456,23 @@ func (a *app) deleteSeries(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "Nie ma takiej serii")
 		return
 	}
+	coming, _ := a.seriesLessons(u.ID, id, from)
 	n, err := a.st.DeleteSeriesFrom(id, from)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Błąd serwera")
 		return
+	}
+	// R-137: one e-mail about the scheduled lessons that are gone.
+	var scheduled []store.Lesson
+	for _, l := range coming {
+		if l.Status == store.LessonScheduled && l.End.After(time.Now()) {
+			scheduled = append(scheduled, l)
+		}
+	}
+	if len(scheduled) > 0 {
+		m := a.lessonMail(mail.SeriesCancelled, scheduled[0], u.Username)
+		m.Count = len(scheduled)
+		a.notify(u.ID, scheduled[0].StudentID, m)
 	}
 	writeJSON(w, http.StatusOK, map[string]int64{"deleted": n})
 }
@@ -510,6 +554,10 @@ func (a *app) createRequest(w http.ResponseWriter, r *http.Request) {
 		lessonFail(w, err)
 		return
 	}
+	// R-137: the other person hears about the proposal; they answer in the calendar.
+	m := a.lessonMail(mail.Requested, l, u.Username)
+	m.Start, m.End, m.Note, m.Link = q.NewStart, q.NewEnd, q.Note, a.siteLink("/calendar")
+	a.notify(u.ID, other, m)
 	writeJSON(w, http.StatusCreated, requestJSON{q.ID, q.LessonID, q.LessonTitle, q.ProposerName, true, iso(q.NewStart), iso(q.NewEnd), q.Note})
 }
 
@@ -538,6 +586,28 @@ func (a *app) resolveRequest(status string) http.HandlerFunc {
 			lessonFail(w, err)
 			return
 		}
+		if status == store.RequestAccepted { // R-137: accepting moved the lesson; the proposer hears
+			if l, err := a.st.Lesson(q.LessonID); err == nil {
+				a.notify(u.ID, q.ProposerID, a.lessonMail(mail.Moved, l, u.Username))
+				a.toldAbout(l, time.Now())
+			}
+		}
 		w.WriteHeader(http.StatusNoContent)
 	}
+}
+
+// seriesLessons lists the teacher's lessons of a series from a time on, earliest first; false
+// when there are none.
+func (a *app) seriesLessons(teacherID, seriesID int64, from time.Time) ([]store.Lesson, bool) {
+	all, err := a.st.LessonsOf(teacherID, from, from.AddDate(10, 0, 0))
+	if err != nil {
+		return nil, false
+	}
+	var out []store.Lesson
+	for _, l := range all {
+		if l.SeriesID == seriesID && l.TeacherID == teacherID && !l.Start.Before(from) {
+			out = append(out, l)
+		}
+	}
+	return out, len(out) > 0
 }

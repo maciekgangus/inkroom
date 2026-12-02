@@ -35,6 +35,8 @@ type User struct {
 	Hash     string // argon2id hash
 	Avatar   string // the picture chosen for the account (R-111); "" for the first letter
 	Teacher  bool   // records lessons and uses the calendar; set in the admin panel (R-130, R-135)
+	// NoLessonMails: the account turned the lesson notification e-mails off (R-137).
+	NoLessonMails bool
 }
 
 // Board is a saved board.
@@ -173,6 +175,10 @@ var migrations = []migration{
 	stmt(contactsSchema),
 	// The teacher role: only a teacher starts lesson recordings (R-130). Nobody has it at first.
 	stmt("ALTER TABLE users ADD COLUMN teacher INTEGER NOT NULL DEFAULT 0"),
+	// Lesson notification e-mails (R-137): an account can turn them off, and a lesson keeps the
+	// start its reminder was sent for, so moving it arms the reminder again.
+	stmt("ALTER TABLE users ADD COLUMN no_lesson_mails INTEGER NOT NULL DEFAULT 0"),
+	stmt("ALTER TABLE lessons ADD COLUMN reminded_start INTEGER NOT NULL DEFAULT 0"),
 }
 
 func addGoogleSub(tx *sql.Tx) error {
@@ -427,11 +433,11 @@ func (s *Store) CreateAccount(email, username, hash string) (User, error) {
 	return User{ID: id, Email: email, Username: username, Hash: hash}, nil
 }
 
-const userCols = "id, email, username, hash, avatar, teacher"
+const userCols = "id, email, username, hash, avatar, teacher, no_lesson_mails"
 
 func scanUser(sc interface{ Scan(...any) error }) (User, error) {
 	var u User
-	err := sc.Scan(&u.ID, &u.Email, &u.Username, &u.Hash, &u.Avatar, &u.Teacher)
+	err := sc.Scan(&u.ID, &u.Email, &u.Username, &u.Hash, &u.Avatar, &u.Teacher, &u.NoLessonMails)
 	return u, notFound(err)
 }
 
@@ -463,7 +469,7 @@ func (s *Store) CreateSession(tokenHash string, userID int64, expires time.Time)
 
 // SessionUser returns the user of a live session, or ErrNotFound if missing or expired.
 func (s *Store) SessionUser(tokenHash string, now time.Time) (User, error) {
-	return scanUser(s.db.QueryRow(`SELECT u.id, u.email, u.username, u.hash, u.avatar, u.teacher FROM sessions s JOIN users u ON u.id = s.user_id
+	return scanUser(s.db.QueryRow(`SELECT u.id, u.email, u.username, u.hash, u.avatar, u.teacher, u.no_lesson_mails FROM sessions s JOIN users u ON u.id = s.user_id
 		WHERE s.token_hash = ? AND s.expires_at > ?`, tokenHash, unix(now)))
 }
 

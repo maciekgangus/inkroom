@@ -104,6 +104,8 @@ export interface Account {
 	avatar?: string;
 	/** True when an admin granted the teacher role: lesson recordings (R-130) and the calendar (R-135). */
 	teacher?: boolean;
+	/** False when the account turned the lesson e-mails off (R-137); missing means on. */
+	lessonMails?: boolean;
 }
 
 /** The logged-in account, or null when logged out. */
@@ -162,6 +164,10 @@ export const putShortcuts = (shortcuts: Record<string, string>) =>
 /** Sets the account's picture, or none with "" (R-111). */
 export const setAvatar = (avatar: string) =>
 	request<void>("PUT", "/api/account/avatar", { avatar });
+
+/** Turns the account's lesson notification e-mails on or off (R-137). */
+export const setLessonMails = (on: boolean) =>
+	request<void>("PUT", "/api/account/lesson-mails", { on });
 
 export const logout = () => request<void>("POST", "/api/logout", {});
 

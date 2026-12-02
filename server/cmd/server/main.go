@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/maciekgangus/inkroom/server/internal/logx"
+	"github.com/maciekgangus/inkroom/server/internal/mail"
 	"github.com/maciekgangus/inkroom/server/internal/metrics"
 	"github.com/maciekgangus/inkroom/server/internal/recstore"
 	"github.com/maciekgangus/inkroom/server/internal/store"
@@ -69,6 +70,16 @@ func main() {
 	if !a.auth.GoogleEnabled() {
 		slog.Warn("GOOGLE_CLIENT_ID or GOOGLE_CLIENT_SECRET is not set: signing in with Google is off")
 	}
+	mailer, err := mail.FromEnv(os.Getenv)
+	if err != nil {
+		fatal("lesson e-mail settings", err)
+	}
+	a.configureMailer(mailer, os.Getenv("PUBLIC_URL"))
+	if _, off := mailer.(mail.Noop); off {
+		slog.Warn("RESEND_API_KEY is not set: lesson notification e-mails are off")
+	} else if os.Getenv("PUBLIC_URL") == "" {
+		slog.Warn("PUBLIC_URL is not set: lesson e-mails go out without links")
+	}
 	a.configureVersion(serverVersion(os.Getenv("APP_VERSION"), buildVersion))
 	a.configureLegal(os.Getenv("OPERATOR_NAME"), os.Getenv("CONTACT_EMAIL"))
 	a.configureAdmin(os.Getenv("CF_ACCESS_TEAM_DOMAIN"), os.Getenv("CF_ACCESS_AUD"))
@@ -96,6 +107,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	go a.runRecordingSweeper(ctx)
+	go a.runReminders(ctx)
 	metricsSrv := startMetrics()
 	renderSrv := startRenderPort(a)
 	go func() {
