@@ -2,7 +2,7 @@ import { type Background, isBackground } from "../board/background";
 import { Board, type Point, type Stroke } from "../board/board";
 import { LASER_TTL_MS, LaserTrails } from "../board/laser";
 import type { Rect } from "../board/viewport";
-import type { LogEvent } from "../recording-log";
+import { LOG_VERSION, type LogEvent } from "../recording-log";
 
 // The state of a recorded board at any time (R-114): the starting state plus the event log of
 // R-113 applied in order, with a keyframe every minute so seeking does not start from the beginning.
@@ -82,6 +82,8 @@ export class ReplayEngine {
 		private start: Snapshot,
 		private events: LogEvent[],
 	) {
+		if (typeof start.v !== "number" || start.v > LOG_VERSION)
+			throw new Error("To nagranie ma nowszą wersję zapisu, odśwież stronę");
 		this.background = start.background;
 		this.board.setStrokes(start.strokes.slice());
 		this.events = events.toSorted((a, b) => a[0] - b[0]);

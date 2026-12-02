@@ -2,6 +2,7 @@ import type { Board, Point, Stroke } from "./board";
 import { contains, intersects } from "./bounds";
 import type { ClipElement } from "./clipboard";
 import { constrainEnd } from "./draw-aids";
+import { maxOf, minOf } from "./extent";
 import { findHit, findObjectHit, loopTouches } from "./hit";
 import { onSheet, pinchView, sheetOffset } from "./plane-view";
 import {
@@ -1071,7 +1072,7 @@ export class Controller {
 		if (this.readOnly) return false;
 		const sel = this.selection;
 		if (sel.length === 0) return false;
-		const lowest = Math.min(...this.board.strokes.map((s) => s.z));
+		const lowest = minOf(this.board.strokes.map((s) => s.z));
 		const moved = sel.map((el, i) => ({
 			...el,
 			z: lowest - sel.length + i,
@@ -1796,10 +1797,10 @@ export class Controller {
 			const xs = edit.path.map((p) => p[0]);
 			const ys = edit.path.map((p) => p[1]);
 			const loopBox = {
-				minX: Math.min(...xs),
-				minY: Math.min(...ys),
-				maxX: Math.max(...xs),
-				maxY: Math.max(...ys),
+				minX: minOf(xs),
+				minY: minOf(ys),
+				maxX: maxOf(xs),
+				maxY: maxOf(ys),
 			};
 			const ids = this.board
 				.queryRect(loopBox)

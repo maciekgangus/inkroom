@@ -86,3 +86,32 @@ func TestIndexHTMLNoCache(t *testing.T) {
 		t.Errorf("GET /assets/app.js Cache-Control = %q, want immutable", cc)
 	}
 }
+
+func TestHSTSOnlyOverHTTPS(t *testing.T) {
+	srv, a, _ := testApp(t)
+	get := func(proto string) string {
+		req, _ := http.NewRequest("GET", srv.URL+"/healthz", nil)
+		if proto != "" {
+			req.Header.Set("X-Forwarded-Proto", proto)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		return resp.Header.Get("Strict-Transport-Security")
+	}
+
+	a.auth.TrustProxyHeaders = true
+	if got := get("https"); !strings.Contains(got, "max-age=") {
+		t.Errorf("behind an https proxy: HSTS = %q, want max-age", got)
+	}
+	if got := get(""); got != "" {
+		t.Errorf("plain http must not get HSTS (it would pin local dev to https), got %q", got)
+	}
+
+	a.auth.TrustProxyHeaders = false
+	if got := get("https"); got != "" {
+		t.Errorf("X-Forwarded-Proto is not trusted without TRUST_PROXY_HEADERS, got HSTS %q", got)
+	}
+}

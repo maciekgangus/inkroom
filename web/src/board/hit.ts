@@ -1,4 +1,5 @@
 import type { Stroke } from "./board";
+import { maxOf, minOf } from "./extent";
 import { packedOf, packedX, packedY, pointCount } from "./points";
 import { partsOf } from "./shape-parts";
 import { isBlockKind, isPolygonKind, pointInPolygon } from "./shapes";
@@ -247,10 +248,10 @@ export function loopTouches(
 	}
 	const xs = loop.map((p) => p[0]);
 	const ys = loop.map((p) => p[1]);
-	const minX = Math.max(b.minX, Math.min(...xs));
-	const maxX = Math.min(b.maxX, Math.max(...xs));
-	const minY = Math.max(b.minY, Math.min(...ys));
-	const maxY = Math.min(b.maxY, Math.max(...ys));
+	const minX = Math.max(b.minX, minOf(xs));
+	const maxX = Math.min(b.maxX, maxOf(xs));
+	const minY = Math.max(b.minY, minOf(ys));
+	const maxY = Math.min(b.maxY, maxOf(ys));
 	if (minX > maxX || minY > maxY) return false;
 	// Points a few screen pixels apart; the line's own width does the rest.
 	let step = Math.max(px * 2, 0.5);

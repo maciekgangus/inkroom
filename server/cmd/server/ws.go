@@ -25,6 +25,14 @@ const (
 	wsRateWindow  = 10 * time.Second
 )
 
+// A connection that does not answer a ping within wsPongWait is closed, so a half-open one (the
+// network died, the tab froze) does not keep its board in memory for ever. Variables so tests
+// can shorten them.
+var (
+	wsPingEvery = 30 * time.Second
+	wsPongWait  = 20 * time.Second
+)
+
 // serveWS joins the caller to the board's room and pumps messages both ways.
 func (a *app) serveWS(w http.ResponseWriter, r *http.Request) {
 	boardID := r.PathValue("id")
@@ -112,6 +120,26 @@ func (a *app) serveWS(w http.ResponseWriter, r *http.Request) {
 		}
 		// The room dropped this client (too slow, or the board was deleted).
 		conn.Close(websocket.StatusGoingAway, "disconnected")
+	}()
+
+	go func() {
+		defer logx.Recover("ws-ping")
+		t := time.NewTicker(wsPingEvery)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				pctx, pcancel := context.WithTimeout(ctx, wsPongWait)
+				err := conn.Ping(pctx)
+				pcancel()
+				if err != nil {
+					conn.CloseNow() // ends the read loop below, which leaves the room
+					return
+				}
+			}
+		}
 	}()
 
 	budget := newMsgBudget(time.Now, maxWSMessages, wsRateWindow)

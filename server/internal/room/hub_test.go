@@ -358,3 +358,62 @@ func TestAPanicWhileSavingIsRecoveredAndTheBatchIsKeptForARetry(t *testing.T) {
 		t.Fatalf("panics = %d, want the batch to be retried after the first panic", got)
 	}
 }
+
+// flakyStore fails the first `fail` saves, then behaves like the fake.
+type flakyStore struct {
+	*fakeStore
+	fail  int
+	calls int
+}
+
+func (s *flakyStore) Apply(id string, ops []store.Op, at time.Time) error {
+	s.calls++
+	if s.calls <= s.fail {
+		return errors.New("database is locked")
+	}
+	return s.fakeStore.Apply(id, ops, at)
+}
+
+func TestFailedSaveOnLastLeaveIsRetriedByTheNextFlush(t *testing.T) {
+	f := &flakyStore{fakeStore: newFake(), fail: 1}
+	h := hubFor(t, f.fakeStore)
+	h.p = f
+	r, c := joinHub(t, h, "b1")
+	recv(t, c)
+	_ = r.Handle(c, []byte(add1))
+
+	h.Leave("b1", r, c) // the save fails: the change must not be thrown away
+	if len(f.ops("b1")) != 0 {
+		t.Fatal("first save was supposed to fail")
+	}
+	h.Flush()
+	if len(f.ops("b1")) != 1 {
+		t.Fatalf("change lost: store has %+v", f.ops("b1"))
+	}
+	h.Flush() // a settled empty room is dropped; a later visitor reloads from the store
+	h.mu.Lock()
+	left := len(h.rooms)
+	h.mu.Unlock()
+	if left != 0 {
+		t.Fatalf("%d rooms still in memory after everything was saved", left)
+	}
+}
+
+func TestRoomThatCannotBeSavedIsDroppedAfterSomeAttempts(t *testing.T) {
+	f := &flakyStore{fakeStore: newFake(), fail: 1 << 30}
+	h := hubFor(t, f.fakeStore)
+	h.p = f
+	r, c := joinHub(t, h, "b1")
+	recv(t, c)
+	_ = r.Handle(c, []byte(add1))
+	h.Leave("b1", r, c)
+	for i := 0; i < maxFlushFailures+1; i++ {
+		h.Flush()
+	}
+	h.mu.Lock()
+	left := len(h.rooms)
+	h.mu.Unlock()
+	if left != 0 {
+		t.Fatal("a room that never saves must not stay in memory forever")
+	}
+}

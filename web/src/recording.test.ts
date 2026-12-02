@@ -134,7 +134,11 @@ describe("startBoardRecording (R-113)", () => {
 
 	/** A browser and a server that remember what they were asked. */
 	function fake(
-		opts: { secure?: boolean; mic?: "ok" | "denied" | "none" } = {},
+		opts: {
+			secure?: boolean;
+			mic?: "ok" | "denied" | "none";
+			startFails?: boolean;
+		} = {},
 	) {
 		vi.useFakeTimers();
 		const calls: { method: string; url: string; body?: string }[] = [];
@@ -183,6 +187,7 @@ describe("startBoardRecording (R-113)", () => {
 					(recorder as { options?: MediaRecorderOptions }).options = o;
 				}
 				start() {
+					if (opts.startFails) throw new Error("start failed");
 					this.state = "recording";
 					queueMicrotask(() => this.onstart?.());
 				}
@@ -244,6 +249,14 @@ describe("startBoardRecording (R-113)", () => {
 		calls: { method: string; url: string; body?: string }[],
 		prefix: string,
 	) => calls.filter((c) => c.method === "PUT" && c.url.startsWith(prefix));
+
+	test("a recorder that cannot start leaves the microphone off", async () => {
+		const f = fake({ startFails: true });
+		await expect(
+			startBoardRecording("b", f.source, () => {}),
+		).rejects.toThrow();
+		expect(f.stopped).toContain("mic");
+	});
 
 	test("asks for the microphone only: no screen, no window to pick", async () => {
 		const f = fake();

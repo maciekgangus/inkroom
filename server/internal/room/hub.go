@@ -98,16 +98,39 @@ func (h *Hub) Join(boardID string, c *Client) (*Room, error) {
 	return r, nil
 }
 
-// Leave removes c; when the room is empty it is saved and dropped from memory.
+// maxFlushFailures is how many saves in a row may fail for an empty room before its unsaved
+// changes are given up, so a store that stays broken cannot pin rooms in memory forever.
+const maxFlushFailures = 10
+
+// Leave removes c; when the room is empty it is saved and dropped from memory. If the save
+// fails the room stays (empty) so the periodic flush can retry it.
 func (h *Hub) Leave(boardID string, r *Room, c *Client) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	r.Leave(c)
 	if h.rooms[boardID] == r && r.empty() {
-		h.flushRoom(boardID, r)
-		delete(h.rooms, boardID)
-		metrics.RoomsActive.Dec()
+		h.dropIfSettled(boardID, r)
 	}
+}
+
+// dropIfSettled saves an empty room and removes it from the hub once nothing is left to save, or
+// the save has failed maxFlushFailures times. The caller holds h.mu.
+func (h *Hub) dropIfSettled(boardID string, r *Room) {
+	r.flushMu.Lock()
+	defer r.flushMu.Unlock()
+	h.flushLocked(boardID, r)
+	r.mu.Lock()
+	unsaved := len(r.pending) > 0 && !r.closed
+	giveUp := r.flushFailures >= maxFlushFailures
+	r.mu.Unlock()
+	if unsaved && !giveUp {
+		return
+	}
+	if unsaved {
+		slog.Error("giving up saving a board", "board", logx.Ref(boardID), "failures", maxFlushFailures)
+	}
+	delete(h.rooms, boardID)
+	metrics.RoomsActive.Dec()
 }
 
 // AddImageBytes counts an image just saved to the board in its room, if anyone is in it, so the
@@ -203,6 +226,14 @@ func (h *Hub) Flush() {
 	for id, r := range rooms {
 		h.flushRoom(id, r)
 	}
+	// Rooms kept after their last visitor left because a save failed: retry, then drop.
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for id, r := range h.rooms {
+		if r.empty() {
+			h.dropIfSettled(id, r)
+		}
+	}
 }
 
 // Close stops the periodic flush, saves everything and disconnects everyone.
@@ -225,6 +256,11 @@ func (h *Hub) Close() {
 func (h *Hub) flushRoom(boardID string, r *Room) {
 	r.flushMu.Lock()
 	defer r.flushMu.Unlock()
+	h.flushLocked(boardID, r)
+}
+
+// flushLocked is flushRoom for a caller that holds r.flushMu.
+func (h *Hub) flushLocked(boardID string, r *Room) {
 	r.mu.Lock()
 	ops := r.pending
 	r.pending = nil
@@ -240,9 +276,15 @@ func (h *Hub) flushRoom(boardID string, r *Room) {
 		// save it op by op and leave out what does not fit.
 		ops, err = h.applyEach(boardID, ops)
 	}
+	r.mu.Lock()
+	if err == nil {
+		r.flushFailures = 0
+	}
+	r.mu.Unlock()
 	if err != nil {
 		slog.Error("saving board", "board", logx.Ref(boardID), "err", err)
 		r.mu.Lock()
+		r.flushFailures++
 		if !r.closed {
 			r.pending = append(ops, r.pending...) // retry on the next flush
 		}

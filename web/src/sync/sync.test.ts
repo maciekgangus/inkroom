@@ -1223,4 +1223,61 @@ describe("SyncClient", () => {
 			expect(pings(sock()).length).toBe(0);
 		});
 	});
+	describe("what the network sends is checked before the board takes it", () => {
+		const bad = (over: object) => ({ ...stroke("7"), ...over });
+		const ids = () => board.strokes.map((s) => s.id);
+
+		test("an element with unusable points or id is dropped, add and update", () => {
+			connectAndJoin([stroke("1")]);
+			sock().receive({
+				t: "add",
+				stroke: bad({ id: "a", points: [["x", 1, 1]] }),
+			});
+			sock().receive({
+				t: "add",
+				stroke: bad({ id: "b", points: [[NaN, 1, 1]] }),
+			});
+			sock().receive({ t: "add", stroke: bad({ id: "c", points: "no" }) });
+			sock().receive({ t: "add", stroke: bad({ id: "d".repeat(500) }) });
+			sock().receive({ t: "add", stroke: bad({ id: 5 }) });
+			sock().receive({
+				t: "update",
+				stroke: bad({ id: "1", points: [[null, 0, 1]] }),
+			});
+			expect(ids()).toEqual(["1"]);
+			expect(board.strokes[0].points).toEqual([[0, 0, 0.5]]);
+		});
+
+		test("a good add still works", () => {
+			connectAndJoin();
+			sock().receive({ t: "add", stroke: stroke("9") });
+			expect(ids()).toEqual(["9"]);
+		});
+
+		test("live points that are not numbers are left out, and a live stroke stops growing at a limit", () => {
+			connectAndJoin();
+			const base = {
+				t: "live",
+				id: "x",
+				authorId: "o",
+				color: "#c00",
+				size: 5,
+				z: 3,
+			};
+			sock().receive({
+				...base,
+				points: [
+					[0, 0, 0.5],
+					["a", 1, 1],
+					[Infinity, 0, 1],
+				],
+			});
+			expect(client.liveStrokes()[0].points).toEqual([[0, 0, 0.5]]);
+			const chunk = Array.from({ length: 10_000 }, () => [1, 1, 0.5]);
+			for (let i = 0; i < 30; i++) sock().receive({ ...base, points: chunk });
+			expect(client.liveStrokes()[0].points.length).toBeLessThanOrEqual(
+				100_000,
+			);
+		});
+	});
 });
