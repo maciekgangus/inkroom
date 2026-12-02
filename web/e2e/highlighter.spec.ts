@@ -268,3 +268,56 @@ test("tablet pen cursor shows the highlighter icon under the tip when Zakreślac
 	);
 	expect(cursor).toBe("none");
 });
+
+test("highlighter defaults to 30/50/90 px presets and fractional width snaps and fits inside the input (R-031, R-038, R-131)", async ({
+	browser,
+	baseURL,
+}) => {
+	const host = await browser.newContext({
+		baseURL,
+		viewport: { width: 1600, height: 900 },
+		hasTouch: false,
+		isMobile: false,
+	});
+	await host.request.post("/api/login", { data: E2E_LOGIN });
+	const board = await (
+		await host.request.post("/api/boards", { data: { name: "hl-decimals" } })
+	).json();
+	await host.close();
+
+	const ctx = await browser.newContext({
+		baseURL,
+		viewport: { width: 1600, height: 900 },
+		hasTouch: false,
+		isMobile: false,
+	});
+	const page = await ctx.newPage();
+	await page.goto(`/b/${board.id}`);
+	await page.fill('input[name="name"]', "Uczen");
+	await page.press('input[name="name"]', "Enter");
+	await page.waitForSelector(".participants");
+
+	await page.keyboard.press("KeyH");
+	await expect(page.locator("[aria-label='size 15']")).toBeVisible();
+	await expect(page.locator("[aria-label='size 25']")).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+	await expect(page.locator("[aria-label='size 45']")).toBeVisible();
+
+	await page.locator("[aria-label='stroke settings']").click();
+	const field = page.locator("[aria-label='stroke width value']");
+	await expect(field).toHaveValue("50");
+
+	// Typing a Polish decimal fraction snaps to tenths (0.1) and fits cleanly inside the field.
+	await field.click();
+	await field.fill("99,94");
+	await field.press("Enter");
+	await expect(field).toHaveValue("99.9");
+	const fits = await field.evaluate(
+		(el) => (el as HTMLInputElement).scrollWidth <= el.clientWidth,
+	);
+	expect(fits).toBe(true);
+
+	await ctx.close();
+});

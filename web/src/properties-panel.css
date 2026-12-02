@@ -107,7 +107,7 @@
 /* Sliders one under another on one grid: icon, track and value in columns of the same widths. */
 .prop-group.sliders {
 	display: grid;
-	grid-template-columns: 40px 1fr 80px;
+	grid-template-columns: 40px 1fr minmax(84px, auto);
 	column-gap: 0;
 	row-gap: 0;
 	align-items: center;
@@ -384,18 +384,21 @@
 	color: var(--muted);
 	white-space: nowrap;
 }
-/* The width can be typed (R-031, R-038): a small field like a function's numbers, the unit after it. */
+/* The width can be typed (R-031, R-038): sized to fit the widest value of the slider's step. */
 .slider .slider-field {
 	box-sizing: border-box;
-	width: calc(4ch + 10px);
+	width: calc((var(--chars, 4) + 1) * 1ch + 18px);
 	height: 32px;
-	padding: 0 4px;
+	padding: 0 6px;
 	border: 1px solid var(--border);
 	border-radius: var(--radius);
 	background: var(--surface);
 	color: var(--text);
+	font-family: var(--mono);
 	font-size: 14px;
+	font-variant-numeric: tabular-nums;
 	text-align: right;
+	text-overflow: clip;
 }
 
 /* Puts the origin of a plane's graph back in the middle of its sheet (R-126). */
@@ -535,7 +538,7 @@
 }
 .fn-coef {
 	display: grid;
-	grid-template-columns: 40px 76px 1fr;
+	grid-template-columns: 40px 84px 1fr;
 	align-items: center;
 	gap: 8px;
 }
@@ -544,17 +547,20 @@
 	text-align: center;
 	color: var(--text);
 }
-.fn-coef input[type="number"] {
+.fn-coef .fn-coef-field {
 	box-sizing: border-box;
 	width: 100%;
 	height: 36px;
-	padding: 0 8px;
+	padding: 0 6px;
 	border: 1px solid var(--border);
 	border-radius: var(--radius);
 	background: var(--surface);
+	color: var(--text);
 	font-family: var(--mono);
 	font-size: 14px;
+	font-variant-numeric: tabular-nums;
 	text-align: right;
+	text-overflow: clip;
 }
 /* The number field shows the value; the slider takes what room is left. */
 .fn-coef .slider {
@@ -609,7 +615,7 @@
 		}
 	}
 	.prop-group.sliders {
-		grid-template-columns: 44px 1fr 88px;
+		grid-template-columns: 44px 1fr minmax(92px, auto);
 	}
 	.prop-group.sliders .slider-icon {
 		height: 44px;
@@ -629,7 +635,7 @@
 		grid-template-columns: 44px 1fr;
 	}
 	.fn-coef {
-		grid-template-columns: 44px 76px 1fr;
+		grid-template-columns: 44px 92px 1fr;
 	}
 	.fn .slider-icon {
 		width: 44px;
@@ -645,7 +651,7 @@
 		width: 24px;
 		height: 24px;
 	}
-	.fn-coef input[type="number"] {
+	.fn-coef .fn-coef-field {
 		height: 44px;
 		font-size: 16px;
 	}

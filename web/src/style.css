@@ -4219,6 +4219,7 @@ dialog.shortcuts-dialog::backdrop {
 	position: static;
 }
 .toolbar.rail .settings-list {
+	max-width: calc(100vw - 104px);
 	max-height: calc(100dvh - 68px - 12px);
 }
 .toolbar.rail .pen-list,

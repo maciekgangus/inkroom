@@ -86,6 +86,24 @@ describe("StrokeControls (R-038)", () => {
 			expect(onChange).toHaveBeenLastCalledWith({ size: 8 });
 		});
 
+		test("typing a fractional width snaps to tenths (0.1 px) while the slider steps by 0.5 px", () => {
+			press("stroke settings");
+			expect((el("stroke width") as HTMLInputElement).step).toBe("0.5");
+			const field = el("stroke width value") as HTMLInputElement;
+			act(() => {
+				field.focus();
+				field.value = "12,34";
+				field.dispatchEvent(new Event("input", { bubbles: true }));
+			});
+			act(() => {
+				field.dispatchEvent(
+					new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+				);
+			});
+			expect(onChange).toHaveBeenLastCalledWith({ size: 6.15 });
+			expect(field.value).toBe("12.3");
+		});
+
 		test("the width can be typed in the list of the narrow bar too (R-082)", () => {
 			act(() =>
 				render(
@@ -214,22 +232,22 @@ describe("StrokeControls (R-038)", () => {
 	});
 
 	describe("highlighter widths (R-131)", () => {
-		test("shows ready highlighter widths 6, 12 and 20 with bounded dots", () => {
+		test("shows ready highlighter widths 15, 25 and 45 with bounded dots", () => {
 			settings.tool = "highlighter";
-			settings.size = 12;
+			settings.size = 25;
 			mount();
 			for (const s of [1, 2, 8]) expect(el(`size ${s}`)).toBeNull();
-			expect(el("size 6")).not.toBeNull();
-			expect(el("size 12")?.classList.contains("active")).toBe(true);
-			expect(el("size 20")).not.toBeNull();
+			expect(el("size 15")).not.toBeNull();
+			expect(el("size 25")?.classList.contains("active")).toBe(true);
+			expect(el("size 45")).not.toBeNull();
 			const dotWidth = (s: number) =>
 				(el(`size ${s}`)?.querySelector(".dot") as HTMLElement | null)?.style
 					.width;
-			expect(dotWidth(6)).toBe("10px");
-			expect(dotWidth(12)).toBe("15px");
-			expect(dotWidth(20)).toBe("20px");
-			press("size 20");
-			expect(onChange).toHaveBeenCalledWith({ size: 20 });
+			expect(dotWidth(15)).toBe("10px");
+			expect(dotWidth(25)).toBe("15px");
+			expect(dotWidth(45)).toBe("20px");
+			press("size 45");
+			expect(onChange).toHaveBeenCalledWith({ size: 45 });
 		});
 
 		test("pen keeps standard widths 1, 2 and 8", () => {
@@ -237,7 +255,7 @@ describe("StrokeControls (R-038)", () => {
 			settings.size = 2;
 			mount();
 			for (const s of [1, 2, 8]) expect(el(`size ${s}`)).not.toBeNull();
-			for (const s of [6, 12, 20]) expect(el(`size ${s}`)).toBeNull();
+			for (const s of [15, 25, 45]) expect(el(`size ${s}`)).toBeNull();
 		});
 	});
 });
