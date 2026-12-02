@@ -1964,9 +1964,10 @@ export class CanvasRenderer implements Renderer {
 
 	/**
 	 * Paints only the new tail of the local stroke on the live layer, leaving the ink already
-	 * there: O(new points) per frame instead of O(whole stroke). Runs only once `inc.ready` is
-	 * true (so tapers have settled and widths only increase monotonically), painting purely with
-	 * `source-over` (translucent strokes use `liveCanvas.style.opacity`).
+	 * there: O(new points) per frame instead of O(whole stroke) (only a cheap bounds check runs
+	 * over the rest). Runs only once `inc.ready` is true (so tapers have settled and widths only
+	 * increase monotonically). The changed rectangle is cleared and filled once, `source-over`
+	 * (translucent strokes use `liveCanvas.style.opacity`).
 	 */
 	private paintLiveTail(): void {
 		const ctx = this.live;
@@ -2015,94 +2016,146 @@ export class CanvasRenderer implements Renderer {
 			const len = Math.hypot(dx, dy) || 1;
 			return [dx / len, dy / len];
 		};
-		// The tail as one polygon: the left side directly in `poly`, around the 180-degree tip
-		// cap, the right side back (and the 180-degree start cap when `from === 0`).
-		const poly: [number, number][] = [];
-		const right: [number, number][] = [];
-		for (let k = from; k < n; k++) {
-			const h = hw(kept[k].b, kept[k].h);
-			if (k > 0 && k < n - 1) {
-				const [ux1, uy1] = segDir(k - 1);
-				const [ux2, uy2] = segDir(k);
-				if (ux1 * ux2 + uy1 * uy2 <= 0) {
-					// Corner >= 90 deg (including 180 deg hairpin): sweep a round cap around the
-					// vertex on both sides so left and right ribbons never cross or pinch.
-					const aStart = Math.atan2(ux1, -uy1);
-					for (let step = 0; step <= 8; step++) {
-						const t = step / 8;
-						const aL = aStart - Math.PI * t;
-						const aR = aStart - Math.PI + Math.PI * t;
-						poly.push([
-							kept[k].p[0] + Math.cos(aL) * h,
-							kept[k].p[1] + Math.sin(aL) * h,
-						]);
-						right.push([
-							kept[k].p[0] + Math.cos(aR) * h,
-							kept[k].p[1] + Math.sin(aR) * h,
-						]);
-					}
-					continue;
-				}
-				const bx = ux1 + ux2;
-				const by = uy1 + uy2;
-				const bl = Math.hypot(bx, by) || 1;
-				const nx = -by / bl;
-				const ny = bx / bl;
-				poly.push([kept[k].p[0] + nx * h, kept[k].p[1] + ny * h]);
-				right.push([kept[k].p[0] - nx * h, kept[k].p[1] - ny * h]);
-				continue;
-			}
-			const [ux, uy] = k === 0 ? segDir(0) : segDir(n - 2);
-			const nx = -uy;
-			const ny = ux;
-			poly.push([kept[k].p[0] + nx * h, kept[k].p[1] + ny * h]);
-			right.push([kept[k].p[0] - nx * h, kept[k].p[1] - ny * h]);
-		}
-		// Tip cap: full 180-degree semicircle from left[n-1] (a0) through travel direction to
-		// right[n-1] (a0 - pi).
-		const [uxEnd, uyEnd] = segDir(n - 2);
-		const a0 = Math.atan2(uxEnd, -uyEnd);
-		const hTip = hw(kept[n - 1].b, kept[n - 1].h);
-		for (let k = 1; k < 8; k++) {
-			const a = a0 - (Math.PI * k) / 8;
-			poly.push([
-				kept[n - 1].p[0] + Math.cos(a) * hTip,
-				kept[n - 1].p[1] + Math.sin(a) * hTip,
-			]);
-		}
-		for (let k = right.length - 1; k >= 0; k--) poly.push(right[k]);
-		if (from === 0) {
-			// Start cap: full 180-degree semicircle from right[0] (b0 - pi) around the back to
-			// left[0] (b0).
-			const [uxStart, uyStart] = segDir(0);
-			const b0 = Math.atan2(uxStart, -uyStart);
-			const h0 = hw(0, kept[0].h);
-			for (let k = 1; k < 8; k++) {
-				const a = b0 - Math.PI - (Math.PI * k) / 8;
-				poly.push([
-					kept[0].p[0] + Math.cos(a) * h0,
-					kept[0].p[1] + Math.sin(a) * h0,
-				]);
-			}
-		}
+		// The part of the stroke this frame changes: from `from` on, as wide as it gets there, and a
+		// device pixel more for the anti-aliased edge. That rectangle, snapped to whole device pixels,
+		// is cleared and filled again with everything of the stroke that reaches into it, in one fill
+		// clipped to it: each pixel is then inked once, as the committed stroke's are. Filling the
+		// tail over the ink of the previous frames would darken its anti-aliased edges a little more
+		// at every frame, so the live stroke looked bolder until it was let go (R-089).
 		const dpr = window.devicePixelRatio || 1;
 		const { scale, x: vx, y: vy } = this.viewport;
-		ctx.setTransform(
-			dpr * scale,
-			0,
-			0,
-			dpr * scale,
-			-vx * scale * dpr,
-			-vy * scale * dpr,
-		);
+		const ppu = dpr * scale; // device pixels per board unit
+		const aa = 1 / ppu;
+		let x0 = Number.POSITIVE_INFINITY;
+		let y0 = Number.POSITIVE_INFINITY;
+		let x1 = Number.NEGATIVE_INFINITY;
+		let y1 = Number.NEGATIVE_INFINITY;
+		for (let i = from; i < n; i++) {
+			const [x, y] = kept[i].p;
+			const r = kept[i].h + aa;
+			x0 = Math.min(x0, x - r);
+			y0 = Math.min(y0, y - r);
+			x1 = Math.max(x1, x + r);
+			y1 = Math.max(y1, y + r);
+		}
+		const dx0 = Math.floor((x0 - vx) * ppu);
+		const dy0 = Math.floor((y0 - vy) * ppu);
+		const dx1 = Math.ceil((x1 - vx) * ppu);
+		const dy1 = Math.ceil((y1 - vy) * ppu);
+		x0 = dx0 / ppu + vx;
+		y0 = dy0 / ppu + vy;
+		x1 = dx1 / ppu + vx;
+		y1 = dy1 / ppu + vy;
 		const path = new Path2D();
-		path.moveTo(poly[0][0], poly[0][1]);
-		for (let k = 1; k < poly.length; k++) path.lineTo(poly[k][0], poly[k][1]);
-		path.closePath();
+		// The outline of kept points a..b, as one closed polygon: the left side forwards, around the
+		// tip cap when b is the tip, the right side back, and the start cap when a is the start. An
+		// end that is neither is cut flat; it lies outside the rectangle, so the clip hides it.
+		const ribbon = (a: number, b: number): void => {
+			const poly: [number, number][] = [];
+			const right: [number, number][] = [];
+			for (let k = a; k <= b; k++) {
+				const h = hw(kept[k].b, kept[k].h);
+				if (k > 0 && k < n - 1) {
+					const [ux1, uy1] = segDir(k - 1);
+					const [ux2, uy2] = segDir(k);
+					if (ux1 * ux2 + uy1 * uy2 <= 0) {
+						// Corner >= 90 deg (including 180 deg hairpin): sweep a round cap around the
+						// vertex on both sides so left and right ribbons never cross or pinch.
+						const aStart = Math.atan2(ux1, -uy1);
+						for (let step = 0; step <= 8; step++) {
+							const t = step / 8;
+							const aL = aStart - Math.PI * t;
+							const aR = aStart - Math.PI + Math.PI * t;
+							poly.push([
+								kept[k].p[0] + Math.cos(aL) * h,
+								kept[k].p[1] + Math.sin(aL) * h,
+							]);
+							right.push([
+								kept[k].p[0] + Math.cos(aR) * h,
+								kept[k].p[1] + Math.sin(aR) * h,
+							]);
+						}
+						continue;
+					}
+					const bx = ux1 + ux2;
+					const by = uy1 + uy2;
+					const bl = Math.hypot(bx, by) || 1;
+					const nx = -by / bl;
+					const ny = bx / bl;
+					poly.push([kept[k].p[0] + nx * h, kept[k].p[1] + ny * h]);
+					right.push([kept[k].p[0] - nx * h, kept[k].p[1] - ny * h]);
+					continue;
+				}
+				const [ux, uy] = k === 0 ? segDir(0) : segDir(n - 2);
+				const nx = -uy;
+				const ny = ux;
+				poly.push([kept[k].p[0] + nx * h, kept[k].p[1] + ny * h]);
+				right.push([kept[k].p[0] - nx * h, kept[k].p[1] - ny * h]);
+			}
+			if (b === n - 1) {
+				// Tip cap: full 180-degree semicircle from left[n-1] (a0) through travel direction to
+				// right[n-1] (a0 - pi).
+				const [uxEnd, uyEnd] = segDir(n - 2);
+				const a0 = Math.atan2(uxEnd, -uyEnd);
+				const hTip = hw(kept[n - 1].b, kept[n - 1].h);
+				for (let k = 1; k < 8; k++) {
+					const a = a0 - (Math.PI * k) / 8;
+					poly.push([
+						kept[n - 1].p[0] + Math.cos(a) * hTip,
+						kept[n - 1].p[1] + Math.sin(a) * hTip,
+					]);
+				}
+			}
+			for (let k = right.length - 1; k >= 0; k--) poly.push(right[k]);
+			if (a === 0) {
+				// Start cap: full 180-degree semicircle from right[0] (b0 - pi) around the back to
+				// left[0] (b0).
+				const [uxStart, uyStart] = segDir(0);
+				const b0 = Math.atan2(uxStart, -uyStart);
+				const h0 = hw(0, kept[0].h);
+				for (let k = 1; k < 8; k++) {
+					const a = b0 - Math.PI - (Math.PI * k) / 8;
+					poly.push([
+						kept[0].p[0] + Math.cos(a) * h0,
+						kept[0].p[1] + Math.sin(a) * h0,
+					]);
+				}
+			}
+			path.moveTo(poly[0][0], poly[0][1]);
+			for (let k = 1; k < poly.length; k++) path.lineTo(poly[k][0], poly[k][1]);
+			path.closePath();
+		};
+		// Every run of segments that reaches into the rectangle: the stroke just before `from`, and
+		// any older part it crosses (a loop of a letter). Only comparisons for the rest.
+		let run = -1;
+		for (let i = 0; i < n - 1; i++) {
+			const [ax, ay] = kept[i].p;
+			const [bx, by] = kept[i + 1].p;
+			const r = Math.max(kept[i].h, kept[i + 1].h) + aa;
+			const hit =
+				Math.min(ax, bx) - r < x1 &&
+				Math.max(ax, bx) + r > x0 &&
+				Math.min(ay, by) - r < y1 &&
+				Math.max(ay, by) + r > y0;
+			if (hit && run < 0) run = i;
+			else if (!hit && run >= 0) {
+				ribbon(run, i);
+				run = -1;
+			}
+		}
+		ribbon(Math.max(0, run), n - 1); // the last segment is always in the rectangle
+		ctx.save();
+		ctx.setTransform(1, 0, 0, 1, 0, 0);
+		ctx.beginPath();
+		ctx.rect(dx0, dy0, dx1 - dx0, dy1 - dy0);
+		ctx.clip();
+		ctx.clearRect(dx0, dy0, dx1 - dx0, dy1 - dy0);
+		ctx.setTransform(ppu, 0, 0, ppu, -vx * ppu, -vy * ppu);
 		ctx.globalCompositeOperation = "source-over";
 		ctx.globalAlpha = 1;
 		ctx.fillStyle = this.ink(s.color);
 		ctx.fill(path);
+		ctx.restore();
 		inc.painted = kept.length - 1;
 	}
 
