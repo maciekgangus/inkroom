@@ -136,6 +136,8 @@ const ICONS = {
 		"M9 11l3 3 8-8M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9",
 	"chevron-down": "M6 9l6 6 6-6",
 	"chevron-right": "M9 6l6 6-6 6",
+	"chevron-left": "M15 6l-6 6 6 6",
+	clock: "M12 21a9 9 0 1 0 0-18a9 9 0 0 0 0 18ZM12 7v5l3 2",
 	calendar:
 		"M5 6h14a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2ZM15.5 3.5v4M8.5 3.5v4M3 11h18",
 	logout: "M9 20H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h3M16 16l4-4-4-4M20 12H9",
