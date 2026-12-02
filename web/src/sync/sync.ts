@@ -116,6 +116,20 @@ const DEAD_AFTER_MS = 35_000; // quiet for this long: the connection is given up
 const PROBE_MS = 4000; // after coming back to the page, this long is allowed for an answer
 
 /**
+ * Whether two views look the same: every edge within half a board unit, and zoomed far in, where
+ * that is several pixels, within a two thousandth of the view's width (about a pixel).
+ */
+function sameView(a: Rect, b: Rect): boolean {
+	const tol = Math.min(0.5, (b.maxX - b.minX) / 2000);
+	return (
+		Math.abs(a.minX - b.minX) < tol &&
+		Math.abs(a.minY - b.minY) < tol &&
+		Math.abs(a.maxX - b.maxX) < tol &&
+		Math.abs(a.maxY - b.maxY) < tol
+	);
+}
+
+/**
  * Connects a Board to the server (ADR 0004): sends local operations, applies server
  * messages in server order, keeps unacknowledged operations and re-sends them after
  * a reconnect, and tracks other people's unfinished ("live") strokes.
@@ -432,16 +446,7 @@ export class SyncClient {
 		this.viewTimer = null;
 		const r = this.viewOut;
 		this.viewOut = null;
-		const s = this.viewSent;
-		if (
-			!r ||
-			!this.isOpen ||
-			(s &&
-				Math.abs(s.minX - r.minX) < 0.5 &&
-				Math.abs(s.minY - r.minY) < 0.5 &&
-				Math.abs(s.maxX - r.maxX) < 0.5 &&
-				Math.abs(s.maxY - r.maxY) < 0.5)
-		)
+		if (!r || !this.isOpen || (this.viewSent && sameView(this.viewSent, r)))
 			return;
 		this.viewSent = r;
 		this.viewLastSent = this.now();
