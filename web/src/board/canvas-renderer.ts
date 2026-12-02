@@ -22,7 +22,7 @@ import {
 	layerMargin,
 } from "./overdraw";
 import { PathBudget } from "./path-budget";
-import { packedOf, packedP, packedX, packedY, pointCount } from "./points";
+import { pointCount } from "./points";
 import { type Frame, HANDLE_PX, ROT_OFFSET_PX } from "./selection-frame";
 import { LABEL_PX, PLANE_CELL, type PlaneLook, partsOf } from "./shape-parts";
 import { isBlockKind, isPolygonKind } from "./shapes";
@@ -123,6 +123,12 @@ interface LiveInc {
 	raw: number;
 	/** The last kept point already painted on the live layer (its index in `kept`). */
 	painted: number;
+	/**
+	 * True once the initial full paint drew the stroke past the streamline start zone and (for
+	 * the natural pen) past the length where both tapers reach their full size, so future
+	 * additions only grow width monotonically and need no `destination-out` erase.
+	 */
+	ready: boolean;
 }
 
 /** The path a freehand stroke runs along, smoothed through the midpoints of its samples. */
@@ -1557,11 +1563,26 @@ export class CanvasRenderer implements Renderer {
 		const ctx = this.live;
 		if (!ctx) return;
 		this.begin(ctx);
+		// When a translucent local freehand stroke (highlighter) is the only thing on the live
+		// layer, paint it opaque into the buffer and apply its opacity on the canvas element via
+		// CSS. Incremental tail paints can then overlap purely with `source-over` without darkening
+		// overlaps or creating `destination-out` anti-aliasing seams.
+		const layerOpacity =
+			this.isLocalAlone() &&
+			this.local !== null &&
+			!this.local.kind &&
+			isFilled(this.local) &&
+			this.local.opacity !== undefined;
+		const nextOpacity = layerOpacity ? String(this.local?.opacity) : "";
+		if ((this.liveCanvas.style.opacity ?? "") !== nextOpacity)
+			this.liveCanvas.style.opacity = nextOpacity;
 		// Unfinished elements keep changing, so their paths are not cached.
 		for (const s of [...this.remote, ...(this.local ? [this.local] : [])]) {
+			const drawn =
+				layerOpacity && s === this.local ? { ...s, opacity: undefined } : s;
 			drawElement(
 				ctx,
-				s,
+				drawn,
 				elementPath(s),
 				this.ink(s.color),
 				fillOf(s, (c) => this.ink(c)),
@@ -1590,11 +1611,30 @@ export class CanvasRenderer implements Renderer {
 		this.resetInc();
 	}
 
-	/** True when the local stroke may be painted tail by tail this frame (the view did not move). */
+	/** True when `this.local` is the only element/overlay present on `canvas#live`. */
+	private isLocalAlone(): boolean {
+		return !!(
+			this.local &&
+			this.remote.length === 0 &&
+			!this.drag &&
+			!this.hover &&
+			this.highlight.length === 0 &&
+			!this.endpoints &&
+			!this.vertices &&
+			!this.adjust &&
+			!this.selection &&
+			!this.marquee &&
+			!this.lasso &&
+			this.lasers.length === 0
+		);
+	}
+
+	/** True when the local stroke may be painted tail by tail this frame (alone on layer, unmoved view). */
 	private canGrowTail(): boolean {
 		const v = this.viewport;
 		const s = this.shown.live;
 		return !!(
+			this.isLocalAlone() &&
 			this.local &&
 			this.inc &&
 			this.inc.stroke === this.local &&
@@ -1609,7 +1649,7 @@ export class CanvasRenderer implements Renderer {
 	/** Rebuilds the incremental state from the local stroke's points (after a full live paint). */
 	private resetInc(): void {
 		const s = this.local;
-		if (!s || s.kind || !isFilled(s)) {
+		if (!this.isLocalAlone() || !s || s.kind || !isFilled(s)) {
 			this.inc = null;
 			return;
 		}
@@ -1629,10 +1669,13 @@ export class CanvasRenderer implements Renderer {
 			p0: 0,
 			raw: 0,
 			painted: -1,
+			ready: false,
 		};
 		this.inc = inc;
 		this.consumeLive(inc);
+		if (this.inc !== inc) return;
 		inc.painted = inc.kept.length - 1;
+		inc.ready = inc.started && (!inc.natural || inc.run >= inc.size * 7);
 	}
 
 	/**
@@ -1642,19 +1685,13 @@ export class CanvasRenderer implements Renderer {
 	 * simulated and the caller must repaint in full).
 	 */
 	private consumeLive(inc: LiveInc): void {
-		const s = inc.stroke;
-		const a = packedOf(s);
-		const pts = s.points as [number, number, number][];
-		const n = pointCount(s);
+		const pts = inc.stroke.points;
+		const n = pts.length;
 		const sF = 0.15 + (1 - inc.streamline) * 0.85;
 		for (let i = inc.raw; i < n; i++) {
-			const x = a ? packedX(a, i) : pts[i][0];
-			const y = a ? packedY(a, i) : pts[i][1];
-			const p = a ? packedP(a, i) : pts[i][2];
-			if (inc.simulate && Math.abs(p - inc.p0) >= 0.01) {
-				this.inc = null; // not uniform after all: perfect-freehand would use the raw pressure
-				return;
-			}
+			const x = pts[i][0];
+			const y = pts[i][1];
+			const p = pts[i][2];
 			if (i === 0) {
 				inc.p0 = p;
 				inc.last = [x, y];
@@ -1667,13 +1704,17 @@ export class CanvasRenderer implements Renderer {
 				inc.raw = 1;
 				continue;
 			}
+			if (inc.simulate && Math.abs(p - inc.p0) >= 0.01) {
+				this.inc = null; // not uniform after all: perfect-freehand would use the raw pressure
+				return;
+			}
 			const tx = inc.last[0] + (x - inc.last[0]) * sF;
 			const ty = inc.last[1] + (y - inc.last[1]) * sF;
 			inc.raw = i + 1;
 			if (tx === inc.last[0] && ty === inc.last[1]) continue;
 			const d = Math.hypot(tx - inc.last[0], ty - inc.last[1]);
 			inc.run += d;
-			if (i < n - 1 && !inc.started && inc.run < inc.size) continue;
+			if (!inc.started && inc.run < inc.size) continue;
 			inc.started = true;
 			const pr = inc.simulate ? simulatedPressure(inc.vSim, d, inc.size) : p;
 			inc.vSim = pr;
@@ -1688,19 +1729,27 @@ export class CanvasRenderer implements Renderer {
 
 	/**
 	 * Paints only the new tail of the local stroke on the live layer, leaving the ink already
-	 * there: O(new points) per frame instead of O(whole stroke). The tail that the end taper can
-	 * still change is cleared and filled again as one polygon, so a translucent stroke (the
-	 * highlighter) does not get darker where the frames overlap.
+	 * there: O(new points) per frame instead of O(whole stroke). Runs only once `inc.ready` is
+	 * true (so tapers have settled and widths only increase monotonically), painting purely with
+	 * `source-over` (translucent strokes use `liveCanvas.style.opacity`).
 	 */
 	private paintLiveTail(): void {
 		const ctx = this.live;
 		const inc = this.inc;
 		if (!ctx || !inc) return;
 		this.consumeLive(inc);
-		if (this.inc !== inc) return; // the pressure was not uniform: repaint in full instead
-		const s = inc.stroke;
+		if (this.inc !== inc) {
+			this.paintLive(); // the pressure was not uniform: repaint in full instead
+			return;
+		}
+		if (!inc.ready) {
+			this.paintLive();
+			return;
+		}
 		const kept = inc.kept;
-		if (kept.length === 0) return;
+		const n = kept.length;
+		if (n < 2 || n - 1 <= inc.painted) return;
+		const s = inc.stroke;
 		// The tapers as perfect-freehand computes them for the length so far (R-037).
 		const F = inc.run;
 		const size = inc.size;
@@ -1719,83 +1768,86 @@ export class CanvasRenderer implements Renderer {
 			}
 			return Math.max(0.01, h * f);
 		};
-		// The window: the tail the end taper can still change — but never starting past the last
-		// painted point: a burst of coalesced events can grow the stroke by more than the window
-		// between two frames, and the points in between would never be painted at all.
-		let j = kept.length - 1;
-		while (j > 0 && kept[j].b > F - (endTaper + size * 2)) j--;
-		const from = Math.max(0, Math.min(j, inc.painted) - 1);
-		const n = kept.length;
-		const normal = (k: number): [number, number] => {
-			const a = kept[Math.max(0, k - 1)].p;
-			const b = kept[Math.min(n - 1, k + 1)].p;
-			const dx = b[0] - a[0];
-			const dy = b[1] - a[1];
+		// Start before anything the previous frame's end taper could have narrowed (`F_old`), so a
+		// large coalesced burst re-widens the whole old tail without leaving a narrow neck.
+		const fOld = kept[inc.painted].b;
+		let j = inc.painted;
+		while (j > 0 && kept[j].b > fOld - (endTaper + size * 2)) j--;
+		const from = Math.max(0, j - 1);
+		const segDir = (i: number): [number, number] => {
+			const dx = kept[i + 1].p[0] - kept[i].p[0];
+			const dy = kept[i + 1].p[1] - kept[i].p[1];
 			const len = Math.hypot(dx, dy) || 1;
-			return [-dy / len, dx / len];
+			return [dx / len, dy / len];
 		};
-		// The tail as one polygon of points: the left side forward, around the tip cap, the right
-		// side back (and the start cap when the window begins at the stroke's first point).
+		// The tail as one polygon: the left side directly in `poly`, around the 180-degree tip
+		// cap, the right side back (and the 180-degree start cap when `from === 0`).
 		const poly: [number, number][] = [];
-		if (n === 1) {
-			// A tap so far: a dot, as the round cap of a one-point stroke.
-			const h = hw(0, kept[0].h);
-			for (let k = 0; k < 16; k++) {
-				const a = (Math.PI * 2 * k) / 16;
-				poly.push([
-					kept[0].p[0] + Math.cos(a) * h,
-					kept[0].p[1] + Math.sin(a) * h,
-				]);
-			}
-		} else {
-			const left: [number, number][] = [];
-			const right: [number, number][] = [];
-			for (let k = from; k < n; k++) {
-				const h = hw(kept[k].b, kept[k].h);
-				const [nx, ny] = normal(k);
-				left.push([kept[k].p[0] + nx * h, kept[k].p[1] + ny * h]);
-				right.push([kept[k].p[0] - nx * h, kept[k].p[1] - ny * h]);
-			}
-			poly.push(...left);
-			// The cap at the tip: a semicircle from the last left point to the last right one.
-			const [tnx, tny] = normal(n - 1);
-			const a0 = Math.atan2(tny, tnx);
-			const prev = kept[n - 2].p;
-			const travel = Math.atan2(
-				kept[n - 1].p[1] - prev[1],
-				kept[n - 1].p[0] - prev[0],
-			);
-			let d = travel - a0;
-			while (d > Math.PI) d -= 2 * Math.PI;
-			while (d < -Math.PI) d += 2 * Math.PI;
-			const hTip = hw(kept[n - 1].b, kept[n - 1].h);
-			for (let k = 1; k <= 8; k++) {
-				const a = a0 + (d * k) / 8;
-				poly.push([
-					kept[n - 1].p[0] + Math.cos(a) * hTip,
-					kept[n - 1].p[1] + Math.sin(a) * hTip,
-				]);
-			}
-			for (let k = right.length - 1; k >= 0; k--) poly.push(right[k]);
-			if (from === 0) {
-				// The cap at the start of the stroke, bulging back from the first segment.
-				const [snx, sny] = normal(0);
-				const b0 = Math.atan2(sny, snx);
-				const fwd = Math.atan2(
-					kept[1].p[1] - kept[0].p[0],
-					kept[1].p[0] - kept[0].p[0],
-				);
-				let d2 = fwd + Math.PI - b0;
-				while (d2 > Math.PI) d2 -= 2 * Math.PI;
-				while (d2 < -Math.PI) d2 += 2 * Math.PI;
-				const h0 = hw(0, kept[0].h);
-				for (let k = 1; k <= 8; k++) {
-					const a = b0 + (d2 * k) / 8;
-					poly.push([
-						kept[0].p[0] + Math.cos(a) * h0,
-						kept[0].p[1] + Math.sin(a) * h0,
-					]);
+		const right: [number, number][] = [];
+		for (let k = from; k < n; k++) {
+			const h = hw(kept[k].b, kept[k].h);
+			if (k > 0 && k < n - 1) {
+				const [ux1, uy1] = segDir(k - 1);
+				const [ux2, uy2] = segDir(k);
+				if (ux1 * ux2 + uy1 * uy2 <= 0) {
+					// Corner >= 90 deg (including 180 deg hairpin): sweep a round cap around the
+					// vertex on both sides so left and right ribbons never cross or pinch.
+					const aStart = Math.atan2(ux1, -uy1);
+					for (let step = 0; step <= 8; step++) {
+						const t = step / 8;
+						const aL = aStart - Math.PI * t;
+						const aR = aStart - Math.PI + Math.PI * t;
+						poly.push([
+							kept[k].p[0] + Math.cos(aL) * h,
+							kept[k].p[1] + Math.sin(aL) * h,
+						]);
+						right.push([
+							kept[k].p[0] + Math.cos(aR) * h,
+							kept[k].p[1] + Math.sin(aR) * h,
+						]);
+					}
+					continue;
 				}
+				const bx = ux1 + ux2;
+				const by = uy1 + uy2;
+				const bl = Math.hypot(bx, by) || 1;
+				const nx = -by / bl;
+				const ny = bx / bl;
+				poly.push([kept[k].p[0] + nx * h, kept[k].p[1] + ny * h]);
+				right.push([kept[k].p[0] - nx * h, kept[k].p[1] - ny * h]);
+				continue;
+			}
+			const [ux, uy] = k === 0 ? segDir(0) : segDir(n - 2);
+			const nx = -uy;
+			const ny = ux;
+			poly.push([kept[k].p[0] + nx * h, kept[k].p[1] + ny * h]);
+			right.push([kept[k].p[0] - nx * h, kept[k].p[1] - ny * h]);
+		}
+		// Tip cap: full 180-degree semicircle from left[n-1] (a0) through travel direction to
+		// right[n-1] (a0 - pi).
+		const [uxEnd, uyEnd] = segDir(n - 2);
+		const a0 = Math.atan2(uxEnd, -uyEnd);
+		const hTip = hw(kept[n - 1].b, kept[n - 1].h);
+		for (let k = 1; k < 8; k++) {
+			const a = a0 - (Math.PI * k) / 8;
+			poly.push([
+				kept[n - 1].p[0] + Math.cos(a) * hTip,
+				kept[n - 1].p[1] + Math.sin(a) * hTip,
+			]);
+		}
+		for (let k = right.length - 1; k >= 0; k--) poly.push(right[k]);
+		if (from === 0) {
+			// Start cap: full 180-degree semicircle from right[0] (b0 - pi) around the back to
+			// left[0] (b0).
+			const [uxStart, uyStart] = segDir(0);
+			const b0 = Math.atan2(uxStart, -uyStart);
+			const h0 = hw(0, kept[0].h);
+			for (let k = 1; k < 8; k++) {
+				const a = b0 - Math.PI - (Math.PI * k) / 8;
+				poly.push([
+					kept[0].p[0] + Math.cos(a) * h0,
+					kept[0].p[1] + Math.sin(a) * h0,
+				]);
 			}
 		}
 		const dpr = window.devicePixelRatio || 1;
@@ -1812,15 +1864,10 @@ export class CanvasRenderer implements Renderer {
 		path.moveTo(poly[0][0], poly[0][1]);
 		for (let k = 1; k < poly.length; k++) path.lineTo(poly[k][0], poly[k][1]);
 		path.closePath();
-		// Erase exactly the polygon (not its bounding box, which on a curve would wipe the ink
-		// beside it), then paint it once: a translucent stroke stays uniform where frames overlap.
-		ctx.globalCompositeOperation = "destination-out";
-		ctx.fill(path);
 		ctx.globalCompositeOperation = "source-over";
+		ctx.globalAlpha = 1;
 		ctx.fillStyle = this.ink(s.color);
-		if (s.opacity !== undefined) ctx.globalAlpha = s.opacity;
 		ctx.fill(path);
-		if (s.opacity !== undefined) ctx.globalAlpha = 1;
 		inc.painted = kept.length - 1;
 	}
 
