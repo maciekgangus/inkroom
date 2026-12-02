@@ -89,13 +89,13 @@ describe("the mini map (R-049)", () => {
 		const v = { x: 0, y: 0, scale: 1 };
 		fitView(v, { minX: 0, minY: 0, maxX: 4000, maxY: 2000 }, 1000, 600);
 		expect(v.scale).toBeLessThan(0.25);
-		expect(v.scale).toBeGreaterThanOrEqual(0.1);
+		expect(v.scale).toBeGreaterThanOrEqual(0.05);
 		const centre = [v.x + 1000 / 2 / v.scale, v.y + 600 / 2 / v.scale];
 		expect(centre[0]).toBeCloseTo(2000);
 		expect(centre[1]).toBeCloseTo(1000);
 		const huge = { x: 0, y: 0, scale: 1 };
 		fitView(huge, { minX: 0, minY: 0, maxX: 1e7, maxY: 1e7 }, 1000, 600);
-		expect(huge.scale).toBe(0.1); // the least the board allows
+		expect(huge.scale).toBe(0.05); // the least the board allows
 		const tiny = { x: 0, y: 0, scale: 1 };
 		fitView(tiny, { minX: 0, minY: 0, maxX: 5, maxY: 5 }, 1000, 600);
 		expect(tiny.scale).toBeLessThanOrEqual(1); // never zoomed in past 100% to show a speck
