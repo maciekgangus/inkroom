@@ -106,6 +106,8 @@ export interface Account {
 	teacher?: boolean;
 	/** False when the account turned the lesson e-mails off (R-137); missing means on. */
 	lessonMails?: boolean;
+	/** Path of the teacher's subscribed calendar, "/cal/<token>.ics"; "" or absent while off (R-138). */
+	calendarFeed?: string;
 }
 
 /** The logged-in account, or null when logged out. */
@@ -168,6 +170,14 @@ export const setAvatar = (avatar: string) =>
 /** Turns the account's lesson notification e-mails on or off (R-137). */
 export const setLessonMails = (on: boolean) =>
 	request<void>("PUT", "/api/account/lesson-mails", { on });
+
+/** Turns the subscribed calendar on with a new secret link (the old one stops working, R-138). */
+export const newCalendarFeed = () =>
+	request<{ calendarFeed: string }>("POST", "/api/account/calendar-feed", {});
+
+/** Turns the subscribed calendar off. */
+export const deleteCalendarFeed = () =>
+	request<void>("DELETE", "/api/account/calendar-feed");
 
 export const logout = () => request<void>("POST", "/api/logout", {});
 
