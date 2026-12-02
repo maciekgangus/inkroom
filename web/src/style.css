@@ -4086,7 +4086,7 @@ dialog.shortcuts-dialog::backdrop {
 	gap: 12px;
 }
 .shortcut-row button {
-	min-width: 96px;
+	min-width: 95px;
 	font-variant-numeric: tabular-nums;
 }
 .shortcut-row button.waiting {
@@ -6056,6 +6056,27 @@ dialog.shortcuts-dialog::backdrop {
 	--lesson-bg: color-mix(in srgb, var(--lesson) 16%, var(--surface));
 	--lesson-text: color-mix(in srgb, var(--lesson) 65%, var(--text));
 	-webkit-touch-callout: none;
+	-webkit-user-select: none;
+	user-select: none;
+}
+/* Lifted by a long press of a finger or pen (R-140): raised under the finger while it drags. */
+.cal-ev.is-lifted,
+.cal-block.is-lifted {
+	z-index: 5;
+	transform: scale(1.04);
+	box-shadow:
+		0 0 0 2px var(--lesson),
+		0 8px 20px rgb(0 0 0 / 0.22);
+	transition:
+		transform 0.12s ease-out,
+		box-shadow 0.12s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+	.cal-ev.is-lifted,
+	.cal-block.is-lifted {
+		transform: none;
+		transition: none;
+	}
 }
 .cal-c1 {
 	--lesson: #0d9488;
@@ -6155,9 +6176,13 @@ dialog.shortcuts-dialog::backdrop {
 	flex: 0 0 56px;
 	position: relative;
 }
+/* A day header and its column have the same minimum (border-box, despite the header's
+   padding), so they stay aligned when the week is wider than the screen; 95px fits a week
+   on an iPad in portrait. */
 .cal-time-col-head {
 	flex: 1;
-	min-width: 110px;
+	box-sizing: border-box;
+	min-width: 95px;
 	padding: 10px 8px;
 	border-left: 1px solid var(--border);
 	font-size: 13px;
@@ -6185,7 +6210,8 @@ dialog.shortcuts-dialog::backdrop {
 .cal-time-col {
 	position: relative;
 	flex: 1;
-	min-width: 110px;
+	box-sizing: border-box;
+	min-width: 95px;
 	border-left: 1px solid var(--border);
 	touch-action: pan-y;
 }
@@ -6501,7 +6527,7 @@ dialog.shortcuts-dialog::backdrop {
 	}
 	.cal-time-col,
 	.cal-time-col-head {
-		min-width: 96px;
+		min-width: 95px;
 	}
 }
 

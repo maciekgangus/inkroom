@@ -73,18 +73,21 @@ interface BlockPress {
 	x0: number;
 	y0: number;
 	moved: boolean;
+	/** Lifted by a long press of a finger or pen (R-140): no move opens the menu instead. */
+	touch?: boolean;
 }
 
-/** How long a finger or pen holds a block still to open its menu (iPad has no right click). */
+/** How long a finger or pen holds a block still to lift it (or open its menu; iPad has no right click). */
 const LONG_PRESS_MS = 500;
 /**
  * The week/day time grid (R-136): hour rows, lesson blocks positioned by time and split into
  * lanes when they overlap, a red "now" line on today. Click (or tap) on an empty slot creates
  * a one-hour lesson; dragging with the left mouse button selects a custom range. The teacher
  * drags a block to move it (the grab point stays under the pointer, 15-min snap, duration
- * kept) or its bottom edge to change the end. Right click, or a long press with a finger or
- * pen, opens the lesson menu. Touch scrolls the grid (`touch-action: pan-y`), so dragging is
- * mouse-only; on a tablet the time is changed in the details.
+ * kept) or its bottom edge to change the end. Right click opens the lesson menu. A finger or
+ * pen scrolls the grid (`touch-action: pan-y`); holding a block still lifts it (R-140), and
+ * then it drags like with the mouse (the grid stops scrolling until the finger lifts), or,
+ * released without moving, opens the lesson menu.
  */
 export function TimeGrid({
 	days,
@@ -108,6 +111,10 @@ export function TimeGrid({
 	const pressAt = useRef<{ x: number; y: number } | null>(null);
 	const press = useRef<BlockPress | null>(null);
 	const longPress = useRef<ReturnType<typeof setTimeout> | null>(null);
+	/** The block a finger or pen lifted (R-140), drawn raised. */
+	const [lifted, setLifted] = useState<number | null>(null);
+	/** The last press on a block was a finger or pen (Android also sends contextmenu then). */
+	const touchPress = useRef(false);
 	/** The click that ends a drag or a long press must not open the details. */
 	const swallowClick = useRef(false);
 	const bodyRef = useRef<HTMLDivElement>(null);
@@ -131,6 +138,7 @@ export function TimeGrid({
 			if (e.key === "Escape" && press.current) {
 				press.current = null;
 				setMove(null);
+				setLifted(null);
 			}
 		};
 		window.addEventListener("keydown", onKey);
@@ -138,6 +146,19 @@ export function TimeGrid({
 			window.removeEventListener("keydown", onKey);
 			stopLongPress();
 		};
+	}, []);
+
+	// A lifted block keeps the finger: the grid must not scroll under it (R-140). Only a
+	// non-passive touchmove listener can stop that, and the first move after a still hold is
+	// still cancelable, since no scroll has started.
+	useEffect(() => {
+		const el = scrollRef.current;
+		if (!el) return;
+		const onTouchMove = (e: TouchEvent) => {
+			if (press.current?.touch) e.preventDefault();
+		};
+		el.addEventListener("touchmove", onTouchMove, { passive: false });
+		return () => el.removeEventListener("touchmove", onTouchMove);
 	}, []);
 
 	const yOf = (clientY: number) => {
@@ -194,19 +215,45 @@ export function TimeGrid({
 		};
 	};
 
+	/** A press on block l (in the column of day) that moves or resizes it. */
+	const pressOn = (l: Lesson, day: Date, e: PointerEvent): BlockPress => {
+		const s = new Date(l.start);
+		const topMin = sameDay(s, day) ? s.getHours() * 60 + s.getMinutes() : 0;
+		const resize = (e.target as Element | null)?.closest?.(".cal-block-resize");
+		return {
+			lesson: l,
+			mode: resize ? "resize" : "move",
+			day,
+			grabMin: minutesAtY(yOf(e.clientY)) - topMin,
+			topMin,
+			x0: e.clientX,
+			y0: e.clientY,
+			moved: false,
+		};
+	};
+
 	const onBlockPointerDown = (l: Lesson, day: Date) => (e: PointerEvent) => {
 		// The block handles its own pointerdown; it must never reach the column's create-drag.
 		e.stopPropagation();
 		swallowClick.current = false;
+		touchPress.current = e.pointerType !== "mouse";
 		if (e.pointerType !== "mouse") {
-			// Finger or pen: a tap opens the details, holding still opens the menu.
+			// Finger or pen: a tap opens the details; holding still lifts the teacher's block
+			// to drag it (R-140), or opens the menu of a lesson the caller cannot move.
 			const { clientX: x, clientY: y } = e;
+			const grab = l.role === "teacher" ? pressOn(l, day, e) : null;
 			stopLongPress();
 			press.current = null;
 			longPress.current = setTimeout(() => {
 				longPress.current = null;
 				swallowClick.current = true;
-				onBlockMenu(l, x, y);
+				if (!grab) {
+					onBlockMenu(l, x, y);
+					return;
+				}
+				press.current = { ...grab, touch: true };
+				setLifted(l.id);
+				navigator.vibrate?.(10);
 			}, LONG_PRESS_MS);
 			pressAt.current = { x, y };
 			return;
@@ -217,19 +264,7 @@ export function TimeGrid({
 		if (typeof el.setPointerCapture === "function") {
 			el.setPointerCapture(e.pointerId);
 		}
-		const s = new Date(l.start);
-		const topMin = sameDay(s, day) ? s.getHours() * 60 + s.getMinutes() : 0;
-		const resize = (e.target as Element | null)?.closest?.(".cal-block-resize");
-		press.current = {
-			lesson: l,
-			mode: resize ? "resize" : "move",
-			day,
-			grabMin: minutesAtY(yOf(e.clientY)) - topMin,
-			topMin,
-			x0: e.clientX,
-			y0: e.clientY,
-			moved: false,
-		};
+		press.current = pressOn(l, day, e);
 	};
 
 	const onBlockPointerMove = (e: PointerEvent) => {
@@ -261,7 +296,12 @@ export function TimeGrid({
 		if (!p) return;
 		e.stopPropagation();
 		setMove(null);
-		if (!p.moved) return; // a plain click: the click handler opens the details
+		setLifted(null);
+		if (!p.moved) {
+			// Lifted and let go in place: the long press opens the lesson menu.
+			if (p.touch && commit) onBlockMenu(p.lesson, e.clientX, e.clientY);
+			return; // a plain click: the click handler opens the details
+		}
 		swallowClick.current = true;
 		if (!commit) return;
 		const t = target(p, e);
@@ -429,7 +469,7 @@ export function TimeGrid({
 									<button
 										type="button"
 										key={l.id}
-										class={`cal-block cal-ev-${l.status} ${personColor(l)}`}
+										class={`cal-block cal-ev-${l.status} ${personColor(l)}${lifted === l.id ? " is-lifted" : ""}`}
 										title={
 											l.role === "teacher"
 												? "Przeciągnij, aby przenieść; dolną krawędzią zmienisz długość"
@@ -453,9 +493,11 @@ export function TimeGrid({
 										onPointerUp={(e) => endPress(true, e)}
 										onPointerCancel={(e) => endPress(false, e)}
 										onContextMenu={(e) => {
-											// Right click: the lesson menu (iOS long press is handled above).
+											// Right click: the lesson menu. A long press with a finger is handled
+											// above (Android sends this too then: ignored, so no second menu).
 											e.preventDefault();
 											e.stopPropagation();
+											if (touchPress.current) return;
 											onBlockMenu(l, e.clientX, e.clientY);
 										}}
 									>

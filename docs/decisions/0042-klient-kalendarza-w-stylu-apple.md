@@ -27,4 +27,4 @@ Opcja 2 i wariant b.
 ## Konsekwencje
 - `web/src/calendar-page.tsx` znika, w `app.tsx` zmienia się jeden import. CLAUDE.md i `web/AGENTS.md` nie mówią już o tymczasowym kliencie bez testów.
 - Klient ma testy vitest (`grid.test.ts`, `time-grid.test.tsx`, `calendar-app.test.tsx`) i e2e iPad (`web/e2e/calendar.spec.ts`).
-- Zmiana długości i przenoszenie palcem na tablecie nie wchodzą: wymagałyby rezygnacji z przewijania siatki palcem po blokach. Jeśli korepetytor zacznie planować na iPadzie, wrócimy do tego z przytrzymaniem i przeciągnięciem.
+- Zmiana długości i przenoszenie palcem na tablecie nie wchodzą: wymagałyby rezygnacji z przewijania siatki palcem po blokach. Jeśli korepetytor zacznie planować na iPadzie, wrócimy do tego z przytrzymaniem i przeciągnięciem. (Zrobione w ADR 0045: przytrzymanie podnosi zajęcia, potem przeciąganie.)

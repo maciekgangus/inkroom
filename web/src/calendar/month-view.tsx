@@ -15,7 +15,7 @@ import {
 
 /** A press shorter than this many px is a click, not a drag. */
 const TAP_PX = 6;
-/** How long a finger or pen holds a chip still to open its menu (iPad has no right click). */
+/** How long a finger or pen holds a chip still to lift it (or open its menu; iPad has no right click). */
 const LONG_PRESS_MS = 500;
 
 interface Props {
@@ -38,8 +38,9 @@ interface Props {
 /**
  * The month grid (R-136): six weeks, event chips per day coloured per student, today marked
  * red. Click on an empty day creates a lesson, on a chip opens details; the teacher drags a
- * chip with the mouse to move the lesson to another day, keeping its time of day. Right click,
- * or a long press with a finger or pen, opens the lesson menu.
+ * chip with the mouse to move the lesson to another day, keeping its time of day. Right click
+ * opens the lesson menu. A finger or pen holding a chip still lifts it (R-140): then it drags
+ * like with the mouse, or, released without moving, opens the menu.
  */
 export function MonthView({
 	cursor,
@@ -64,7 +65,14 @@ export function MonthView({
 		x0: number;
 		y0: number;
 		moved: boolean;
+		/** Lifted by a long press of a finger or pen (R-140). */
+		touch?: boolean;
+		lesson: Lesson;
 	} | null>(null);
+	/** The chip a finger or pen lifted, drawn raised. */
+	const [lifted, setLifted] = useState<number | null>(null);
+	/** The last press on a chip was a finger or pen (Android also sends contextmenu then). */
+	const touchPress = useRef(false);
 	const sectionRef = useRef<HTMLElement>(null);
 	const longPress = useRef<{
 		timer: ReturnType<typeof setTimeout>;
@@ -84,6 +92,7 @@ export function MonthView({
 			if (e.key === "Escape" && moveRef.current) {
 				moveRef.current = null;
 				setMove(null);
+				setLifted(null);
 			}
 		};
 		window.addEventListener("keydown", onKey);
@@ -91,6 +100,17 @@ export function MonthView({
 			window.removeEventListener("keydown", onKey);
 			stopLongPress();
 		};
+	}, []);
+
+	// A lifted chip keeps the finger: the page must not scroll under it (R-140).
+	useEffect(() => {
+		const el = sectionRef.current;
+		if (!el) return;
+		const onTouchMove = (e: TouchEvent) => {
+			if (moveRef.current?.touch) e.preventDefault();
+		};
+		el.addEventListener("touchmove", onTouchMove, { passive: false });
+		return () => el.removeEventListener("touchmove", onTouchMove);
 	}, []);
 
 	/** Pointer position relative to the month section (for the ghost). */
@@ -136,17 +156,36 @@ export function MonthView({
 		// The chip handles its own pointerdown; never let it reach the day cell below.
 		e.stopPropagation();
 		swallowClick.current = false;
+		touchPress.current = e.pointerType !== "mouse";
 		if (e.pointerType !== "mouse") {
-			// Finger or pen: a tap opens the details, holding still opens the menu.
+			// Finger or pen: a tap opens the details; holding still lifts the teacher's chip
+			// to drag it (R-140), or opens the menu of a lesson the caller cannot move.
 			const { clientX: x, clientY: y } = e;
+			const p = posOf(e);
 			stopLongPress();
+			moveRef.current = null;
 			longPress.current = {
 				x,
 				y,
 				timer: setTimeout(() => {
 					longPress.current = null;
 					swallowClick.current = true;
-					onChipMenu(l, x, y);
+					if (l.role !== "teacher") {
+						onChipMenu(l, x, y);
+						return;
+					}
+					moveRef.current = {
+						id: l.id,
+						start: new Date(l.start),
+						end: new Date(l.end),
+						x0: p.x,
+						y0: p.y,
+						moved: false,
+						touch: true,
+						lesson: l,
+					};
+					setLifted(l.id);
+					navigator.vibrate?.(10);
 				}, LONG_PRESS_MS),
 			};
 			return;
@@ -165,6 +204,7 @@ export function MonthView({
 			x0: p.x,
 			y0: p.y,
 			moved: false,
+			lesson: l,
 		};
 	};
 
@@ -194,7 +234,12 @@ export function MonthView({
 		e.stopPropagation();
 		moveRef.current = null;
 		setMove(null);
-		if (!m.moved) return; // a plain click: the click handler opens the details
+		setLifted(null);
+		if (!m.moved) {
+			// Lifted and let go in place: the long press opens the lesson menu.
+			if (m.touch && commit) onChipMenu(m.lesson, e.clientX, e.clientY);
+			return; // a plain click: the click handler opens the details
+		}
 		swallowClick.current = true;
 		if (!commit) return;
 		const day = dayUnderPointer(e.clientX, e.clientY);
@@ -268,7 +313,7 @@ export function MonthView({
 										<button
 											type="button"
 											key={l.id}
-											class={`cal-ev cal-ev-${l.status} ${personColor(l)}`}
+											class={`cal-ev cal-ev-${l.status} ${personColor(l)}${lifted === l.id ? " is-lifted" : ""}`}
 											title={
 												l.role === "teacher"
 													? "Przeciągnij na inny dzień, aby przenieść"
@@ -288,6 +333,8 @@ export function MonthView({
 											onContextMenu={(e) => {
 												e.preventDefault();
 												e.stopPropagation();
+												// A finger's long press is handled above (Android sends this too).
+												if (touchPress.current) return;
 												onChipMenu(l, e.clientX, e.clientY);
 											}}
 										>

@@ -279,6 +279,121 @@ describe("TimeGrid left-button move and resize (R-136)", () => {
 		}
 	});
 
+	test("hold, then drag with a finger moves the lesson (R-140)", async () => {
+		vi.useFakeTimers();
+		try {
+			const { root, onMove, onBlockMenu, onLessonClick } = await renderGrid(
+				lesson(),
+			);
+			pointAtSecondColumn(root);
+			const block = root.querySelector(".cal-block") as HTMLElement;
+			const at = (y: number) => ({
+				pointerType: "touch",
+				clientX: 120,
+				clientY: y,
+			});
+			await act(async () => {
+				block.dispatchEvent(pe("pointerdown", at(yAt(10, 15))));
+				vi.advanceTimersByTime(600);
+			});
+			expect(block.classList.contains("is-lifted")).toBe(true);
+			await act(async () => {
+				block.dispatchEvent(pe("pointermove", at(yAt(12, 15))));
+				block.dispatchEvent(pe("pointermove", at(yAt(14, 15))));
+			});
+			expect(root.querySelector(".cal-drag")).not.toBeNull();
+			await act(async () => {
+				block.dispatchEvent(pe("pointerup", at(yAt(14, 15))));
+				block.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+			});
+			expect(onMove).toHaveBeenCalledWith(
+				7,
+				new Date(2026, 10, 3, 14, 0),
+				new Date(2026, 10, 3, 15, 0),
+			);
+			expect(onBlockMenu).not.toHaveBeenCalled();
+			expect(onLessonClick).not.toHaveBeenCalled();
+			expect(block.classList.contains("is-lifted")).toBe(false);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	test("only a lifted block stops the finger from scrolling the grid (R-140)", async () => {
+		vi.useFakeTimers();
+		try {
+			const { root } = await renderGrid(lesson());
+			const block = root.querySelector(".cal-block") as HTMLElement;
+			const touchmove = () => {
+				const e = new Event("touchmove", { bubbles: true, cancelable: true });
+				block.dispatchEvent(e);
+				return e.defaultPrevented;
+			};
+			const at = { pointerType: "touch", clientX: 120, clientY: yAt(10) };
+			await act(async () => {
+				block.dispatchEvent(pe("pointerdown", at));
+			});
+			expect(touchmove()).toBe(false); // not held long enough: the grid scrolls
+			await act(async () => {
+				vi.advanceTimersByTime(600);
+			});
+			expect(touchmove()).toBe(true);
+			await act(async () => {
+				block.dispatchEvent(pe("pointerup", at));
+			});
+			expect(touchmove()).toBe(false);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	test("a lesson the caller cannot move opens its menu on a long press (R-140)", async () => {
+		vi.useFakeTimers();
+		try {
+			const { root, onBlockMenu, onMove } = await renderGrid(lesson("student"));
+			pointAtSecondColumn(root);
+			const block = root.querySelector(".cal-block") as HTMLElement;
+			const at = (y: number) => ({
+				pointerType: "touch",
+				clientX: 120,
+				clientY: y,
+			});
+			await act(async () => {
+				block.dispatchEvent(pe("pointerdown", at(yAt(10))));
+				vi.advanceTimersByTime(600);
+			});
+			expect(onBlockMenu).toHaveBeenCalledOnce();
+			expect(block.classList.contains("is-lifted")).toBe(false);
+			await act(async () => {
+				block.dispatchEvent(pe("pointermove", at(yAt(13))));
+				block.dispatchEvent(pe("pointerup", at(yAt(13))));
+			});
+			expect(onMove).not.toHaveBeenCalled();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	test("the long-press context menu of Android does not open the menu twice (R-140)", async () => {
+		vi.useFakeTimers();
+		try {
+			const { root, onBlockMenu } = await renderGrid(lesson());
+			const block = root.querySelector(".cal-block") as HTMLElement;
+			const at = { pointerType: "touch", clientX: 120, clientY: yAt(10) };
+			await act(async () => {
+				block.dispatchEvent(pe("pointerdown", at));
+				vi.advanceTimersByTime(600);
+				block.dispatchEvent(
+					new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+				);
+				block.dispatchEvent(pe("pointerup", at));
+			});
+			expect(onBlockMenu).toHaveBeenCalledOnce();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	test("a finger that scrolls does not open the menu", async () => {
 		vi.useFakeTimers();
 		try {
