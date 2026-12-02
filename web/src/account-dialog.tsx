@@ -97,6 +97,7 @@ export function AccountDialog({
 	const [picking, setPicking] = useState(false);
 	const picture = avatarUrl(account.avatar);
 	const [confirm, setConfirm] = useState("");
+	const [lessonMails, setLessonMails] = useState(account.lessonMails !== false);
 	const dialog = useRef<HTMLDialogElement>(null);
 
 	// Open natively in the top layer so focus stays trapped, and return focus when unmounted.
@@ -157,6 +158,20 @@ export function AccountDialog({
 			onAvatar?.(avatar);
 			setPicking(false);
 		} catch (e) {
+			setError(api.errorMessage(e));
+		}
+	};
+	const toggleLessonMails = async (on: boolean) => {
+		setNote("");
+		setError("");
+		setLessonMails(on);
+		try {
+			await api.setLessonMails(on);
+			setNote(
+				on ? "E-maile o zajęciach włączone" : "E-maile o zajęciach wyłączone",
+			);
+		} catch (e) {
+			setLessonMails(!on);
 			setError(api.errorMessage(e));
 		}
 	};
@@ -299,6 +314,24 @@ export function AccountDialog({
 					</button>
 				</form>
 			)}
+			<div class="account-section">
+				<h3 class="account-label">Powiadomienia</h3>
+				<label class="account-check">
+					<input
+						type="checkbox"
+						name="lesson-mails"
+						checked={lessonMails}
+						onChange={(e) => void toggleLessonMails(e.currentTarget.checked)}
+					/>
+					<span>
+						E-maile o zajęciach
+						<small>
+							Nowe zajęcia, zmiany terminu, odwołania i przypomnienie dzień
+							wcześniej
+						</small>
+					</span>
+				</label>
+			</div>
 			{note && (
 				<p class="account-note">
 					<Icon name="check" />

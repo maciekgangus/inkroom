@@ -1282,6 +1282,16 @@ describe("App", () => {
 			);
 		});
 
+		test("the link from a lesson e-mail (/?konto) opens the account window (R-137)", async () => {
+			mockApi({
+				"GET /api/me": LOGGED_IN,
+				"GET /api/boards": { body: boards },
+			});
+			await mount({ path: "/", search: "?konto" });
+			await waitText("Powiadomienia");
+			expect(root.querySelector('input[name="lesson-mails"]')).not.toBeNull();
+		});
+
 		test("logging out returns to the login forms and clears preview cache", async () => {
 			localStorage.setItem(
 				"inkroom.preview.abc",

@@ -260,4 +260,45 @@ describe("AccountDialog (R-085)", () => {
 		});
 		expect(onClose).toHaveBeenCalledOnce();
 	});
+
+	test("lesson e-mails can be turned off and on, saved at once (R-137)", async () => {
+		await show();
+		const box = q<HTMLInputElement>(
+			'input[name="lesson-mails"]',
+		) as HTMLInputElement;
+		expect(box).not.toBeNull();
+		expect(box.checked).toBe(true); // on unless the account turned them off
+		await act(async () => {
+			// The test root is not in the document, so jsdom fires no change on click.
+			box.checked = false;
+			box.dispatchEvent(new Event("change", { bubbles: true }));
+			await new Promise((r) => setTimeout(r, 0));
+		});
+		const [url, init] = fetchMock.mock.calls.at(-1) as [string, RequestInit];
+		expect(url).toBe("/api/account/lesson-mails");
+		expect(init.method).toBe("PUT");
+		expect(JSON.parse(String(init.body))).toEqual({ on: false });
+		expect(box.checked).toBe(false);
+		expect(root.textContent).toContain("E-maile o zajęciach wyłączone");
+	});
+
+	test("an account that turned the lesson e-mails off sees the box unchecked (R-137)", async () => {
+		await act(async () =>
+			render(
+				<AccountDialog
+					account={{
+						email: "ann@example.com",
+						username: "ann",
+						lessonMails: false,
+					}}
+					onClose={onClose}
+					onDeleted={onDeleted}
+				/>,
+				root,
+			),
+		);
+		expect(q<HTMLInputElement>('input[name="lesson-mails"]')?.checked).toBe(
+			false,
+		);
+	});
 });

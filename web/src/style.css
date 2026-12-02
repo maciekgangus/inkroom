@@ -4158,6 +4158,30 @@ dialog.shortcuts-dialog::backdrop {
 	font-weight: 600;
 	color: var(--muted);
 }
+/* A setting switched by one checkbox, with a muted line under its name (R-137). */
+.account-check {
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
+	cursor: pointer;
+}
+.account-check input {
+	width: 18px;
+	height: 18px;
+	margin: 2px 0 0;
+	accent-color: var(--accent);
+	flex: none;
+}
+.account-check span {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	font-size: 14px;
+}
+.account-check small {
+	font-size: 12px;
+	color: var(--muted);
+}
 /* A dialog title, as in every other dialog (DESIGN.md: Title). */
 .account-title,
 .shortcuts-dialog h2 {
