@@ -92,6 +92,63 @@ const HOVER_HALO_PX = 11;
 const isFilled = (s: Stroke) =>
 	isFreehand(s) && s.dash !== "dashed" && s.dash !== "dotted";
 
+/**
+ * Half the line width perfect-freehand gives a point: the thinning eases it by the pressure
+ * (`size * (0.5 - thinning * (0.5 - pressure))`), before the tapers at the stroke's ends.
+ */
+const halfWidth = (size: number, thinning: number, pressure: number): number =>
+	thinning ? size * (0.5 - thinning * (0.5 - pressure)) : size / 2;
+
+/** perfect-freehand's pressure simulated from the speed, for a pointer without pressure. */
+const simulatedPressure = (
+	v: number,
+	distance: number,
+	size: number,
+): number => {
+	const r = Math.min(1, distance / size);
+	return Math.min(1, v + (Math.min(1, 1 - r) - v) * r * 0.275);
+};
+
+/**
+ * The incremental state of the local stroke being drawn (N-002). The growing stroke is painted
+ * tail by tail on the live layer — rebuilding its whole outline at every move (perfect-freehand
+ * over every point, so O(stroke length) per frame) is what made a long stroke stutter on a
+ * tablet, where the frame budget is tight and the pen reports at 120-240 Hz.
+ */
+interface LiveInc {
+	stroke: Stroke;
+	/** Options as `strokeOptions` gave them once per stroke (it is O(points) for the natural pen). */
+	size: number;
+	thinning: number;
+	streamline: number;
+	/** The natural pen tapers its ends by the length so far (R-037); recomputed per frame. */
+	natural: boolean;
+	/** Simulate the pressure from the speed (a mouse or a finger has none). */
+	simulate: boolean;
+	/** Kept points, smoothed as perfect-freehand's streamline pass does, with running length and half width. */
+	kept: { p: [number, number]; b: number; h: number }[];
+	/** The last kept point (raw points are smoothed towards it). */
+	last: [number, number];
+	/** Running length of the kept points. */
+	run: number;
+	/** Whether a point past the streamline distance was kept (it latches, as in perfect-freehand). */
+	started: boolean;
+	/** The pressure value the simulation runs from (the previous kept point's). */
+	vSim: number;
+	/** The first raw pressure, to tell a uniform one (simulated) from a varying one. */
+	p0: number;
+	/** Raw points consumed so far. */
+	raw: number;
+	/** The last kept point already painted on the live layer (its index in `kept`). */
+	painted: number;
+	/**
+	 * True once the initial full paint drew the stroke past the streamline start zone and (for
+	 * the natural pen) past the length where both tapers reach their full size, so future
+	 * additions only grow width monotonically and need no `destination-out` erase.
+	 */
+	ready: boolean;
+}
+
 /** The path a freehand stroke runs along, smoothed through the midpoints of its samples. */
 function centerline(s: Stroke): Path2D | null {
 	const pts = s.points;
@@ -777,8 +834,19 @@ export class CanvasRenderer implements Renderer {
 	private painted = new Map<string, SpaceCam>();
 	private spaceTimer: ReturnType<typeof setTimeout> | null = null;
 	private spaceFrameAt = 0;
-	/** Repaints asked for since the last frame; they are merged into one per frame. */
-	private pending = { bg: false, committed: false, live: false };
+	/**
+	 * Repaints asked for since the last frame; they are merged into one per frame. `liveFull`
+	 * says the live layer needs a full repaint (something else on it changed); a growing local
+	 * stroke alone does not — then only its new tail is painted (paintLiveTail).
+	 */
+	private pending = {
+		bg: false,
+		committed: false,
+		live: false,
+		liveFull: false,
+	};
+	/** The incremental state of the local stroke in progress (null when not drawn incrementally). */
+	private inc: LiveInc | null = null;
 	private bgShown: {
 		k: number;
 		w: number;
@@ -874,10 +942,18 @@ export class CanvasRenderer implements Renderer {
 
 	/** Sets our own unfinished stroke (null when finished). */
 	drawLive(stroke: Stroke | null): void {
+		// The same stroke only growing needs no full repaint of the live layer: its tail is
+		// enough (paintLiveTail). Anything else — a new stroke, a shape, a finished one — repaints.
+		const grows =
+			stroke !== null &&
+			stroke === this.local &&
+			this.inc !== null &&
+			this.inc.stroke === stroke &&
+			!stroke.kind &&
+			isFilled(stroke);
 		this.local = stroke;
-		// Once per frame: a pen can report several moves in one frame, and each paint builds the
-		// outline of the whole stroke again.
-		this.schedule(false, true);
+		// Once per frame at most: a pen can report several moves in one frame.
+		this.schedule(false, true, false, !grows);
 	}
 
 	/** Shows the selection frame, corner handles and rotation handle (null hides them). */
@@ -1114,10 +1190,16 @@ export class CanvasRenderer implements Renderer {
 	}
 
 	/** Asks for a repaint of the layers; all the asks of one frame are served together. */
-	private schedule(committed: boolean, live: boolean, bg = false): void {
+	private schedule(
+		committed: boolean,
+		live: boolean,
+		bg = false,
+		liveFull = true,
+	): void {
 		this.pending.bg ||= bg;
 		this.pending.committed ||= committed;
 		this.pending.live ||= live;
+		this.pending.liveFull ||= liveFull;
 		if (this.raf) return;
 		if (typeof requestAnimationFrame !== "function") {
 			this.flush();
@@ -1130,15 +1212,21 @@ export class CanvasRenderer implements Renderer {
 	}
 
 	private flush(): void {
-		const { bg, committed, live } = this.pending;
-		this.pending = { bg: false, committed: false, live: false };
+		const { bg, committed, live, liveFull } = this.pending;
+		this.pending = {
+			bg: false,
+			committed: false,
+			live: false,
+			liveFull: false,
+		};
 		if (bg || committed) this.paintBg(bg);
 		if (committed) {
 			this.paintCommitted();
 			this.settled("committed");
 		}
 		if (live) {
-			this.paintLive();
+			if (!liveFull && this.canGrowTail()) this.paintLiveTail();
+			else this.paintLive();
 			this.settled("live");
 		}
 	}
@@ -1706,12 +1794,27 @@ export class CanvasRenderer implements Renderer {
 		const ctx = this.live;
 		if (!ctx) return;
 		this.begin(ctx);
+		// When a translucent local freehand stroke (highlighter) is the only thing on the live
+		// layer, paint it opaque into the buffer and apply its opacity on the canvas element via
+		// CSS. Incremental tail paints can then overlap purely with `source-over` without darkening
+		// overlaps or creating `destination-out` anti-aliasing seams.
+		const layerOpacity =
+			this.isLocalAlone() &&
+			this.local !== null &&
+			!this.local.kind &&
+			isFilled(this.local) &&
+			this.local.opacity !== undefined;
+		const nextOpacity = layerOpacity ? String(this.local?.opacity) : "";
+		if ((this.liveCanvas.style.opacity ?? "") !== nextOpacity)
+			this.liveCanvas.style.opacity = nextOpacity;
 		if (this.spaces.size) this.paintSpaces(ctx);
 		// Unfinished elements keep changing, so their paths are not cached.
 		for (const s of [...this.remote, ...(this.local ? [this.local] : [])]) {
+			const drawn =
+				layerOpacity && s === this.local ? { ...s, opacity: undefined } : s;
 			drawElement(
 				ctx,
-				s,
+				drawn,
 				elementPath(s),
 				this.ink(s.color),
 				fillOf(s, (c) => this.ink(c)),
@@ -1737,6 +1840,270 @@ export class CanvasRenderer implements Renderer {
 		if (this.marquee) this.drawMarquee(ctx, this.marquee);
 		if (this.lasso) this.drawLasso(ctx, this.lasso);
 		this.drawLasers(ctx);
+		// The whole local stroke is on the layer now: a stroke that grows on can go on tail by tail.
+		this.resetInc();
+	}
+
+	/** True when `this.local` is the only element/overlay present on `canvas#live`. */
+	private isLocalAlone(): boolean {
+		return !!(
+			this.local &&
+			this.remote.length === 0 &&
+			this.spaces.size === 0 &&
+			!this.spaceOverlay &&
+			!this.drag &&
+			!this.hover &&
+			this.highlight.length === 0 &&
+			!this.endpoints &&
+			!this.vertices &&
+			!this.adjust &&
+			!this.selection &&
+			!this.marquee &&
+			!this.lasso &&
+			this.lasers.length === 0
+		);
+	}
+
+	/** True when the local stroke may be painted tail by tail this frame (alone on layer, unmoved view). */
+	private canGrowTail(): boolean {
+		const v = this.viewport;
+		const s = this.shown.live;
+		return !!(
+			this.isLocalAlone() &&
+			this.local &&
+			this.inc &&
+			this.inc.stroke === this.local &&
+			!this.local.kind &&
+			isFilled(this.local) &&
+			s.x === v.x &&
+			s.y === v.y &&
+			s.k === v.scale
+		);
+	}
+
+	/** Rebuilds the incremental state from the local stroke's points (after a full live paint). */
+	private resetInc(): void {
+		const s = this.local;
+		if (!this.isLocalAlone() || !s || s.kind || !isFilled(s)) {
+			this.inc = null;
+			return;
+		}
+		const opts = strokeOptions(s);
+		const inc: LiveInc = {
+			stroke: s,
+			size: opts.size ?? s.size,
+			thinning: opts.thinning ?? 0,
+			streamline: opts.streamline ?? 0.5,
+			natural: s.dash === "natural",
+			simulate: !!opts.simulatePressure,
+			kept: [],
+			last: [0, 0],
+			run: 0,
+			started: false,
+			vSim: 0.5,
+			p0: 0,
+			raw: 0,
+			painted: -1,
+			ready: false,
+		};
+		this.inc = inc;
+		this.consumeLive(inc);
+		if (this.inc !== inc) return;
+		inc.painted = inc.kept.length - 1;
+		inc.ready = inc.started && (!inc.natural || inc.run >= inc.size * 7);
+	}
+
+	/**
+	 * Consumes the raw points not seen yet into `inc`, smoothing and thinning them the way
+	 * perfect-freehand's streamline pass does, so the live tail matches the committed outline.
+	 * Sets `this.inc` to null when the pressure turns out not uniform (then no pressure is
+	 * simulated and the caller must repaint in full).
+	 */
+	private consumeLive(inc: LiveInc): void {
+		const pts = inc.stroke.points;
+		const n = pts.length;
+		const sF = 0.15 + (1 - inc.streamline) * 0.85;
+		for (let i = inc.raw; i < n; i++) {
+			const x = pts[i][0];
+			const y = pts[i][1];
+			const p = pts[i][2];
+			if (i === 0) {
+				inc.p0 = p;
+				inc.last = [x, y];
+				inc.vSim = p;
+				inc.kept.push({
+					p: [x, y],
+					b: 0,
+					h: halfWidth(inc.size, inc.thinning, p),
+				});
+				inc.raw = 1;
+				continue;
+			}
+			if (inc.simulate && Math.abs(p - inc.p0) >= 0.01) {
+				this.inc = null; // not uniform after all: perfect-freehand would use the raw pressure
+				return;
+			}
+			const tx = inc.last[0] + (x - inc.last[0]) * sF;
+			const ty = inc.last[1] + (y - inc.last[1]) * sF;
+			inc.raw = i + 1;
+			if (tx === inc.last[0] && ty === inc.last[1]) continue;
+			const d = Math.hypot(tx - inc.last[0], ty - inc.last[1]);
+			inc.run += d;
+			if (!inc.started && inc.run < inc.size) continue;
+			inc.started = true;
+			const pr = inc.simulate ? simulatedPressure(inc.vSim, d, inc.size) : p;
+			inc.vSim = pr;
+			inc.kept.push({
+				p: [tx, ty],
+				b: inc.run,
+				h: halfWidth(inc.size, inc.thinning, pr),
+			});
+			inc.last = [tx, ty];
+		}
+	}
+
+	/**
+	 * Paints only the new tail of the local stroke on the live layer, leaving the ink already
+	 * there: O(new points) per frame instead of O(whole stroke). Runs only once `inc.ready` is
+	 * true (so tapers have settled and widths only increase monotonically), painting purely with
+	 * `source-over` (translucent strokes use `liveCanvas.style.opacity`).
+	 */
+	private paintLiveTail(): void {
+		const ctx = this.live;
+		const inc = this.inc;
+		if (!ctx || !inc) return;
+		this.consumeLive(inc);
+		if (this.inc !== inc) {
+			this.paintLive(); // the pressure was not uniform: repaint in full instead
+			return;
+		}
+		if (!inc.ready) {
+			this.paintLive();
+			return;
+		}
+		const kept = inc.kept;
+		const n = kept.length;
+		if (n < 2 || n - 1 <= inc.painted) return;
+		const s = inc.stroke;
+		// The tapers as perfect-freehand computes them for the length so far (R-037).
+		const F = inc.run;
+		const size = inc.size;
+		const tapered = inc.natural && F >= size * 3;
+		const startTaper = tapered ? Math.min(size * 2.5, F * 0.4) : 0;
+		const endTaper = tapered ? Math.min(size * 4, F * 0.6) : 0;
+		const hw = (b: number, h: number): number => {
+			let f = 1;
+			if (b < startTaper) {
+				const e = b / startTaper;
+				f = Math.min(f, e * (2 - e));
+			}
+			if (F - b < endTaper) {
+				const e = (F - b) / endTaper;
+				f = Math.min(f, 1 - (1 - e) ** 3);
+			}
+			return Math.max(0.01, h * f);
+		};
+		// Start before anything the previous frame's end taper could have narrowed (`F_old`), so a
+		// large coalesced burst re-widens the whole old tail without leaving a narrow neck.
+		const fOld = kept[inc.painted].b;
+		let j = inc.painted;
+		while (j > 0 && kept[j].b > fOld - (endTaper + size * 2)) j--;
+		const from = Math.max(0, j - 1);
+		const segDir = (i: number): [number, number] => {
+			const dx = kept[i + 1].p[0] - kept[i].p[0];
+			const dy = kept[i + 1].p[1] - kept[i].p[1];
+			const len = Math.hypot(dx, dy) || 1;
+			return [dx / len, dy / len];
+		};
+		// The tail as one polygon: the left side directly in `poly`, around the 180-degree tip
+		// cap, the right side back (and the 180-degree start cap when `from === 0`).
+		const poly: [number, number][] = [];
+		const right: [number, number][] = [];
+		for (let k = from; k < n; k++) {
+			const h = hw(kept[k].b, kept[k].h);
+			if (k > 0 && k < n - 1) {
+				const [ux1, uy1] = segDir(k - 1);
+				const [ux2, uy2] = segDir(k);
+				if (ux1 * ux2 + uy1 * uy2 <= 0) {
+					// Corner >= 90 deg (including 180 deg hairpin): sweep a round cap around the
+					// vertex on both sides so left and right ribbons never cross or pinch.
+					const aStart = Math.atan2(ux1, -uy1);
+					for (let step = 0; step <= 8; step++) {
+						const t = step / 8;
+						const aL = aStart - Math.PI * t;
+						const aR = aStart - Math.PI + Math.PI * t;
+						poly.push([
+							kept[k].p[0] + Math.cos(aL) * h,
+							kept[k].p[1] + Math.sin(aL) * h,
+						]);
+						right.push([
+							kept[k].p[0] + Math.cos(aR) * h,
+							kept[k].p[1] + Math.sin(aR) * h,
+						]);
+					}
+					continue;
+				}
+				const bx = ux1 + ux2;
+				const by = uy1 + uy2;
+				const bl = Math.hypot(bx, by) || 1;
+				const nx = -by / bl;
+				const ny = bx / bl;
+				poly.push([kept[k].p[0] + nx * h, kept[k].p[1] + ny * h]);
+				right.push([kept[k].p[0] - nx * h, kept[k].p[1] - ny * h]);
+				continue;
+			}
+			const [ux, uy] = k === 0 ? segDir(0) : segDir(n - 2);
+			const nx = -uy;
+			const ny = ux;
+			poly.push([kept[k].p[0] + nx * h, kept[k].p[1] + ny * h]);
+			right.push([kept[k].p[0] - nx * h, kept[k].p[1] - ny * h]);
+		}
+		// Tip cap: full 180-degree semicircle from left[n-1] (a0) through travel direction to
+		// right[n-1] (a0 - pi).
+		const [uxEnd, uyEnd] = segDir(n - 2);
+		const a0 = Math.atan2(uxEnd, -uyEnd);
+		const hTip = hw(kept[n - 1].b, kept[n - 1].h);
+		for (let k = 1; k < 8; k++) {
+			const a = a0 - (Math.PI * k) / 8;
+			poly.push([
+				kept[n - 1].p[0] + Math.cos(a) * hTip,
+				kept[n - 1].p[1] + Math.sin(a) * hTip,
+			]);
+		}
+		for (let k = right.length - 1; k >= 0; k--) poly.push(right[k]);
+		if (from === 0) {
+			// Start cap: full 180-degree semicircle from right[0] (b0 - pi) around the back to
+			// left[0] (b0).
+			const [uxStart, uyStart] = segDir(0);
+			const b0 = Math.atan2(uxStart, -uyStart);
+			const h0 = hw(0, kept[0].h);
+			for (let k = 1; k < 8; k++) {
+				const a = b0 - Math.PI - (Math.PI * k) / 8;
+				poly.push([
+					kept[0].p[0] + Math.cos(a) * h0,
+					kept[0].p[1] + Math.sin(a) * h0,
+				]);
+			}
+		}
+		const dpr = window.devicePixelRatio || 1;
+		const { scale, x: vx, y: vy } = this.viewport;
+		ctx.setTransform(
+			dpr * scale,
+			0,
+			0,
+			dpr * scale,
+			-vx * scale * dpr,
+			-vy * scale * dpr,
+		);
+		const path = new Path2D();
+		path.moveTo(poly[0][0], poly[0][1]);
+		for (let k = 1; k < poly.length; k++) path.lineTo(poly[k][0], poly[k][1]);
+		path.closePath();
+		ctx.globalCompositeOperation = "source-over";
+		ctx.globalAlpha = 1;
+		ctx.fillStyle = this.ink(s.color);
+		ctx.fill(path);
+		inc.painted = kept.length - 1;
 	}
 
 	/**
