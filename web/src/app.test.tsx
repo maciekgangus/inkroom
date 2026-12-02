@@ -1272,6 +1272,26 @@ describe("App", () => {
 			expect(root.querySelector('a[href="/calendar"]')).toBeNull();
 		});
 
+		test("asks for the upcoming lessons above the boards for a teacher only (R-139)", async () => {
+			const asked = (calls: unknown[][]) =>
+				calls.some(([p]) => String(p).startsWith("/api/calendar?"));
+			let api = mockApi({
+				"GET /api/me": LOGGED_IN,
+				"GET /api/boards": { body: boards },
+			});
+			await mount({ path: "/" });
+			await waitText("Matma");
+			expect(asked(api.fn.mock.calls)).toBe(false);
+			render(null, root);
+			api = mockApi({
+				"GET /api/me": TEACHER,
+				"GET /api/boards": { body: boards },
+			});
+			await mount({ path: "/" });
+			await waitText("Matma");
+			expect(asked(api.fn.mock.calls)).toBe(true);
+		});
+
 		test("sends an account that is not a teacher away from the calendar (R-135)", async () => {
 			const api = mockApi({ "GET /api/me": LOGGED_IN });
 			const navigate = vi.fn();
@@ -1280,6 +1300,16 @@ describe("App", () => {
 			expect(api.fn.mock.calls.map(([p]) => p)).not.toContainEqual(
 				expect.stringContaining("/api/calendar"),
 			);
+		});
+
+		test("the link from a lesson e-mail (/?konto) opens the account window (R-137)", async () => {
+			mockApi({
+				"GET /api/me": LOGGED_IN,
+				"GET /api/boards": { body: boards },
+			});
+			await mount({ path: "/", search: "?konto" });
+			await waitText("Powiadomienia");
+			expect(root.querySelector('input[name="lesson-mails"]')).not.toBeNull();
 		});
 
 		test("logging out returns to the login forms and clears preview cache", async () => {

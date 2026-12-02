@@ -3,7 +3,7 @@ import { syncAccountShortcuts } from "./account-shortcuts";
 import * as api from "./api";
 import { AuthForms, RegisterPage } from "./auth-forms";
 import { BoardView, newId } from "./board-view";
-import { CalendarPage } from "./calendar-page";
+import { CalendarApp } from "./calendar/calendar-app";
 import { FeedbackButton } from "./feedback-button";
 import { ADMIN_NAME, isReservedName } from "./names";
 import { Panel } from "./panel";
@@ -132,7 +132,7 @@ function Calendar({ navigate }: { navigate: (to: string) => void }) {
 	}, [denied]);
 
 	if (!account?.teacher) return null;
-	return <CalendarPage navigate={navigate} />;
+	return <CalendarApp navigate={navigate} />;
 }
 
 function Home({
@@ -161,6 +161,7 @@ function Home({
 			navigate={navigate}
 			onLogout={() => setAccount(null)}
 			onAccount={setAccount}
+			openAccount={new URLSearchParams(search).has("konto")}
 		/>
 	);
 }

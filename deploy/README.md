@@ -451,6 +451,18 @@ Kolejność ma znaczenie: tag `:stable` musi istnieć, zanim produkcja zacznie g
 2. Na VM produkcji: `INKROOM_TAG=stable` w `~/workdir/.env`, potem `sudo systemctl start inkroom-update.service` (ma być `already up to date` albo `updated to …:stable`, ta sama wersja).
 3. Agent produkcji: skopiuj nowy `deploy/agent/` i `docker compose up -d` w nim (etykieta `env=prod`).
 
+## 14. E-maile o zajęciach przez Resend (R-137, ADR 0043)
+
+Raz, w przeglądarce: konto na <https://resend.com>, **Domains → Add domain** (np. `lesniakmaciek.dev`), rekordy DNS z Resend dopisane w Cloudflare (SPF, DKIM), poczekaj na „Verified”. **API Keys → Create** z uprawnieniem „Sending access” tylko do tej domeny. Do `.env` na homelabie:
+
+```
+RESEND_API_KEY=re_...
+RESEND_FROM=Inkroom <lekcje@lesniakmaciek.dev>
+PUBLIC_URL=https://inkroom.lesniakmaciek.dev
+```
+
+`RESEND_FROM` musi być adresem w zweryfikowanej domenie; klucz bez nadawcy zatrzymuje start aplikacji. `PUBLIC_URL` daje linki w e-mailach (tablica zajęć, ustawienia konta); bez niego e-maile idą bez linków. Bez `RESEND_API_KEY` e-maile są wyłączone (w logu „lesson notification e-mails are off”). Błędy wysyłki są tylko w logu („lesson e-mail not sent”), nie psują kalendarza.
+
 ## Gdy coś nie działa
 
 | Objaw | Co sprawdzić |

@@ -51,6 +51,7 @@ import { PersonPopover, type PersonPopoverAction } from "./person-popover";
 import { forgetPreviews } from "./preview-cache";
 import { Segmented } from "./segmented";
 import { ThemeToggle } from "./theme";
+import { UpcomingLessons } from "./upcoming-lessons";
 import { versionWatch } from "./version";
 
 const VIEW_KEY = "inkroom.boardView";
@@ -154,14 +155,22 @@ interface Props {
 	onLogout: () => void;
 	/** The account changed in the account window (its picture, R-111). */
 	onAccount?: (account: Account) => void;
+	/** Open the account window at once: the "?konto" link of the lesson e-mails (R-137). */
+	openAccount?: boolean;
 }
 
 /**
  * The logged-in user's Quiet Desk home: left folder/label navigation, always-visible search,
  * folded filters/sort/grouping, calm cards with double-click rename and overflow menu, and toasts.
  */
-export function Panel({ account, navigate, onLogout, onAccount }: Props) {
-	const [accountOpen, setAccountOpen] = useState(false);
+export function Panel({
+	account,
+	navigate,
+	onLogout,
+	onAccount,
+	openAccount = false,
+}: Props) {
+	const [accountOpen, setAccountOpen] = useState(openAccount);
 	const [owned, setOwned] = useState<BoardSummary[] | null>(null);
 	const [visited, setVisited] = useState<BoardSummary[]>([]);
 	const [folders, setFolders] = useState<BoardFolder[]>([]);
@@ -1237,9 +1246,14 @@ export function Panel({ account, navigate, onLogout, onAccount }: Props) {
 			{accountOpen && (
 				<AccountDialog
 					account={account}
-					onClose={() => setAccountOpen(false)}
+					onClose={() => {
+						setAccountOpen(false);
+						// Drop "?konto" so a refresh does not open the window again.
+						if (openAccount) history.replaceState(null, "", location.pathname);
+					}}
 					onDeleted={onLogout}
 					onAvatar={(avatar) => onAccount?.({ ...account, avatar })}
+					onFeed={(calendarFeed) => onAccount?.({ ...account, calendarFeed })}
 				/>
 			)}
 			{folderDialog.open && (
@@ -1545,6 +1559,8 @@ export function Panel({ account, navigate, onLogout, onAccount }: Props) {
 							{creating ? "Tworzenie…" : "Utwórz tablicę"}
 						</button>
 					</form>
+
+					{account.teacher && <UpcomingLessons navigate={navigate} />}
 
 					{/* Always-visible search + compact view/filter controls */}
 					<div class="workspace-bar">

@@ -80,6 +80,7 @@ export function AccountDialog({
 	onClose,
 	onDeleted,
 	onAvatar,
+	onFeed,
 }: {
 	account: Account;
 	onClose: () => void;
@@ -87,6 +88,8 @@ export function AccountDialog({
 	onDeleted: () => void;
 	/** Called with the picture once it is saved ("" for none, R-111). */
 	onAvatar?: (avatar: string) => void;
+	/** Called with the subscribed calendar's new path ("" when turned off, R-138). */
+	onFeed?: (path: string) => void;
 }) {
 	const hasPassword = account.hasPassword !== false;
 	const [current, setCurrent] = useState("");
@@ -97,6 +100,8 @@ export function AccountDialog({
 	const [picking, setPicking] = useState(false);
 	const picture = avatarUrl(account.avatar);
 	const [confirm, setConfirm] = useState("");
+	const [lessonMails, setLessonMails] = useState(account.lessonMails !== false);
+	const [feed, setFeed] = useState(account.calendarFeed ?? "");
 	const dialog = useRef<HTMLDialogElement>(null);
 
 	// Open natively in the top layer so focus stays trapped, and return focus when unmounted.
@@ -158,6 +163,43 @@ export function AccountDialog({
 			setPicking(false);
 		} catch (e) {
 			setError(api.errorMessage(e));
+		}
+	};
+	const toggleLessonMails = async (on: boolean) => {
+		setNote("");
+		setError("");
+		setLessonMails(on);
+		try {
+			await api.setLessonMails(on);
+			setNote(
+				on ? "E-maile o zajęciach włączone" : "E-maile o zajęciach wyłączone",
+			);
+		} catch (e) {
+			setLessonMails(!on);
+			setError(api.errorMessage(e));
+		}
+	};
+	const changeFeed = async (on: boolean) => {
+		setNote("");
+		setError("");
+		try {
+			const path = on ? (await api.newCalendarFeed()).calendarFeed : "";
+			if (!on) await api.deleteCalendarFeed();
+			setFeed(path);
+			onFeed?.(path);
+			if (!on) setNote("Subskrypcja wyłączona");
+		} catch (e) {
+			setError(api.errorMessage(e));
+		}
+	};
+	const copyFeed = async () => {
+		setNote("");
+		setError("");
+		try {
+			await navigator.clipboard.writeText(location.origin + feed);
+			setNote("Link skopiowany");
+		} catch {
+			setError("Nie udało się skopiować, zaznacz link i skopiuj go ręcznie");
 		}
 	};
 	const remove = async () => {
@@ -298,6 +340,76 @@ export function AccountDialog({
 						Zmień hasło
 					</button>
 				</form>
+			)}
+			<div class="account-section">
+				<h3 class="account-label">Powiadomienia</h3>
+				<label class="account-check">
+					<input
+						type="checkbox"
+						name="lesson-mails"
+						checked={lessonMails}
+						onChange={(e) => void toggleLessonMails(e.currentTarget.checked)}
+					/>
+					<span>
+						E-maile o zajęciach
+						<small>
+							Nowe zajęcia, zmiany terminu, odwołania i przypomnienie dzień
+							wcześniej
+						</small>
+					</span>
+				</label>
+			</div>
+			{account.teacher && (
+				<div class="account-section">
+					<h3 class="account-label">Kalendarz w telefonie</h3>
+					<p class="feed-hint">
+						Zajęcia same pojawią się w kalendarzu telefonu lub komputera
+						(iPhone, Android, Google, Outlook) i będą się odświeżać.
+					</p>
+					{feed ? (
+						<>
+							<input
+								class="feed-link"
+								name="calendar-feed"
+								aria-label="Link do subskrypcji kalendarza"
+								readOnly
+								value={location.origin + feed}
+								onFocus={(e) => e.currentTarget.select()}
+							/>
+							<div class="feed-actions">
+								<a
+									class="primary feed-add"
+									href={`webcal://${location.host}${feed}`}
+								>
+									<Icon name="calendar" />
+									Dodaj do kalendarza
+								</a>
+								<button type="button" onClick={() => void copyFeed()}>
+									Kopiuj link
+								</button>
+								<button type="button" onClick={() => void changeFeed(true)}>
+									Nowy link
+								</button>
+								<button type="button" onClick={() => void changeFeed(false)}>
+									Wyłącz
+								</button>
+							</div>
+							<p class="feed-hint">
+								Link jest tajny: kto go ma, widzi Twoje zajęcia. „Nowy link”
+								unieważnia poprzedni. W Kalendarzu Google wklej go w „Inne
+								kalendarze”, „Z adresu URL”.
+							</p>
+						</>
+					) : (
+						<button
+							type="button"
+							class="feed-on"
+							onClick={() => void changeFeed(true)}
+						>
+							Włącz subskrypcję
+						</button>
+					)}
+				</div>
 			)}
 			{note && (
 				<p class="account-note">

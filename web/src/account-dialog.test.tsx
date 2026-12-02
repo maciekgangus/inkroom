@@ -260,4 +260,136 @@ describe("AccountDialog (R-085)", () => {
 		});
 		expect(onClose).toHaveBeenCalledOnce();
 	});
+
+	test("lesson e-mails can be turned off and on, saved at once (R-137)", async () => {
+		await show();
+		const box = q<HTMLInputElement>(
+			'input[name="lesson-mails"]',
+		) as HTMLInputElement;
+		expect(box).not.toBeNull();
+		expect(box.checked).toBe(true); // on unless the account turned them off
+		await act(async () => {
+			// The test root is not in the document, so jsdom fires no change on click.
+			box.checked = false;
+			box.dispatchEvent(new Event("change", { bubbles: true }));
+			await new Promise((r) => setTimeout(r, 0));
+		});
+		const [url, init] = fetchMock.mock.calls.at(-1) as [string, RequestInit];
+		expect(url).toBe("/api/account/lesson-mails");
+		expect(init.method).toBe("PUT");
+		expect(JSON.parse(String(init.body))).toEqual({ on: false });
+		expect(box.checked).toBe(false);
+		expect(root.textContent).toContain("E-maile o zajęciach wyłączone");
+	});
+
+	test("an account that turned the lesson e-mails off sees the box unchecked (R-137)", async () => {
+		await act(async () =>
+			render(
+				<AccountDialog
+					account={{
+						email: "ann@example.com",
+						username: "ann",
+						lessonMails: false,
+					}}
+					onClose={onClose}
+					onDeleted={onDeleted}
+				/>,
+				root,
+			),
+		);
+		expect(q<HTMLInputElement>('input[name="lesson-mails"]')?.checked).toBe(
+			false,
+		);
+	});
+	describe("phone calendar subscription (R-138)", () => {
+		const press = async (label: string) =>
+			act(async () => {
+				byText(label)?.click();
+				await new Promise((r) => setTimeout(r, 0));
+			});
+		const showTeacher = async (calendarFeed = "", onFeed = vi.fn()) => {
+			await act(async () =>
+				render(
+					<AccountDialog
+						account={{
+							email: "ann@example.com",
+							username: "ann",
+							teacher: true,
+							calendarFeed,
+						}}
+						onClose={onClose}
+						onDeleted={onDeleted}
+						onFeed={onFeed}
+					/>,
+					root,
+				),
+			);
+			return onFeed;
+		};
+
+		test("is not offered to an account without the teacher role", async () => {
+			await show();
+			expect(root.textContent).not.toContain("Kalendarz w telefonie");
+		});
+
+		test("turning it on shows the link with webcal and https forms", async () => {
+			fetchMock.mockImplementation(
+				async () =>
+					new Response(JSON.stringify({ calendarFeed: "/cal/abc.ics" }), {
+						status: 200,
+						headers: { "Content-Type": "application/json" },
+					}),
+			);
+			const onFeed = await showTeacher();
+			expect(root.textContent).toContain("Kalendarz w telefonie");
+			await press("Włącz subskrypcję");
+			const [url, init] = fetchMock.mock.calls.at(-1) as [string, RequestInit];
+			expect(url).toBe("/api/account/calendar-feed");
+			expect(init.method).toBe("POST");
+			expect(onFeed).toHaveBeenCalledWith("/cal/abc.ics");
+			const link = q<HTMLInputElement>('input[name="calendar-feed"]');
+			expect(link?.value).toBe(`${location.origin}/cal/abc.ics`);
+			const add = q<HTMLAnchorElement>("a.feed-add");
+			expect(add?.getAttribute("href")).toBe(
+				`webcal://${location.host}/cal/abc.ics`,
+			);
+		});
+
+		test("a new link replaces the old one and off removes it", async () => {
+			fetchMock.mockImplementation(async (_url: string, init: RequestInit) =>
+				init.method === "DELETE"
+					? new Response(null, { status: 204 })
+					: new Response(JSON.stringify({ calendarFeed: "/cal/new.ics" }), {
+							status: 200,
+							headers: { "Content-Type": "application/json" },
+						}),
+			);
+			const onFeed = await showTeacher("/cal/old.ics");
+			expect(
+				q<HTMLInputElement>('input[name="calendar-feed"]')?.value,
+			).toContain("/cal/old.ics");
+			await press("Nowy link");
+			expect(
+				q<HTMLInputElement>('input[name="calendar-feed"]')?.value,
+			).toContain("/cal/new.ics");
+			await press("Wyłącz");
+			const [, init] = fetchMock.mock.calls.at(-1) as [string, RequestInit];
+			expect(init.method).toBe("DELETE");
+			expect(onFeed).toHaveBeenLastCalledWith("");
+			expect(q('input[name="calendar-feed"]')).toBeNull();
+			expect(byText("Włącz subskrypcję")).toBeDefined();
+		});
+
+		test("copy puts the https link on the clipboard", async () => {
+			const writeText = vi.fn(async () => {});
+			Object.defineProperty(navigator, "clipboard", {
+				value: { writeText },
+				configurable: true,
+			});
+			await showTeacher("/cal/abc.ics");
+			await press("Kopiuj link");
+			expect(writeText).toHaveBeenCalledWith(`${location.origin}/cal/abc.ics`);
+			expect(root.textContent).toContain("Link skopiowany");
+		});
+	});
 });

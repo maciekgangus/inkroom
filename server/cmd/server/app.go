@@ -11,6 +11,7 @@ import (
 	"github.com/maciekgangus/inkroom/server/internal/auth"
 	"github.com/maciekgangus/inkroom/server/internal/cfaccess"
 	"github.com/maciekgangus/inkroom/server/internal/logx"
+	"github.com/maciekgangus/inkroom/server/internal/mail"
 	"github.com/maciekgangus/inkroom/server/internal/recstore"
 	"github.com/maciekgangus/inkroom/server/internal/room"
 	"github.com/maciekgangus/inkroom/server/internal/store"
@@ -53,6 +54,12 @@ type app struct {
 	renderToken string
 	// minRecording is the shortest recording worth keeping; a shorter one is dropped when it ends.
 	minRecording time.Duration
+	// mailer sends the lesson notification e-mails (R-137); Noop while RESEND_API_KEY is empty.
+	mailer mail.Mailer
+	// mailLimit caps the lesson e-mails one sender's actions send in an hour.
+	mailLimit *rateLimiter
+	// publicURL is the site's address for links in e-mails (PUBLIC_URL); "" leaves them out.
+	publicURL string
 }
 
 // newApp wires the services together. Call Close before closing the store.
@@ -69,6 +76,8 @@ func newApp(staticDir string, st *store.Store) *app {
 		clientLimit:   newRateLimiter(time.Now, clientErrorsPerHour, time.Hour, clientLimiterKeys),
 		clientIPLimit: newRateLimiter(time.Now, clientIPsPerHour, time.Hour, clientLimiterKeys),
 		imageIPLimit:  newRateLimiter(time.Now, maxImageUploadsPerIP, imageUploadWindow, clientLimiterKeys),
+		mailer:        mail.Noop{},
+		mailLimit:     newRateLimiter(time.Now, lessonMailsPerHour, time.Hour, clientLimiterKeys),
 	}
 }
 
@@ -114,6 +123,10 @@ func (a *app) Handler() http.Handler {
 	mux.HandleFunc("GET /api/account/shortcuts", a.getShortcuts)
 	mux.HandleFunc("PUT /api/account/shortcuts", a.putShortcuts)
 	mux.HandleFunc("PUT /api/account/avatar", a.putAvatar)
+	mux.HandleFunc("PUT /api/account/lesson-mails", a.putLessonMails)
+	mux.HandleFunc("POST /api/account/calendar-feed", a.teachersOnly(a.postCalendarFeed))
+	mux.HandleFunc("DELETE /api/account/calendar-feed", a.teachersOnly(a.deleteCalendarFeed))
+	mux.HandleFunc("GET /cal/{file}", a.getCalendarFeed)
 	mux.HandleFunc("POST /api/boards", a.createBoard)
 	mux.HandleFunc("GET /api/boards", a.listBoards)
 	mux.HandleFunc("POST /api/boards/organize", a.bulkOrganizeBoards)
