@@ -34,7 +34,7 @@ type User struct {
 	Username string // the public name, as typed (R-053)
 	Hash     string // argon2id hash
 	Avatar   string // the picture chosen for the account (R-111); "" for the first letter
-	Teacher  bool   // only a teacher starts lesson recordings; set in the admin panel (R-130)
+	Teacher  bool   // records lessons and uses the calendar; set in the admin panel (R-130, R-135)
 }
 
 // Board is a saved board.

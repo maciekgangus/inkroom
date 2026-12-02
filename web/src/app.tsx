@@ -87,7 +87,7 @@ export function App({
 			) : path === REGISTER_PATH ? (
 				<RegisterPage navigate={navigate} />
 			) : path === CALENDAR_PATH ? (
-				<CalendarPage navigate={navigate} />
+				<Calendar navigate={navigate} />
 			) : (
 				<Home navigate={navigate} search={search} />
 			)}
@@ -120,6 +120,19 @@ function useAccount(key?: string) {
 		);
 	}, [key]);
 	return [account, setAccount] as const;
+}
+
+/** The calendar is for teachers only (R-135): anyone else is sent home. */
+function Calendar({ navigate }: { navigate: (to: string) => void }) {
+	const [account] = useAccount();
+	const denied = account !== undefined && !account?.teacher;
+
+	useEffect(() => {
+		if (denied) navigate("/");
+	}, [denied]);
+
+	if (!account?.teacher) return null;
+	return <CalendarPage navigate={navigate} />;
 }
 
 function Home({

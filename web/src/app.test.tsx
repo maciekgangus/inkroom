@@ -64,6 +64,9 @@ const LOGGED_OUT: Reply = { status: 401, body: { error: "not logged in" } };
 const LOGGED_IN: Reply = {
 	body: { email: "ola@example.com", username: "ola.k" },
 };
+const TEACHER: Reply = {
+	body: { email: "ola@example.com", username: "ola.k", teacher: true },
+};
 
 describe("App", () => {
 	let root: HTMLElement;
@@ -1259,13 +1262,33 @@ describe("App", () => {
 			expect(boardItem("Matma").textContent).toContain("Tablica: tomek");
 		});
 
+		test("shows the calendar link to a teacher only (R-135)", async () => {
+			mockApi({
+				"GET /api/me": LOGGED_IN,
+				"GET /api/boards": { body: boards },
+			});
+			await mount({ path: "/" });
+			await waitText("Matma");
+			expect(root.querySelector('a[href="/calendar"]')).toBeNull();
+		});
+
+		test("sends an account that is not a teacher away from the calendar (R-135)", async () => {
+			const api = mockApi({ "GET /api/me": LOGGED_IN });
+			const navigate = vi.fn();
+			await mount({ path: "/calendar", navigate });
+			await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith("/"));
+			expect(api.fn.mock.calls.map(([p]) => p)).not.toContainEqual(
+				expect.stringContaining("/api/calendar"),
+			);
+		});
+
 		test("logging out returns to the login forms and clears preview cache", async () => {
 			localStorage.setItem(
 				"inkroom.preview.abc",
 				JSON.stringify({ tag: "t1", url: "data:image/png;base64,AA", at: 1 }),
 			);
 			const api = mockApi({
-				"GET /api/me": LOGGED_IN,
+				"GET /api/me": TEACHER,
 				"GET /api/boards": { body: boards },
 				"POST /api/logout": { status: 204 },
 			});

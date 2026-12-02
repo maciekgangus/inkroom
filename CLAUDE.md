@@ -53,7 +53,7 @@ Praca idzie przez subagentów z `.claude/agents/`: `backend` (`server/`), `front
 - Inni agenci (Mistral Vibe, Codex, Gemini CLI) wchodzą przez `AGENTS.md` (oraz `server/AGENTS.md` i `web/AGENTS.md`), skille dostają przez dowiązania w `.agents/skills/`, a Vibe te same hooki przez `.vibe/hooks.toml`. Nowy skill, rola albo hook dopisujesz też tam.
 
 ## Kalendarz zajęć (R-104 do R-109, ADR 0025)
-Kalendarz jest w tej samej bazie SQLite i na tym samym koncie co tablice. Nie ma ról na koncie: prowadzącym jest ten, kto tworzy zajęcie. Moduły są rozdzielone w kodzie, nie w sieci.
+Kalendarz jest w tej samej bazie SQLite i na tym samym koncie co tablice. Widzi go tylko konto z rolą „Nauczyciel” (R-135, ADR 0041; rolę nadaje panel administratora). W obrębie zajęcia prowadzącym jest ten, kto je tworzy. Moduły są rozdzielone w kodzie, nie w sieci.
 - `server/internal/calendar/series.go`: rozwija regułę serii na zajęcia (strefa IANA, godzina trzyma się po zmianie czasu, najwyżej 200).
 - `server/internal/store/calendar.go`: tabele `lessons`, `lesson_series`, `unavailability`, `lesson_requests`. Konflikt terminu (`ErrConflict`) sprawdza się w tej samej transakcji co zapis; zajęcia odwołane nie blokują terminu.
 - `server/cmd/server/lessons.go`: API (`/api/calendar`, `/api/lessons`, `/api/series`, `/api/unavailability`, `/api/requests`). Zmienia i usuwa tylko prowadzący, prośbę o zmianę terminu składa każda strona.

@@ -102,7 +102,7 @@ export interface Account {
 	hasPassword?: boolean;
 	/** The picture shown instead of the first letter (R-111); "" or missing for none. */
 	avatar?: string;
-	/** True when an admin granted the teacher role, which allows starting lesson recordings (R-130). */
+	/** True when an admin granted the teacher role: lesson recordings (R-130) and the calendar (R-135). */
 	teacher?: boolean;
 }
 

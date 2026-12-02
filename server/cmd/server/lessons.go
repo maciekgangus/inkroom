@@ -12,7 +12,7 @@ import (
 	"github.com/maciekgangus/inkroom/server/internal/store"
 )
 
-// The calendar API (R-104 to R-108, ADR 0025).
+// The calendar API (R-104 to R-108, ADR 0025), open to teachers only (R-135, ADR 0041).
 
 const (
 	defaultLessonTitle = "Korepetycje"
@@ -66,6 +66,21 @@ type unavailableJSON struct {
 	Start string `json:"start"`
 	End   string `json:"end"`
 	Note  string `json:"note"`
+}
+
+// teachersOnly lets a call through only for a signed-in teacher (R-135).
+func (a *app) teachersOnly(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		u, ok := a.auth.User(r)
+		switch {
+		case !ok:
+			writeError(w, http.StatusUnauthorized, "Nie jesteś zalogowany")
+		case !u.Teacher:
+			writeError(w, http.StatusForbidden, "Kalendarz jest tylko dla nauczycieli")
+		default:
+			next(w, r)
+		}
+	}
 }
 
 // calendarUser is the caller of a calendar call that changes something: signed in and, for a
