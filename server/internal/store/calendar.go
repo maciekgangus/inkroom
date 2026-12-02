@@ -526,3 +526,35 @@ func (s *Store) ResolveRequest(id int64, status string, now time.Time) error {
 		return err
 	})
 }
+
+// SetLessonMails turns the account's lesson notification e-mails on or off (R-137).
+func (s *Store) SetLessonMails(id int64, on bool) error {
+	return s.mustAffect(s.db.Exec("UPDATE users SET no_lesson_mails = ? WHERE id = ?", !on, id))
+}
+
+// DueReminders lists the scheduled lessons that start within `ahead` from now and have no
+// reminder for their current start yet (R-137).
+func (s *Store) DueReminders(now time.Time, ahead time.Duration) ([]Lesson, error) {
+	rows, err := s.db.Query(`SELECT `+lessonColumns+lessonFrom+`
+		WHERE l.status = 'scheduled' AND l.start_at > ? AND l.start_at <= ? AND l.reminded_start != l.start_at
+		ORDER BY l.start_at`, now.Unix(), now.Add(ahead).Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Lesson
+	for rows.Next() {
+		l, err := scanLesson(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}
+
+// MarkReminded records that the lesson's reminder went out for this start (or that another
+// e-mail already told about a lesson this close).
+func (s *Store) MarkReminded(id int64, start time.Time) error {
+	return s.mustAffect(s.db.Exec("UPDATE lessons SET reminded_start = ? WHERE id = ?", start.Unix(), id))
+}
