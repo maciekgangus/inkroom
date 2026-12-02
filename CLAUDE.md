@@ -59,6 +59,7 @@ Kalendarz jest w tej samej bazie SQLite i na tym samym koncie co tablice. Widzi 
 - `server/cmd/server/lessons.go`: API (`/api/calendar`, `/api/lessons`, `/api/series`, `/api/unavailability`, `/api/requests`). Zmienia i usuwa tylko prowadzący, prośbę o zmianę terminu składa każda strona.
 - Klient: moduł `web/src/calendar/` (trasa `/calendar`, R-136, ADR 0042): widoki miesiąc, tydzień, dzień i lista; logika dat i siatki w `grid.ts`. Ma testy vitest i e2e jak reszta klienta.
 - `server/internal/mail` i `server/cmd/server/lessonmail.go`: e-maile o zajęciach przez Resend, przypomnienia na dobę przed, wyłączanie w oknie „Konto” (R-137, ADR 0043).
+- `server/internal/ical` i `server/cmd/server/feed.go`: subskrypcja kalendarza w telefonie, tajny link `/cal/<token>.ics` z okna „Konto” (R-138, ADR 0044).
 - Migracje dopisuje się wyłącznie na końcu listy `migrations` w `store.go`.
 - Ekorepetycje (stary projekt w Pythonie) są poza repozytorium, w `~/ekorepetycje-wzor`, tylko jako wzór funkcji. Strona główna, kontakt, czat AI, AWS i Terraform są poza zakresem (R-109).
 
