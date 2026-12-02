@@ -300,7 +300,7 @@ describe("highlighter defaults and isolation (R-131)", () => {
 		expect(
 			new Set([...HIGHLIGHTER_QUICK_COLORS, ...HIGHLIGHTER_MORE_COLORS]).size,
 		).toBe(17);
-		expect(HIGHLIGHTER_SIZES).toEqual([6, 12, 20]);
+		expect(HIGHLIGHTER_SIZES).toEqual([15, 25, 45]);
 		expect(HIGHLIGHTER_DEFAULT_OPACITY).toBe(0.35);
 	});
 
@@ -321,7 +321,7 @@ describe("highlighter defaults and isolation (R-131)", () => {
 		switchTool(s, "highlighter");
 		expect(s.tool).toBe("highlighter");
 		expect(s.color).toBe("#facc15");
-		expect(s.size).toBe(12);
+		expect(s.size).toBe(25);
 		expect(s.opacity).toBe(0.35);
 		expect(s.lineStyle).toBe("solid");
 
@@ -403,7 +403,7 @@ describe("highlighter defaults and isolation (R-131)", () => {
 		restoreStart(fresh);
 		expect(fresh.tool).toBe("highlighter");
 		expect(fresh.color).toBe("#facc15");
-		expect(fresh.size).toBe(12);
+		expect(fresh.size).toBe(25);
 		expect(fresh.opacity).toBe(0.35);
 		expect(fresh.lineStyle).toBe("solid");
 	});
@@ -427,7 +427,7 @@ describe("highlighter defaults and isolation (R-131)", () => {
 		restoreStart(fresh);
 		expect(fresh.tool).toBe("highlighter");
 		expect(fresh.color).toBe("#facc15");
-		expect(fresh.size).toBe(12);
+		expect(fresh.size).toBe(25);
 		expect(fresh.opacity).toBe(0.35);
 	});
 });

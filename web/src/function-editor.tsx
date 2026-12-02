@@ -1,4 +1,4 @@
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import {
 	COEF_LIMIT,
 	FN_KINDS,
@@ -11,7 +11,7 @@ import {
 import type { StylePatch } from "./board/style";
 import { ColorRow } from "./color-row";
 import { Icon } from "./icon";
-import { Slider } from "./slider";
+import { formatStepValue, Slider, snapValue } from "./slider";
 
 /** The colours a new function takes in turn, none of them the black of the axes. */
 export const FN_COLORS = [
@@ -25,26 +25,81 @@ export const FN_COLORS = [
 	"#5d4037",
 ];
 
+/** Function coefficients snap to hundredths when typed or converted (R-092). */
+const COEF_STEP = 0.01;
+
 const makeId = () =>
 	`${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-/** Rounds away float noise; the `+ 0` turns a negative zero into 0. */
-const round = (n: number) => Math.round(n * 1e6) / 1e6 + 0;
-const clampCoef = (n: number) => Math.max(-COEF_LIMIT, Math.min(COEF_LIMIT, n));
+const snapCoef = (n: number) =>
+	snapValue(n, -COEF_LIMIT, COEF_LIMIT, COEF_STEP);
 
 /** The coefficients of a quadratic written the other way (vertex form ⇄ ax² + bx + c), same curve. */
 function convertQuad(f: PlaneFn, canon: boolean): PlaneFn {
 	const [a, u, v] = f.c;
 	let c: number[];
-	if (canon)
-		c =
-			a === 0
-				? [a, 0, v]
-				: [a, round(-u / (2 * a)), round(v - (u * u) / (4 * a))];
-	else c = [a, round(-2 * a * u), round(a * u * u + v)];
-	const out: PlaneFn = { ...f, c: c.map(clampCoef) };
+	if (canon) c = a === 0 ? [a, 0, v] : [a, -u / (2 * a), v - (u * u) / (4 * a)];
+	else c = [a, -2 * a * u, a * u * u + v];
+	const out: PlaneFn = { ...f, c: c.map(snapCoef) };
 	if (canon) out.canon = true;
 	else delete out.canon;
 	return out;
+}
+
+/** A decimal coefficient field: accepts dot or comma and snaps to hundredths (0.01). */
+function CoefField({
+	label,
+	value,
+	onCommit,
+}: {
+	label: string;
+	value: number;
+	onCommit: (v: number) => void;
+}) {
+	const shown = formatStepValue(value, COEF_STEP);
+	const [draft, setDraft] = useState<string | null>(null);
+	const lastSent = useRef(value);
+	if (draft === null) lastSent.current = value;
+	const commit = (el: HTMLInputElement) => {
+		const trimmed = el.value.trim();
+		setDraft(null);
+		const typed = Number(trimmed.replace(",", "."));
+		if (trimmed === "" || !Number.isFinite(typed)) {
+			el.value = shown;
+			return;
+		}
+		const v = snapCoef(typed);
+		el.value = formatStepValue(v, COEF_STEP);
+		if (v !== value && v !== lastSent.current) {
+			lastSent.current = v;
+			onCommit(v);
+		}
+	};
+	return (
+		<input
+			class="fn-coef-field"
+			type="text"
+			inputMode="decimal"
+			autoComplete="off"
+			spellcheck={false}
+			aria-label={label}
+			value={draft ?? shown}
+			onFocus={(e) => {
+				lastSent.current = value;
+				e.currentTarget.select();
+			}}
+			onInput={(e) => setDraft(e.currentTarget.value)}
+			onChange={(e) => commit(e.currentTarget)}
+			onBlur={(e) => commit(e.currentTarget)}
+			onKeyDown={(e) => {
+				if (e.key === "Escape") {
+					e.stopPropagation();
+					e.currentTarget.value = shown;
+					setDraft(null);
+				}
+				if (e.key === "Enter" || e.key === "Escape") e.currentTarget.blur();
+			}}
+		/>
+	);
 }
 
 /** The names of a function's coefficients as the fields show them. */
@@ -179,22 +234,16 @@ export function FunctionEditor({
 						);
 						const set = (n: number) => {
 							const c = [...f.c];
-							c[i] = clampCoef(round(n));
+							c[i] = snapCoef(n);
 							return { ...f, c };
 						};
 						return (
 							<div class="fn-coef" key={name}>
 								<span class="fn-name">{name}</span>
-								<input
-									type="number"
-									step="any"
-									aria-label={`fn ${f.id} coef ${i}`}
+								<CoefField
+									label={`fn ${f.id} coef ${i}`}
 									value={v}
-									onChange={(e) => {
-										const n = Number(e.currentTarget.value);
-										if (Number.isFinite(n))
-											onChange({ fns: replace(f.id, set(n)) });
-									}}
+									onCommit={(n) => onChange({ fns: replace(f.id, set(n)) })}
 								/>
 								<Slider
 									label={`fn ${f.id} slider ${i}`}

@@ -24,8 +24,8 @@ export const HIGHLIGHTER_MORE_COLORS = [
 	"#94a3b8",
 ];
 
-/** Ready widths of the highlighter (board px; shown ×2 as 12, 24 and 40 px; R-131). */
-export const HIGHLIGHTER_SIZES = [6, 12, 20];
+/** Ready widths of the highlighter (board px; shown ×2 as 30, 50 and 90 px; R-131). */
+export const HIGHLIGHTER_SIZES = [15, 25, 45];
 
 /** Default opacity of the highlighter so underlying ink and PDFs stay readable (R-131). */
 export const HIGHLIGHTER_DEFAULT_OPACITY = 0.35;

@@ -110,6 +110,7 @@ export function StrokeControls({ settings, onChange, inline }: Props) {
 				min={0.25 * WIDTH_SHOWN}
 				max={50 * WIDTH_SHOWN}
 				step={0.25 * WIDTH_SHOWN}
+				inputStep={0.1}
 				value={settings.size * WIDTH_SHOWN}
 				unit=" px"
 				editable
@@ -176,6 +177,7 @@ export function StrokeControls({ settings, onChange, inline }: Props) {
 							min={0.25 * WIDTH_SHOWN}
 							max={50 * WIDTH_SHOWN}
 							step={0.25 * WIDTH_SHOWN}
+							inputStep={0.1}
 							value={settings.size * WIDTH_SHOWN}
 							unit=" px"
 							editable

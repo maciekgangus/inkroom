@@ -324,6 +324,7 @@ export function SpaceControls({
 							min={DIM_MIN}
 							max={DIM_MAX}
 							step={0.5}
+							inputStep={0.1}
 							value={ownH(i, dim.label) ? (shape?.h ?? 0) : solid.d[i]}
 							unit=""
 							editable

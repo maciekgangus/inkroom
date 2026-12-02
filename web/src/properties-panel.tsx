@@ -221,6 +221,7 @@ export function PropertiesPanel({
 						min={0.25 * WIDTH_SHOWN}
 						max={50 * WIDTH_SHOWN}
 						step={0.25 * WIDTH_SHOWN}
+						inputStep={0.1}
 						value={now.size * WIDTH_SHOWN}
 						unit=" px"
 						editable

@@ -274,6 +274,37 @@ describe("PropertiesPanel", () => {
 			expect(fns?.[1].c).toEqual([1, 3, -4]);
 		});
 
+		test("typing a fractional coefficient accepts comma and snaps to hundredths (0.01)", () => {
+			document.body.replaceChildren(root);
+			act(() => mount([withFns(f1)]));
+			const field = input("fn f1 coef 0") as HTMLInputElement;
+			expect(slider("fn f1 slider 0")?.step).toBe("0.1");
+			act(() => {
+				field.focus();
+				field.value = "0,256";
+				field.dispatchEvent(new Event("input", { bubbles: true }));
+				field.dispatchEvent(
+					new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+				);
+			});
+			expect(onChange).toHaveBeenCalledOnce();
+			expect(lastPatch(onChange).fns?.[0].c).toEqual([0.26, -1]);
+			expect(field.value).toBe("0.26");
+		});
+
+		test("switching a quadratic to vertex form rounds coefficients to hundredths (0.01)", () => {
+			const f3 = {
+				id: "f3",
+				k: "quad" as const,
+				c: [3, 2, 1],
+				color: "#1976d2",
+				w: 2,
+			};
+			mount([withFns(f3)]);
+			act(() => btn("fn canon f3")?.click());
+			expect(lastPatch(onChange).fns?.[0].c).toEqual([3, -0.33, 0.67]);
+		});
+
 		test("moving a slider is a preview, releasing it is the change", () => {
 			mount([withFns(f1)]);
 			const s = slider("fn f1 slider 0") as HTMLInputElement;
@@ -666,6 +697,25 @@ describe("PropertiesPanel", () => {
 		expect(onChange).toHaveBeenCalledOnce();
 		expect(onChange).toHaveBeenCalledWith({ size: 10 });
 		expect(onPreview).not.toHaveBeenCalled();
+	});
+
+	test("typing a fractional width in the panel snaps to tenths (0.1 px)", () => {
+		document.body.replaceChildren(root);
+		act(() => mount([{ ...rect, size: 7 }]));
+		const field = root.querySelector(
+			'[aria-label="prop size value"]',
+		) as HTMLInputElement;
+		act(() => {
+			field.focus();
+			field.value = "12,36";
+			field.dispatchEvent(new Event("input", { bubbles: true }));
+			field.dispatchEvent(
+				new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+			);
+		});
+		expect(onChange).toHaveBeenCalledOnce();
+		expect(onChange).toHaveBeenCalledWith({ size: 6.2 });
+		expect(field.value).toBe("12.4");
 	});
 
 	test("a text's font size stays a number to read", () => {

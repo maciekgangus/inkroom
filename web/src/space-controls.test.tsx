@@ -163,4 +163,24 @@ describe("the 3D sheet's menu (R-132)", () => {
 		});
 		expect(onChange.mock.calls.at(-1)?.[0].solid?.shape?.h).toBe(3.5);
 	});
+
+	test("typing a fractional solid dimension snaps to tenths (0.1) while the slider steps by 0.5", () => {
+		const range = root.querySelector<HTMLInputElement>("input[type='range']");
+		const field = root.querySelector<HTMLInputElement>(
+			'input[aria-label="Krawędź a value"]',
+		);
+		expect(range?.step).toBe("0.5");
+		expect(field).not.toBeNull();
+		act(() => {
+			if (!field) return;
+			field.focus();
+			field.value = "3,27";
+			field.dispatchEvent(new Event("input", { bubbles: true }));
+			field.dispatchEvent(
+				new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+			);
+		});
+		expect(onChange.mock.calls.at(-1)?.[0].solid?.d).toEqual([3.3]);
+		expect(field?.value).toBe("3.3");
+	});
 });

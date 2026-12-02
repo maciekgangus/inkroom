@@ -1,7 +1,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { describe, expect, test, vi } from "vitest";
-import { Slider } from "./slider";
+import { maxFieldChars, Slider, snapValue } from "./slider";
 
 const mount = (value: number, min = 1, max = 100) => {
 	const root = document.createElement("div");
@@ -177,5 +177,89 @@ describe("Slider typed value (R-031, R-038)", () => {
 			expect(onChange).not.toHaveBeenCalled();
 			expect(field?.value).toBe("16");
 		}
+	});
+
+	test("snaps typed fractions to the slider's step (or finer inputStep) without float noise", () => {
+		// Default snaps to step (0.5)
+		const half = mountTyped(16);
+		type(half.field as HTMLInputElement, "12.34");
+		key(half.field as HTMLInputElement, "Enter");
+		expect(half.onChange).toHaveBeenCalledWith(12.5);
+
+		// With inputStep=0.1, snaps to tenths and supports Polish decimal comma
+		const root = document.createElement("div");
+		document.body.replaceChildren(root);
+		const onChange = vi.fn();
+		act(() =>
+			render(
+				<Slider
+					label="width"
+					min={0.5}
+					max={100}
+					step={0.5}
+					inputStep={0.1}
+					value={16}
+					unit=" px"
+					editable
+					onInput={vi.fn()}
+					onChange={onChange}
+				/>,
+				root,
+			),
+		);
+		const field = root.querySelector(
+			'input[aria-label="width value"]',
+		) as HTMLInputElement;
+		type(field, "12,345");
+		key(field, "Enter");
+		expect(onChange).toHaveBeenCalledWith(12.3);
+
+		// When snapped value equals current value, field resets cleanly and onChange is not called
+		onChange.mockClear();
+		type(field, "16.04");
+		key(field, "Enter");
+		expect(onChange).not.toHaveBeenCalled();
+		expect(field.value).toBe("16");
+	});
+
+	test("Escape in the field does not propagate to close the parent popover", () => {
+		const { root, field } = mountTyped(16);
+		const parentKey = vi.fn();
+		root.addEventListener("keydown", parentKey);
+		type(field as HTMLInputElement, "40");
+		key(field as HTMLInputElement, "Escape");
+		expect(parentKey).not.toHaveBeenCalled();
+		expect(field?.value).toBe("16");
+	});
+
+	test("editable slider does not nest two inputs inside one <label> and sizes the field for its widest value", () => {
+		const { root, field } = mountTyped(16);
+		expect(root.querySelector("label input.slider-field")).toBeNull();
+		expect(field?.style.getPropertyValue("--chars")).toBe("4");
+	});
+});
+
+describe("snapValue and maxFieldChars", () => {
+	test("snaps cleanly across whole, tenths, halves and hundredths without IEEE-754 drift", () => {
+		expect(snapValue(1.15, 0.5, 100, 0.1)).toBe(1.2);
+		expect(snapValue(12.345, 0.5, 100, 0.1)).toBe(12.3);
+		expect(snapValue(12.35, 0.5, 100, 0.1)).toBe(12.4);
+		expect(snapValue(2.3, 0.5, 8, 0.5)).toBe(2.5);
+		expect(snapValue(0.333333, -1000, 1000, 0.01)).toBe(0.33);
+		expect(snapValue(-0.001, -1000, 1000, 0.01)).toBe(0);
+		expect(Object.is(snapValue(-0.001, -1000, 1000, 0.01), -0)).toBe(false);
+		expect(snapValue(500, 0.5, 100, 0.1)).toBe(100);
+		expect(snapValue(-5, 0.5, 100, 0.1)).toBe(0.5);
+		expect(snapValue(17, 10, 200, 5)).toBe(15);
+		expect(snapValue(18, 10, 200, 5)).toBe(20);
+	});
+
+	test("computes max character count for the widest value reachable in [min, max] at step", () => {
+		expect(maxFieldChars(0.5, 100, 0.1)).toBe(4); // "99.9"
+		expect(maxFieldChars(0.5, 100, 0.5)).toBe(4); // "99.5"
+		expect(maxFieldChars(0.5, 8, 0.1)).toBe(3); // "7.9"
+		expect(maxFieldChars(1, 100, 1)).toBe(3); // "100"
+		expect(maxFieldChars(-10, 10, 0.01)).toBe(5); // "-9.99"
+		expect(maxFieldChars(-1000, 1000, 0.01)).toBe(7); // "-999.99"
 	});
 });
