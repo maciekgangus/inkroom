@@ -35,13 +35,12 @@ test("the week and day views show the time grid, the list the upcoming lessons (
 	page,
 }) => {
 	await page.getByRole("button", { name: "Tydzień", exact: true }).click();
-	await page.waitForSelector(".cal-time-scroll");
-	expect(await page.locator(".cal-time-col").count()).toBe(7);
-	expect(await page.locator(".cal-hour-line").count()).toBe(7 * 24);
+	// Auto-waiting counts: right after the click the previous view can still be on screen.
+	await expect(page.locator(".cal-time-col")).toHaveCount(7);
+	await expect(page.locator(".cal-hour-line")).toHaveCount(7 * 24);
 
 	await page.getByRole("button", { name: "Dzień", exact: true }).click();
-	await page.waitForSelector(".cal-time-scroll");
-	expect(await page.locator(".cal-time-col").count()).toBe(1);
+	await expect(page.locator(".cal-time-col")).toHaveCount(1);
 
 	await page.getByRole("button", { name: "Lista", exact: true }).click();
 	await page.waitForSelector(".cal-list");
@@ -71,6 +70,8 @@ test("right-click on a day opens the context menu with Nowe zajęcia (R-136)", a
 		.locator(".cal-day.cal-today .cal-day-bg")
 		.click({ button: "right" });
 	await expect(page.locator(".context-menu")).toContainText("Nowe zajęcia");
+	// The menu listens for Escape once it has focused its first item (an effect after paint).
+	await expect(page.locator(".context-menu button").first()).toBeFocused();
 	await page.keyboard.press("Escape");
 	await expect(page.locator(".context-menu")).toHaveCount(0);
 });
