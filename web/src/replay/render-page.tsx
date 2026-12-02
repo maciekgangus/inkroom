@@ -2,7 +2,7 @@ import { useEffect } from "preact/hooks";
 import { ImageCache } from "../board/image-cache";
 import { fitCamera } from "./camera";
 import type { ReplayEngine } from "./engine";
-import { frameCount, frameTimeMs, keyframeEvery } from "./frames";
+import { avcCodec, frameCount, frameTimeMs, keyframeEvery } from "./frames";
 import { load } from "./load";
 import { paintFrame } from "./paint";
 
@@ -103,9 +103,8 @@ export function RenderPage({
 					},
 				});
 				encoder.configure({
-					// Baseline: the browser's software encoder takes no more; level 3.1 up to 720p, 4.0 above.
-					codec:
-						o.width * o.height > 1280 * 720 ? "avc1.420028" : "avc1.42001f",
+					// Baseline at the level the size needs: 4.0 for 1080p, 5.0 for 2K (R-142).
+					codec: avcCodec(o.width, o.height, o.fps),
 					width: o.width,
 					height: o.height,
 					bitrate: o.bitrate,

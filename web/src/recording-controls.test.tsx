@@ -6,9 +6,11 @@ import { clock, megabytes, RecordingControls } from "./recording-controls";
 
 const listRecordings = vi.hoisted(() => vi.fn());
 const deleteRecording = vi.hoisted(() => vi.fn());
+const requestVideo2K = vi.hoisted(() => vi.fn());
 vi.mock("./api", () => ({
 	listRecordings,
 	deleteRecording,
+	requestVideo2K,
 	errorMessage: (e: unknown) => (e instanceof Error ? e.message : "Błąd"),
 }));
 
@@ -24,6 +26,9 @@ const rec = (over: Partial<Recording> = {}): Recording => ({
 	video: "",
 	videoProgress: 0,
 	videoBytes: 0,
+	video2k: "",
+	video2kProgress: 0,
+	video2kBytes: 0,
 	...over,
 });
 
@@ -47,6 +52,7 @@ describe("RecordingControls (R-117)", () => {
 		document.body.append(root);
 		listRecordings.mockReset().mockResolvedValue([]);
 		deleteRecording.mockReset().mockResolvedValue(undefined);
+		requestVideo2K.mockReset().mockResolvedValue(undefined);
 	});
 	afterEach(() => {
 		act(() => render(null, root));
@@ -469,6 +475,99 @@ describe("RecordingControls (R-117)", () => {
 		expect(
 			document.querySelector('.recordings-pop a[href="/b/b/v/r1"]'),
 		).not.toBeNull();
+		vi.useRealTimers();
+	});
+
+	test("the owner asks for a 2K video of a recording that has a video (R-142)", async () => {
+		listRecordings.mockResolvedValue([
+			rec({ id: "r1", video: "ready" }),
+			rec({ id: "r2", video: "" }), // no renderer: nothing to ask
+			rec({ id: "r3", video: "ready", video2k: "queued" }),
+			rec({ id: "r4", video: "ready", video2k: "failed" }),
+			rec({ id: "r5", finished: false }),
+		]);
+		act(() =>
+			render(
+				<RecordingControls
+					source={source}
+					boardId="b"
+					canRecord={false}
+					canDelete
+				/>,
+				root,
+			),
+		);
+		await openMenu();
+		const asks = () =>
+			[...document.querySelectorAll(".recordings-pop li")].map(
+				(li) => !!li.querySelector("button.rec-2k"),
+			);
+		expect(asks()).toEqual([true, false, false, true, false]);
+		const button = document.querySelector(
+			".recordings-pop li button.rec-2k",
+		) as HTMLButtonElement;
+		expect(button.textContent).toBe("Wideo 2K");
+		const asked = listRecordings.mock.calls.length;
+		await act(async () => button.click());
+		await flush();
+		expect(requestVideo2K).toHaveBeenCalledWith("b", "r1");
+		expect(listRecordings.mock.calls.length).toBeGreaterThan(asked);
+	});
+
+	test("only the owner asks for a 2K video, and anyone downloads a ready one (R-142)", async () => {
+		listRecordings.mockResolvedValue([
+			rec({ id: "r1", video: "ready", video2k: "ready" }),
+			rec({
+				id: "r2",
+				video: "ready",
+				video2k: "rendering",
+				video2kProgress: 30,
+			}),
+			rec({ id: "r3", video: "ready", video2k: "queued" }),
+			rec({ id: "r4", video: "ready", video2k: "failed" }),
+			rec({ id: "r5", video: "ready" }),
+		]);
+		act(() =>
+			render(
+				<RecordingControls source={source} boardId="b" canRecord={false} />,
+				root,
+			),
+		);
+		await openMenu();
+		expect(document.querySelector(".recordings-pop button.rec-2k")).toBeNull();
+		const download = document.querySelector<HTMLAnchorElement>(
+			'.recordings-pop a[href="/api/boards/b/recordings/r1/video2k"]',
+		);
+		expect(download?.hasAttribute("download")).toBe(true);
+		expect(download?.textContent).toBe("2K");
+		const items = [...document.querySelectorAll(".recordings-pop li")].map(
+			(li) => li.textContent ?? "",
+		);
+		expect(items[1]).toContain("wideo 2K 30%");
+		expect(items[2]).toContain("wideo 2K w kolejce");
+		expect(items[3]).toContain("wideo 2K nie wyszło");
+		expect(items[0]).not.toContain("wideo 2K");
+		expect(items[4]).not.toContain("2K");
+	});
+
+	test("asks again while a 2K video is being prepared (R-142)", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		listRecordings.mockResolvedValue([
+			rec({ video: "ready", video2k: "rendering", video2kProgress: 10 }),
+		]);
+		act(() =>
+			render(
+				<RecordingControls source={source} boardId="b" canRecord={false} />,
+				root,
+			),
+		);
+		await openMenu();
+		const asked = listRecordings.mock.calls.length;
+		await act(async () => {
+			vi.advanceTimersByTime(10_100);
+		});
+		await flush();
+		expect(listRecordings.mock.calls.length).toBeGreaterThan(asked);
 		vi.useRealTimers();
 	});
 
