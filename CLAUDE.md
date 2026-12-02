@@ -58,6 +58,7 @@ Kalendarz jest w tej samej bazie SQLite i na tym samym koncie co tablice. Widzi 
 - `server/internal/store/calendar.go`: tabele `lessons`, `lesson_series`, `unavailability`, `lesson_requests`. Konflikt terminu (`ErrConflict`) sprawdza się w tej samej transakcji co zapis; zajęcia odwołane nie blokują terminu.
 - `server/cmd/server/lessons.go`: API (`/api/calendar`, `/api/lessons`, `/api/series`, `/api/unavailability`, `/api/requests`). Zmienia i usuwa tylko prowadzący, prośbę o zmianę terminu składa każda strona.
 - Klient: `web/src/calendar-page.tsx` (trasa `/calendar`) to tymczasowa, goła strona, żeby backend dało się obejrzeć. Klient kalendarza będzie pisany od nowa po projekcie graficznym, więc **nie piszemy do niego testów** do tego czasu; testy Go backendu kalendarza są obowiązkowe (zasada 4).
+- `server/internal/mail` i `server/cmd/server/lessonmail.go`: e-maile o zajęciach przez Resend, przypomnienia na dobę przed, wyłączanie w oknie „Konto” (R-137, ADR 0043).
 - Migracje dopisuje się wyłącznie na końcu listy `migrations` w `store.go`.
 - Ekorepetycje (stary projekt w Pythonie) są poza repozytorium, w `~/ekorepetycje-wzor`, tylko jako wzór funkcji. Strona główna, kontakt, czat AI, AWS i Terraform są poza zakresem (R-109).
 
