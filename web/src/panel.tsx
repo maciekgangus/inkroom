@@ -1253,6 +1253,7 @@ export function Panel({
 					}}
 					onDeleted={onLogout}
 					onAvatar={(avatar) => onAccount?.({ ...account, avatar })}
+					onFeed={(calendarFeed) => onAccount?.({ ...account, calendarFeed })}
 				/>
 			)}
 			{folderDialog.open && (

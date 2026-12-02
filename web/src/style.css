@@ -4285,6 +4285,61 @@ dialog.shortcuts-dialog::backdrop {
 	font-size: 12px;
 	color: var(--muted);
 }
+/* The phone calendar subscription (R-138): the secret link and what to do with it. */
+.feed-hint {
+	margin: 0;
+	font-size: 12px;
+	color: var(--muted);
+	line-height: 1.45;
+}
+.feed-link {
+	width: 100%;
+	font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+	font-size: 13px;
+	color: var(--text);
+	background: var(--bg);
+	text-overflow: ellipsis;
+}
+.feed-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+.feed-actions > button {
+	flex: 1;
+	padding: 0 8px;
+}
+/* 16px on touch screens, so focusing the link does not zoom the page on an iPad. */
+@media (pointer: coarse) {
+	.feed-link {
+		font-size: 16px;
+	}
+}
+.feed-add {
+	flex: 1 0 100%;
+	box-sizing: border-box;
+	height: 40px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	padding: 0 14px;
+	border: 1px solid var(--text);
+	border-radius: var(--radius);
+	background: var(--text);
+	color: var(--surface);
+	font-size: 15px;
+	font-weight: 500;
+	text-decoration: none;
+}
+.feed-add:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
+.feed-on {
+	align-self: flex-start;
+	min-height: 40px;
+}
 /* A dialog title, as in every other dialog (DESIGN.md: Title). */
 .account-title,
 .shortcuts-dialog h2 {

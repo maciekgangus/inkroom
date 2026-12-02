@@ -558,3 +558,16 @@ func (s *Store) DueReminders(now time.Time, ahead time.Duration) ([]Lesson, erro
 func (s *Store) MarkReminded(id int64, start time.Time) error {
 	return s.mustAffect(s.db.Exec("UPDATE lessons SET reminded_start = ? WHERE id = ?", start.Unix(), id))
 }
+
+// SetCalendarFeed sets the token of the account's subscribed calendar; "" turns it off (R-138).
+func (s *Store) SetCalendarFeed(id int64, token string) error {
+	return s.mustAffect(s.db.Exec("UPDATE users SET calendar_feed = ? WHERE id = ?", token, id))
+}
+
+// UserByCalendarFeed finds the account whose subscribed calendar has this token.
+func (s *Store) UserByCalendarFeed(token string) (User, error) {
+	if token == "" {
+		return User{}, ErrNotFound
+	}
+	return scanUser(s.db.QueryRow("SELECT "+userCols+" FROM users WHERE calendar_feed = ?", token))
+}

@@ -14,7 +14,8 @@ import (
 	"strings"
 	"time"
 	_ "time/tzdata" // Europe/Warsaw works without the host's zone database (the image has none)
-	"unicode/utf8"
+
+	"github.com/maciekgangus/inkroom/server/internal/ical"
 )
 
 const defaultAPIURL = "https://api.resend.com"
@@ -211,59 +212,20 @@ func lessonsCount(n int) string {
 // calendarFile is an iCalendar (RFC 5545) event. The UID is the lesson's, and the sequence grows
 // with time, so a later file moves or cancels the event an earlier one added.
 func calendarFile(m Message, title, status string, now time.Time) string {
-	const stamp = "20060102T150405Z"
-	lines := []string{
-		"BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Inkroom//Zajecia//PL", "METHOD:PUBLISH",
-		"BEGIN:VEVENT",
-		"UID:lesson-" + strconv.FormatInt(m.LessonID, 10) + "@inkroom",
-		"DTSTAMP:" + now.UTC().Format(stamp),
-		"SEQUENCE:" + strconv.FormatInt(sequence(m.Kind, now), 10),
-		"DTSTART:" + m.Start.UTC().Format(stamp),
-		"DTEND:" + m.End.UTC().Format(stamp),
-		"SUMMARY:" + icsText(title),
-		"STATUS:" + status,
-	}
-	if m.Link != "" {
-		lines = append(lines, "URL:"+m.Link)
-	}
-	lines = append(lines, "END:VEVENT", "END:VCALENDAR")
-	var b strings.Builder
-	for _, l := range lines {
-		b.WriteString(fold(l))
-		b.WriteString("\r\n")
-	}
-	return b.String()
+	return ical.Calendar([]string{"METHOD:PUBLISH"}, []ical.Event{{
+		UID: LessonUID(m.LessonID), Start: m.Start, End: m.End, Summary: title, URL: m.Link,
+		Status: status, Sequence: sequence(m.Kind, now),
+	}}, now)
 }
+
+// LessonUID is a lesson's event UID, the same in e-mails and in the subscribed feed (R-138).
+func LessonUID(id int64) string { return "lesson-" + strconv.FormatInt(id, 10) + "@inkroom" }
 
 // sequence grows with time (4 steps a second, from 2023, so it fits a 32-bit INTEGER until
 // about 2039), and within one second a move beats a create and a cancel beats both.
 func sequence(kind Kind, now time.Time) int64 {
 	rank := map[Kind]int64{Created: 0, Moved: 1, Cancelled: 2}[kind]
 	return (now.Unix()-1_672_531_200)*4 + rank
-}
-
-// icsText escapes a TEXT value: backslash, semicolon, comma and line breaks.
-func icsText(s string) string {
-	return strings.NewReplacer(`\`, `\\`, ";", `\;`, ",", `\,`, "\r\n", `\n`, "\n", `\n`).Replace(s)
-}
-
-// fold breaks a line into chunks of at most 75 octets, never inside a UTF-8 character; each
-// continuation starts with a space.
-func fold(line string) string {
-	var b strings.Builder
-	limit := 75
-	for len(line) > limit {
-		cut := limit
-		for cut > 0 && !utf8.RuneStart(line[cut]) {
-			cut--
-		}
-		b.WriteString(line[:cut])
-		b.WriteString("\r\n ")
-		line = line[cut:]
-		limit = 74 // the leading space counts
-	}
-	b.WriteString(line)
-	return b.String()
 }
 
 var warsaw = func() *time.Location { // the project's zone (R-105 default); tzdata is embedded above
