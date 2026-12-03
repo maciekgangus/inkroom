@@ -406,6 +406,11 @@ export class Controller {
 	/** Called with a board point of the laser's trail; `start` for the first of a press. */
 	onLaser: ((at: [number, number], start: boolean) => void) | null = null;
 
+	/** The pen or mouse pointer of the gesture in progress, if any. */
+	get activePointer(): number | null {
+		return this.activeId;
+	}
+
 	/** True while a pen or mouse pointer is down (touch gestures must then be ignored). */
 	get busy(): boolean {
 		return this.activeId !== null;

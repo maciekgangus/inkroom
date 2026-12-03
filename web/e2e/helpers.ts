@@ -67,7 +67,7 @@ const isChromium = (page: Page) =>
 
 /**
  * Chromium takes real input events through the DevTools protocol; WebKit has no such thing for
- * pens and several fingers, so there the same pointer events are dispatched on the board itself
+ * pens and several fingers, so there (and for a flick) the same pointer events are dispatched on the board itself
  * (with pointer capture, which only a real pointer can take, switched off).
  */
 async function pointers(
@@ -75,8 +75,13 @@ async function pointers(
 	pointerType: "pen" | "touch",
 	from: Pt[],
 	to: Pt[],
+	flick = false,
 ): Promise<void> {
-	if (isChromium(page)) {
+	// Unless it is a flick, the hand stops before it lets go, so the view does not glide (R-143).
+	const rest = flick ? 0 : 100;
+	// A flick is timed in the page itself: through DevTools a busy machine can hold the lift back
+	// long enough to read as a hand that stopped.
+	if (isChromium(page) && !flick) {
 		const cdp = await page.context().newCDPSession(page);
 		const at = (t: number) =>
 			from.map((f, id) => {
@@ -93,6 +98,7 @@ async function pointers(
 					type: "touchMove",
 					touchPoints: at(i / STEPS),
 				});
+			if (rest) await page.waitForTimeout(rest);
 			await cdp.send("Input.dispatchTouchEvent", {
 				type: "touchEnd",
 				touchPoints: [],
@@ -118,7 +124,7 @@ async function pointers(
 		return;
 	}
 	await page.evaluate(
-		async ({ pointerType, from, to, steps }) => {
+		async ({ pointerType, from, to, steps, rest }) => {
 			const live = document.querySelector("canvas#live") as HTMLCanvasElement;
 			live.setPointerCapture = () => {};
 			const fire = (
@@ -158,11 +164,12 @@ async function pointers(
 				});
 				await frame();
 			}
+			await new Promise((r) => setTimeout(r, rest));
 			from.forEach((_, id) => {
 				fire("pointerup", id, ...at(id, 1), false);
 			});
 		},
-		{ pointerType, from, to, steps: STEPS },
+		{ pointerType, from, to, steps: STEPS, rest },
 	);
 }
 
@@ -170,9 +177,12 @@ async function pointers(
 export const pen = (page: Page, from: Pt, to: Pt) =>
 	pointers(page, "pen", [from], [to]);
 
-/** One or more fingers moving together from `from` to `to` (one point per finger). */
-export const fingers = (page: Page, from: Pt[], to: Pt[]) =>
-	pointers(page, "touch", from, to);
+/**
+ * One or more fingers moving together from `from` to `to` (one point per finger). They stop
+ * before lifting, unless `flick`: then they lift in motion and the view glides on (R-143).
+ */
+export const fingers = (page: Page, from: Pt[], to: Pt[], flick = false) =>
+	pointers(page, "touch", from, to, flick);
 
 /**
  * How many dark pixels the board canvas has: a coordinate plane is an opaque sheet, so painted

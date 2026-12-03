@@ -27,6 +27,7 @@ import { defaultSize, placeCentered } from "./board/image-geometry";
 import { prepareImage, uploadImage } from "./board/image-upload";
 import { LaserTrails } from "./board/laser";
 import { contentBounds, fitView } from "./board/minimap";
+import { PanInertia } from "./board/pan-inertia";
 import { loadShape } from "./board/shapes";
 import { camOf, VIEWS } from "./board/space";
 import { type BuildHost, SpaceBuild } from "./board/space-build";
@@ -765,6 +766,7 @@ export function BoardView({
 			follow.viewChanged(viewport.worldRect(innerWidth, innerHeight));
 		};
 		const changed = (programmatic = false) => {
+			if (!gliding) stopGlide(); // the view was moved some other way: the glide gives way
 			viewMoving();
 			canvas.moveView(); // the picture is moved, not painted; a sharp one follows when it stops
 			setScale(viewport.scale);
@@ -808,8 +810,37 @@ export function BoardView({
 			changed();
 			anim.raf = next === anim.target ? 0 : requestAnimationFrame(frame);
 		};
+		// Let go in motion, the view glides on and slows down, like IDROO (R-143).
+		const inertia = new PanInertia();
+		let glideRaf = 0;
+		let glideLast = 0;
+		let gliding = false;
+		const stopGlide = () => {
+			cancelAnimationFrame(glideRaf);
+			glideRaf = 0;
+			inertia.stop();
+		};
+		const glideFrame = (now: number) => {
+			const d = inertia.step(now - glideLast);
+			glideLast = now;
+			glideRaf = 0;
+			if (!d) return;
+			viewport.panBy(d[0], d[1]);
+			gliding = true;
+			changed();
+			gliding = false;
+			glideRaf = requestAnimationFrame(glideFrame);
+		};
+		const glide = () => {
+			if (!inertia.release(performance.now())) return;
+			glideLast = performance.now();
+			glideRaf = requestAnimationFrame(glideFrame);
+		};
+		// Fingers that pinched do not glide: only a pan with one finger does.
+		let pinched = false;
 		zoomAnim.current = {
 			to: (scale, sx, sy) => {
+				stopGlide();
 				anim.target = clampScale(scale);
 				anim.sx = sx;
 				anim.sy = sy;
@@ -993,6 +1024,7 @@ export function BoardView({
 					t: e.timeStamp,
 				};
 			trackPen(e);
+			stopGlide(); // a press anywhere catches the gliding view
 			if (e.pointerType === "pen") gestures.penSeen();
 			// On a sheet being turned a handle changes its shape (R-134), the pen draws constructions
 			// (R-133), the rest turns it (R-132).
@@ -1018,10 +1050,17 @@ export function BoardView({
 					moveGraph();
 					return;
 				}
-				return gestures.down(e);
+				if (gestures.fingers === 0) {
+					pinched = false;
+					inertia.reset();
+				}
+				gestures.down(e);
+				if (gestures.fingers > 1) pinched = true;
+				return;
 			}
 			live.setPointerCapture(e.pointerId);
 			controller.pointerDown(e);
+			if (controller.panning) inertia.reset();
 			applyCursor.current();
 		};
 		const move = (e: PointerEvent) => {
@@ -1035,7 +1074,10 @@ export function BoardView({
 					moveGraph();
 					return;
 				}
-				return gestures.move(e);
+				gestures.move(e);
+				if (gestures.active && gestures.fingers === 1)
+					inertia.track(e.clientX, e.clientY, performance.now());
+				return;
 			}
 			// Mouse and pen are shared as a cursor, also while hovering without pressing.
 			const [x, y] = viewport.toWorld(e.clientX, e.clientY);
@@ -1049,6 +1091,7 @@ export function BoardView({
 				viewMoving();
 				bump();
 				userMovedView();
+				inertia.track(e.clientX, e.clientY, performance.now());
 			}
 			setOverTurn.current(controller.overRotate(e.clientX, e.clientY));
 			overGraph = controller.overGraph(e.clientX, e.clientY);
@@ -1078,11 +1121,18 @@ export function BoardView({
 			if (e.pointerType === "touch") {
 				const graph = graphTouches.delete(e.pointerId);
 				if (graph) moveGraph();
-				else gestures.up(e);
+				else {
+					const wasPanning = gestures.active;
+					gestures.up(e);
+					if (wasPanning && gestures.fingers === 0 && !pinched) glide();
+				}
 				tapped(e);
 				return;
 			}
+			const panned =
+				controller.panning && e.pointerId === controller.activePointer;
 			controller.pointerUp(e);
+			if (panned) glide();
 			if (e.pointerType === "pen") tapped(e);
 			applyCursor.current();
 		};
@@ -1340,6 +1390,7 @@ export function BoardView({
 			removeEventListener("resize", startFollowLoop);
 			cancelled = true;
 			viewSaver.flush();
+			stopGlide();
 			removeEventListener("pagehide", leaving);
 			removeEventListener("keydown", key);
 			removeEventListener("paste", paste);
