@@ -19,8 +19,10 @@ const MAP_H = 170;
 const ALL = { minX: -1e9, minY: -1e9, maxX: 1e9, maxY: 1e9 };
 
 /**
- * The elements of the map are painted sharp at most this often: between two paints the last one
- * is stretched to the new fit, which costs nothing. Zooming changes the fit at every frame.
+ * While the map's fit keeps changing (a zoom, or a pan of a view larger than the board), the
+ * last picture is moved and stretched to it, which costs nothing; the elements are painted sharp
+ * once the fit has stood still this long. Painting them at every change, or even every 500 ms of
+ * a pan, made a big board seen from far away stutter (R-043).
  */
 const MAP_REFRESH_MS = 500;
 /** More elements than this are drawn as a thinned-out sample, so a huge board stays cheap. */
@@ -69,9 +71,10 @@ export function Minimap({
 		fit: MapFit;
 		stamp: string | number;
 		dpr: number;
-		at: number;
 	} | null>(null);
 	const drawn = useRef("");
+	/** When the map's fit last changed, and the fit it changed to. */
+	const fitMoved = useRef({ key: "", at: 0 });
 	const [, later] = useState(0);
 
 	// Runs after every render, but paints only what changed: the elements when they or the scale
@@ -98,17 +101,19 @@ export function Minimap({
 			el.height = MAP_H * dpr;
 		}
 		const old = layer.current;
-		// The fit changes at every frame of a zoom: a recent picture is stretched instead of painted
+		if (fitMoved.current.key !== layerKey)
+			fitMoved.current = { key: layerKey, at: Date.now() };
+		// The fit changes at every frame of a zoom: the picture is stretched instead of painted
 		// again, and a sharp one follows when the map has been still for a moment.
 		const stretch =
 			old &&
 			old.key !== layerKey &&
 			old.stamp === stamp &&
 			old.dpr === dpr &&
-			Date.now() - old.at < MAP_REFRESH_MS;
+			Date.now() - fitMoved.current.at < MAP_REFRESH_MS;
 		if (stretch) {
 			drawn.current = "";
-			const wait = MAP_REFRESH_MS - (Date.now() - old.at) + 20;
+			const wait = MAP_REFRESH_MS - (Date.now() - fitMoved.current.at) + 20;
 			setTimeout(() => later((n) => n + 1), wait);
 		} else if (old?.key !== layerKey) {
 			const off = layer.current?.el ?? document.createElement("canvas");
@@ -136,7 +141,6 @@ export function Minimap({
 				fit,
 				stamp,
 				dpr,
-				at: Date.now(),
 			};
 		}
 		const shown = layer.current;
