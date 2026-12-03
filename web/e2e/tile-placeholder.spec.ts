@@ -96,3 +96,21 @@ for (const mode of [
 		}
 	});
 }
+
+for (const theme of ["light", "dark"])
+	test(`a loading tile shows the moving streak in ${theme} mode (R-052)`, async ({
+		page,
+	}) => {
+		const req = page.context().request;
+		await req.post("/api/login", { data: E2E_LOGIN });
+		await req.post("/api/boards", { data: { name: `Smuga ${theme}` } });
+		// The pictures never come: the tiles stay in their loading state.
+		await page.route("**/api/boards/*/preview*", () => {});
+		await page.goto("/");
+		await page.evaluate((t) => {
+			document.documentElement.dataset.theme = t;
+		}, theme);
+		const box = page.locator(".preview-box.loading").first();
+		await expect(box).toHaveCSS("background-image", /linear-gradient/);
+		await expect(box).toHaveCSS("animation-name", "preview-loading");
+	});
