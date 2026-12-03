@@ -46,6 +46,10 @@ describe("Viewport", () => {
 		expect(sy).toBeCloseTo(300);
 	});
 
+	test("the board zooms from 5% to 1000% (R-010)", () => {
+		expect([MIN_SCALE, MAX_SCALE]).toEqual([0.05, 10]);
+	});
+
 	test("zoom is clamped to the allowed range", () => {
 		const v = new Viewport();
 		v.zoomAt(0, 0, 1000);

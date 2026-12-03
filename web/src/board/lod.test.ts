@@ -22,7 +22,9 @@ describe("lodTier", () => {
 	});
 
 	test("the tolerance is at most 0.4 px on the screen at the closest scale of its tier", () => {
-		for (const scale of [0.5, 0.33, 0.25, 0.2, 0.125, 0.1, 0.07, 0.0625]) {
+		for (const scale of [
+			0.5, 0.33, 0.25, 0.2, 0.125, 0.1, 0.07, 0.0625, 0.05,
+		]) {
 			const t = lodTier(scale);
 			expect(lodTolerance(t) * scale).toBeLessThanOrEqual(0.4 + 1e-9);
 		}

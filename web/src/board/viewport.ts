@@ -1,7 +1,7 @@
 import { clamp } from "./clamp";
 
-export const MIN_SCALE = 0.1;
-export const MAX_SCALE = 5;
+export const MIN_SCALE = 0.05;
+export const MAX_SCALE = 10;
 
 /** A zoom held between the smallest and the largest the board allows. */
 export const clampScale = (scale: number): number =>

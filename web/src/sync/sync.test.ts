@@ -331,6 +331,16 @@ describe("SyncClient", () => {
 			expect(sentOf("view")).toHaveLength(2);
 		});
 
+		test("zoomed far in, a change of a few screen pixels still goes out (R-010, R-093)", () => {
+			connectAndJoin();
+			// A 1200 x 800 window at 1000%: 0.4 board units are 4 px on the screen.
+			const close = { minX: 0, minY: 0, maxX: 120, maxY: 80 };
+			client.sendView(close);
+			clock += 60;
+			client.sendView({ ...close, minX: 0.4, maxX: 119.6 });
+			expect(sentOf("view")).toHaveLength(2);
+		});
+
 		test("a view with bad numbers is ignored", () => {
 			const onView = vi.fn();
 			client.setFollowHandlers({ onView });

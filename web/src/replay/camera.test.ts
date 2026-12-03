@@ -24,10 +24,10 @@ describe("fitCamera (R-114)", () => {
 
 	test("the zoom stays within what the board allows", () => {
 		expect(fitCamera({ cx: 0, cy: 0, rw: 10, rh: 10 }, 1000, 1000).scale).toBe(
-			5,
+			10,
 		);
 		expect(
 			fitCamera({ cx: 0, cy: 0, rw: 1e6, rh: 1e6 }, 1000, 1000).scale,
-		).toBe(0.1);
+		).toBe(0.05);
 	});
 });
