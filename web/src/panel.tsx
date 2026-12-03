@@ -1522,11 +1522,10 @@ export function Panel({
 			)}
 
 			<div class="panel-shell">
-				{owned !== null && (
-					<aside class="panel-sidebar" aria-label="Foldery i etykiety">
-						<PanelSidebar {...sidebarProps} />
-					</aside>
-				)}
+				{/* The column stays while boards load, so the layout does not jump. */}
+				<aside class="panel-sidebar" aria-label="Foldery i etykiety">
+					{owned !== null && <PanelSidebar {...sidebarProps} />}
+				</aside>
 
 				<div class="panel-main">
 					<form

@@ -455,6 +455,23 @@ describe("App", () => {
 			expect(text()).toContain("Cudza");
 		});
 
+		test("while boards load, the sidebar column is already there, so the layout does not jump", async () => {
+			vi.stubGlobal(
+				"fetch",
+				vi.fn(async (path: string) =>
+					path === "/api/me"
+						? { ok: true, status: 200, json: async () => LOGGED_IN.body }
+						: new Promise(() => {}),
+				),
+			);
+			await mount({ path: "/" });
+			await waitText("Wczytywanie");
+			const shell = root.querySelector(".panel-shell") as HTMLElement;
+			expect(shell.firstElementChild?.classList.contains("panel-sidebar")).toBe(
+				true,
+			);
+		});
+
 		test("creates a board with a name and opens it", async () => {
 			const api = mockApi({
 				"GET /api/me": LOGGED_IN,
