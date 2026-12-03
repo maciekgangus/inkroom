@@ -301,7 +301,15 @@ func ValidBackground(v string) bool {
 
 // Open opens (creating if needed) the database at path and applies migrations.
 func Open(path string) (*Store, error) {
-	return openMigrated(path, len(migrations))
+	s, err := openMigrated(path, len(migrations))
+	if err != nil {
+		return nil, err
+	}
+	if err := s.addMissingOwners(); err != nil {
+		s.Close()
+		return nil, err
+	}
+	return s, nil
 }
 
 // openMigrated opens the database and applies the first `upTo` migrations (tests open an old one).

@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -198,5 +199,35 @@ func TestDeleteUserPreservesCoOwnedBoards(t *testing.T) {
 	owners, _ := s.ListBoardOwners(shared.ID)
 	if len(owners) != 1 || owners[0].UserID != bob.ID {
 		t.Fatalf("expected bob as sole remaining owner, got %+v", owners)
+	}
+}
+
+// A rollback to a release from before R-122 writes boards without an owner row; the next start of
+// this release puts them back on their owner's list.
+func TestOpenGivesBoardsFromARolledBackReleaseTheirOwner(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.db")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := user(t, s, "a@example.com")
+	// What the old release does: a row in boards, nothing in board_owners.
+	if _, err := s.db.Exec("INSERT INTO boards (id, owner_id, name, created_at, updated_at) VALUES ('old', ?, 'Po cofnięciu', 1, 1)", u.ID); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+
+	for range 2 { // a second start changes nothing
+		if s, err = Open(path); err != nil {
+			t.Fatal(err)
+		}
+		boards, err := s.BoardsOwnedBy(u.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(boards) != 1 || boards[0].ID != "old" {
+			t.Fatalf("owned boards = %+v", boards)
+		}
+		s.Close()
 	}
 }
