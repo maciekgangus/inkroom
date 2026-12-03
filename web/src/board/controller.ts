@@ -260,6 +260,10 @@ export class Controller {
 	private selectedIds: string[] = [];
 	/** The angle of a group's frame, so a turned group keeps the size of its frame. */
 	private groupRot = 0;
+	/** The text whose field is open, and how tall the field is in board units. */
+	private textField: { id: string; h: number } | null = null;
+	/** Called before a press is read as a grab of the selection: an open text field closes first. */
+	onBeforeSelect?: () => void;
 	/** The selection as it was before a live style preview (R-031), until it is committed. */
 	private styleBase: Stroke[] | null = null;
 	/** Elements copied with copySelected, pasted by paste (not shared between clients). */
@@ -1393,6 +1397,17 @@ export class Controller {
 		this.renderer.redraw(this.board.strokes);
 	}
 
+	/**
+	 * The field over an edited text grows with what is typed, before the text itself changes: the
+	 * frame and its handles follow the field. Null when no field is open.
+	 */
+	fitTextFrame(field: { id: string; h: number } | null): void {
+		const old = this.textField;
+		if (old?.id === field?.id && old?.h === field?.h) return;
+		this.textField = field;
+		this.showFrame();
+	}
+
 	private showFrame(): void {
 		this.showSelection(this.selection);
 	}
@@ -1459,7 +1474,11 @@ export class Controller {
 		const f = frameOf(els, rot);
 		if (!f) return f;
 		const pad = (2 * LINE_FRAME_PAD_PX) / this.viewport.scale;
-		return { ...f, w: f.w + pad, h: f.h + pad };
+		// An open field is upright, so a turned text keeps the frame of what is drawn.
+		const field = this.textField;
+		const open = els.length === 1 && els[0].id === field?.id && f.rot === 0;
+		const h = open && field ? field.h : f.h;
+		return { ...f, cy: f.cy + (h - f.h) / 2, w: f.w + pad, h: h + pad };
 	}
 
 	/** The glow on every selected element, and the frame with the handles that edit them. */
@@ -1479,6 +1498,8 @@ export class Controller {
 	}
 
 	private startSelect(e: PointerInput): void {
+		// Before the selection is read: a drag would otherwise start from the text as it was.
+		this.onBeforeSelect?.();
 		const p = this.viewport.toWorld(e.clientX, e.clientY);
 		const px = 1 / this.viewport.scale;
 		const sel = this.selection;
