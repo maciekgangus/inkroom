@@ -20,6 +20,7 @@ const (
 	maxLessonTitle     = 100
 	maxLessonText      = 4000
 	maxLessonLength    = 12 * time.Hour
+	minLessonLength    = 15 * time.Minute
 	maxCalendarRange   = 400 * 24 * time.Hour
 	defaultRange       = 60 * 24 * time.Hour
 	maxCalendarBody    = 16 << 10
@@ -97,10 +98,11 @@ func (a *app) calendarUser(w http.ResponseWriter, r *http.Request) (store.User, 
 	return a.accountUser(w, r)
 }
 
-// span checks a lesson's or a period's time: both set, in order, and not absurdly long.
+// span checks a lesson's or a period's time: both set, in order, and neither absurdly long nor
+// short (a flood of one-second lessons would also flood their reminders).
 func span(w http.ResponseWriter, start, end time.Time) bool {
-	if start.IsZero() || end.IsZero() || !end.After(start) || end.Sub(start) > maxLessonLength {
-		writeError(w, http.StatusBadRequest, "Nieprawidłowy czas: koniec musi być po początku, najwyżej 12 godzin")
+	if start.IsZero() || end.IsZero() || end.Sub(start) < minLessonLength || end.Sub(start) > maxLessonLength {
+		writeError(w, http.StatusBadRequest, "Nieprawidłowy czas: koniec musi być po początku, co najmniej 15 minut, najwyżej 12 godzin")
 		return false
 	}
 	return true
@@ -241,8 +243,7 @@ func (a *app) createLesson(w http.ResponseWriter, r *http.Request) {
 		lessonFail(w, err)
 		return
 	}
-	a.notify(u.ID, student.ID, a.lessonMail(mail.Created, l, u.Username)) // R-137
-	a.toldAbout(l, time.Now())
+	a.notify(u.ID, student.ID, a.lessonMail(mail.Created, l, u.Username), a.toldAbout(l, time.Now())) // R-137
 	writeJSON(w, http.StatusCreated, lessonOut(l, u.ID))
 }
 
@@ -312,10 +313,11 @@ func (a *app) updateLesson(w http.ResponseWriter, r *http.Request) {
 		kind = mail.Moved
 	}
 	if kind != "" {
-		a.notify(u.ID, l.StudentID, a.lessonMail(kind, got, u.Username))
+		var told func()
 		if kind != mail.Cancelled {
-			a.toldAbout(got, time.Now())
+			told = a.toldAbout(got, time.Now())
 		}
+		a.notify(u.ID, l.StudentID, a.lessonMail(kind, got, u.Username), told)
 	}
 	writeJSON(w, http.StatusOK, lessonOut(got, u.ID))
 }
@@ -335,7 +337,7 @@ func (a *app) deleteLesson(w http.ResponseWriter, r *http.Request) {
 	}
 	// R-137: deleting a coming lesson cancels it; a cancelled or past one needs no e-mail.
 	if l.Status == store.LessonScheduled && l.End.After(time.Now()) {
-		a.notify(u.ID, l.StudentID, a.lessonMail(mail.Cancelled, l, u.Username))
+		a.notify(u.ID, l.StudentID, a.lessonMail(mail.Cancelled, l, u.Username), nil)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -423,8 +425,7 @@ func (a *app) createSeries(w http.ResponseWriter, r *http.Request) {
 	if first, ok := a.seriesLessons(u.ID, id, pairs[0][0]); ok {
 		m := a.lessonMail(mail.SeriesCreated, first[0], u.Username)
 		m.Count = len(pairs)
-		a.notify(u.ID, student.ID, m)
-		a.toldAbout(first[0], time.Now())
+		a.notify(u.ID, student.ID, m, a.toldAbout(first[0], time.Now()))
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"id": id, "lessons": len(pairs)})
 }
@@ -464,7 +465,7 @@ func (a *app) deleteSeries(w http.ResponseWriter, r *http.Request) {
 	if len(scheduled) > 0 {
 		m := a.lessonMail(mail.SeriesCancelled, scheduled[0], u.Username)
 		m.Count = len(scheduled)
-		a.notify(u.ID, scheduled[0].StudentID, m)
+		a.notify(u.ID, scheduled[0].StudentID, m, nil)
 	}
 	writeJSON(w, http.StatusOK, map[string]int64{"deleted": n})
 }
@@ -549,7 +550,7 @@ func (a *app) createRequest(w http.ResponseWriter, r *http.Request) {
 	// R-137: the other person hears about the proposal; they answer in the calendar.
 	m := a.lessonMail(mail.Requested, l, u.Username)
 	m.Start, m.End, m.Note, m.Link = q.NewStart, q.NewEnd, q.Note, a.siteLink("/calendar")
-	a.notify(u.ID, other, m)
+	a.notify(u.ID, other, m, nil)
 	writeJSON(w, http.StatusCreated, requestJSON{q.ID, q.LessonID, q.LessonTitle, q.ProposerName, true, iso(q.NewStart), iso(q.NewEnd), q.Note})
 }
 
@@ -580,8 +581,7 @@ func (a *app) resolveRequest(status string) http.HandlerFunc {
 		}
 		if status == store.RequestAccepted { // R-137: accepting moved the lesson; the proposer hears
 			if l, err := a.st.Lesson(q.LessonID); err == nil {
-				a.notify(u.ID, q.ProposerID, a.lessonMail(mail.Moved, l, u.Username))
-				a.toldAbout(l, time.Now())
+				a.notify(u.ID, q.ProposerID, a.lessonMail(mail.Moved, l, u.Username), a.toldAbout(l, time.Now()))
 			}
 		}
 		w.WriteHeader(http.StatusNoContent)

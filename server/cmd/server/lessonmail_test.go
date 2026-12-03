@@ -248,3 +248,57 @@ func TestALessonSetWithinADayGetsNoSeparateReminder(t *testing.T) {
 	a.sendReminders(time.Now())
 	fm.none(t)
 }
+
+func TestAReminderCountsAgainstTheTeachersLimitAndIsRetriedWhenDropped(t *testing.T) {
+	srv, a, fm, teacher, _ := mailApp(t)
+	a.mailLimit = newRateLimiter(time.Now, 1, time.Hour, 100)
+	start := at(3, 15)
+	lessonFor(t, srv, teacher, "s", start)
+	fm.recv(t) // created: the pair's only mail this hour
+	a.sendReminders(start.Add(-20 * time.Hour))
+	fm.none(t) // limited, so not sent ...
+	a.mailLimit = newRateLimiter(time.Now, 5, time.Hour, 100)
+	a.sendReminders(start.Add(-19 * time.Hour))
+	if m := fm.recv(t); m.Kind != mail.Reminder { // ... and not marked as sent either
+		t.Errorf("retried = %+v", m)
+	}
+}
+
+func TestALessonIsNotMarkedRemindedWhenItsMailWasNotSent(t *testing.T) {
+	srv, a, fm, teacher, _ := mailApp(t)
+	a.mailLimit = newRateLimiter(time.Now, 0, time.Hour, 100)
+	soon := time.Now().UTC().Add(3 * time.Hour).Truncate(time.Hour)
+	lessonFor(t, srv, teacher, "s", soon)
+	fm.none(t)
+	a.mailLimit = newRateLimiter(time.Now, 5, time.Hour, 100)
+	a.sendReminders(time.Now())
+	if m := fm.recv(t); m.Kind != mail.Reminder {
+		t.Errorf("mail = %+v", m)
+	}
+}
+
+func TestOneStudentsMailsDoNotUseUpAnothersBudget(t *testing.T) {
+	srv, a, fm, teacher, _ := mailApp(t)
+	register(t, srv, "s2@example.com")
+	a.mailLimit = newRateLimiter(time.Now, 1, time.Hour, 100)
+	lessonFor(t, srv, teacher, "s", at(3, 15))
+	lessonFor(t, srv, teacher, "s", at(4, 15)) // same student: over the pair's limit
+	lessonFor(t, srv, teacher, "s2", at(5, 15))
+	fm.recv(t)
+	if m := fm.recv(t); m.To.Email != "s2@example.com" {
+		t.Errorf("second mail = %+v", m)
+	}
+	fm.none(t)
+}
+
+func TestATeachersMailsToAllStudentsAreCappedPerHour(t *testing.T) {
+	srv, a, fm, teacher, _ := mailApp(t)
+	register(t, srv, "s2@example.com")
+	a.mailSenderLimit = newRateLimiter(time.Now, 2, time.Hour, 100)
+	lessonFor(t, srv, teacher, "s", at(3, 15))
+	lessonFor(t, srv, teacher, "s2", at(4, 15))
+	lessonFor(t, srv, teacher, "s", at(5, 15))
+	fm.recv(t)
+	fm.recv(t)
+	fm.none(t)
+}

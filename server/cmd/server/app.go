@@ -60,8 +60,9 @@ type app struct {
 	minRecording time.Duration
 	// mailer sends the lesson notification e-mails (R-137); Noop while RESEND_API_KEY is empty.
 	mailer mail.Mailer
-	// mailLimit caps the lesson e-mails one sender's actions send in an hour.
-	mailLimit *rateLimiter
+	// mailLimit caps the lesson e-mails one sender sends one recipient in an hour, and
+	// mailSenderLimit those to all recipients together.
+	mailLimit, mailSenderLimit *rateLimiter
 	// publicURL is the site's address for links in e-mails (PUBLIC_URL); "" leaves them out.
 	publicURL string
 }
@@ -84,6 +85,7 @@ func newApp(staticDir string, st *store.Store) *app {
 		wsConns:         newConnLimiter(),
 		mailer:          mail.Noop{},
 		mailLimit:       newRateLimiter(time.Now, lessonMailsPerHour, time.Hour, clientLimiterKeys),
+		mailSenderLimit: newRateLimiter(time.Now, lessonMailsPerSenderHour, time.Hour, clientLimiterKeys),
 	}
 }
 
