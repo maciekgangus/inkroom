@@ -89,3 +89,23 @@ func TestWebSocketConnectionsAreCapped(t *testing.T) {
 	}
 	t.Fatal("slot was not released after the connection closed")
 }
+
+// The e2e tests open hundreds of boards and tabs from one address and one account: they raise the
+// caps through the environment, and anything but a positive number keeps the default.
+func TestLimitsFromEnv(t *testing.T) {
+	oldIP, oldBoards := maxWSPerIP, maxBoardsPerAccount
+	defer func() { maxWSPerIP, maxBoardsPerAccount = oldIP, oldBoards }()
+	env := map[string]string{"WS_CONNS_PER_IP": "1000", "BOARDS_PER_ACCOUNT": "many"}
+	limitsFromEnv(func(k string) string { return env[k] })
+	if maxWSPerIP != 1000 {
+		t.Errorf("maxWSPerIP = %d, want 1000", maxWSPerIP)
+	}
+	if maxBoardsPerAccount != oldBoards {
+		t.Errorf("maxBoardsPerAccount = %d, want the default %d", maxBoardsPerAccount, oldBoards)
+	}
+	env = map[string]string{"BOARDS_PER_ACCOUNT": "5000", "WS_CONNS_PER_IP": "-1"}
+	limitsFromEnv(func(k string) string { return env[k] })
+	if maxBoardsPerAccount != 5000 || maxWSPerIP != 1000 {
+		t.Errorf("got boards %d, ws %d; want 5000 and the earlier 1000", maxBoardsPerAccount, maxWSPerIP)
+	}
+}
