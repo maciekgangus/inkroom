@@ -2,7 +2,7 @@ import type { MenuItem } from "./context-menu";
 import { Icon } from "./icon";
 
 /** What the board menu can ask for. */
-export type BoardAction = "png-view" | "png-board" | "pdf-board";
+export type BoardAction = "png-view" | "png-board" | "pdf-a4" | "pdf-board";
 
 /** Where the menu should open (client pixels), taken from the button that was pressed. */
 export interface MenuAt {
@@ -25,7 +25,12 @@ export function boardMenuItems(
 			onSelect: () => onPick("png-board"),
 		},
 		{
-			label: "PDF: cała tablica",
+			label: "PDF: kartki A4",
+			icon: "download",
+			onSelect: () => onPick("pdf-a4"),
+		},
+		{
+			label: "PDF: jedna strona",
 			icon: "download",
 			onSelect: () => onPick("pdf-board"),
 		},

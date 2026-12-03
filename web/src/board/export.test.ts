@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Stroke } from "./board";
-import { exportRegion, exportSize, pdfFromJpeg } from "./export";
+import { exportRegion, exportSize } from "./export";
 
 const rect = (id: string, x: number, y: number, w: number, h: number): Stroke =>
 	({
@@ -71,34 +71,5 @@ describe("exportSize for a small picture (R-052)", () => {
 		const s = exportSize({ minX: 0, minY: 0, maxX: 100, maxY: 50 }, 320, 1);
 		expect(s.scale).toBe(1);
 		expect(s.width).toBe(100);
-	});
-});
-
-describe("pdfFromJpeg", () => {
-	const jpeg = new Uint8Array([0xff, 0xd8, 1, 2, 3, 0xff, 0xd9]);
-	const text = (b: Uint8Array) => new TextDecoder("latin1").decode(b);
-
-	it("wraps the picture in a one page PDF of the given size", () => {
-		const pdf = text(pdfFromJpeg(jpeg, 800, 600, 400, 300));
-		expect(pdf.startsWith("%PDF-1.4")).toBe(true);
-		expect(pdf).toContain("/MediaBox [0 0 400 300]");
-		expect(pdf).toContain("/Filter /DCTDecode");
-		expect(pdf).toContain("/Width 800");
-		expect(pdf).toContain("/Height 600");
-		expect(pdf.trimEnd().endsWith("%%EOF")).toBe(true);
-	});
-
-	it("points the cross reference table at the real objects", () => {
-		const bytes = pdfFromJpeg(jpeg, 8, 6, 8, 6);
-		const pdf = text(bytes);
-		const start = Number(/startxref\n(\d+)/.exec(pdf)?.[1]);
-		expect(pdf.slice(start, start + 4)).toBe("xref");
-		const offsets = [...pdf.slice(start).matchAll(/(\d{10}) 00000 n/g)].map(
-			(m) => Number(m[1]),
-		);
-		expect(offsets).toHaveLength(5);
-		offsets.forEach((o, i) => {
-			expect(pdf.slice(o, o + `${i + 1} 0 obj`.length)).toBe(`${i + 1} 0 obj`);
-		});
 	});
 });

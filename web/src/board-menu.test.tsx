@@ -27,13 +27,14 @@ describe("board menu (R-014)", () => {
 		expect(items.map((i) => i.label)).toEqual([
 			"PNG: widok",
 			"PNG: cała tablica",
-			"PDF: cała tablica",
+			"PDF: kartki A4",
+			"PDF: jedna strona",
 			"Utwórz kopię",
 			"Właściciele tablicy…",
 		]);
-		items[3].onSelect();
-		expect(onCopy).toHaveBeenCalledOnce();
 		items[4].onSelect();
+		expect(onCopy).toHaveBeenCalledOnce();
+		items[5].onSelect();
 		expect(onOwners).toHaveBeenCalledOnce();
 	});
 
@@ -42,15 +43,20 @@ describe("board menu (R-014)", () => {
 		expect(labels).not.toContain("Wczytaj PDF");
 	});
 
-	test("offers the three exports and reports the chosen one", () => {
+	test("offers the four exports and reports the chosen one", () => {
 		const onPick = vi.fn();
 		const items = boardMenuItems(onPick);
 		expect(items.map((i) => i.label)).toEqual([
 			"PNG: widok",
 			"PNG: cała tablica",
-			"PDF: cała tablica",
+			"PDF: kartki A4",
+			"PDF: jedna strona",
 		]);
 		items[1].onSelect();
 		expect(onPick).toHaveBeenCalledWith("png-board");
+		items[2].onSelect();
+		expect(onPick).toHaveBeenCalledWith("pdf-a4");
+		items[3].onSelect();
+		expect(onPick).toHaveBeenCalledWith("pdf-board");
 	});
 });
