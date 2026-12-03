@@ -214,7 +214,7 @@ Układ narzędzi dopasowuje się do wskaźnika i proporcji ekranu: szeroki pasek
 
 | Obszar | Co potrafi Inkroom |
 |---|---|
-| **Płótno i rysik** | Nieskończone płótno z zoomem `10%–500%`, tła (gładkie, kropki, kratka klastrowa, linie), naturalne pióro czułe na nacisk/prędkość, zakreślacz `35%`, laser-kometa, *palm rejection*, kursor narzędzia pod rysikiem na tablecie, rozpoznawanie odręcznych kształtów po przytrzymaniu `0,5 s` |
+| **Płótno i rysik** | Nieskończone płótno z zoomem `5%–1000%`, tła (gładkie, kropki, kratka klastrowa, linie), naturalne pióro czułe na nacisk/prędkość, zakreślacz `35%`, laser-kometa, *palm rejection*, kursor narzędzia pod rysikiem na tablecie, rozpoznawanie odręcznych kształtów po przytrzymaniu `0,5 s` |
 | **Obiekty i schowek** | Zaznaczanie kliknięciem (z podświetleniem *hover*), ramką lub **lassem (`Ctrl`)**, swobodne skalowanie i obrót, edycja wierzchołków wielokątów i brył, przenośny schowek JSON między tablicami i przeglądarkami, cofanie/ponawianie per użytkownik (do 200 kroków) |
 | **Matematyka 2D i 3D** | Arkusze układu współrzędnych (`1, 2, 3` i radiany `π`) z 11 typami wykresów funkcji i trybem przesuwania wykresu; arkusze **Przestrzeń 3D** z 13 bryłami, rzutami, przekrojami płaszczyzną, kątami nachylenia i dwuściennymi, bryłami pochyłymi i bazą zadań maturalnych |
 | **Tekst, obrazy i PDF** | Pole tekstowe z paskiem formatowania, 4 wbudowane rodziny czcionek (`Inter`, `Lora`, `Caveat`, `JetBrains Mono`), składnia Markdown na płótnie, wstawianie i wklejanie zdjęć pod kursorem, import dokumentów **PDF do 60 stron** (`pdf.js`), eksport tablicy do **PNG** i **PDF** |

@@ -549,8 +549,10 @@ export function BoardView({
 		const renderer: Renderer = {
 			drawLive: (stroke) => {
 				canvas.drawLive(stroke);
-				// Shapes and text are only shared once finished (ADR 0006).
-				if (stroke && !stroke.kind) sync.liveUpdate(stroke);
+				// Strokes and shapes are shown to the others while they are drawn (R-141, ADR 0047);
+				// one let go of without being added is taken back from them.
+				if (stroke) sync.liveUpdate(stroke);
+				else sync.liveEnd();
 			},
 			redraw: (strokes) => canvas.redraw(strokes),
 			moveView: () => canvas.moveView(),

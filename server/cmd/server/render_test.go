@@ -69,7 +69,11 @@ func (r *renderer) claim() (job map[string]any, ok bool) {
 
 func (r *renderer) post(job map[string]any, what, body string) int {
 	r.t.Helper()
-	code, _ := r.do("POST", fmt.Sprintf("/render/%s/%s/%s", job["board"], job["rec"], what), renderToken, []byte(body))
+	path := fmt.Sprintf("/render/%s/%s/%s", job["board"], job["rec"], what)
+	if q, _ := job["quality"].(string); q != "" { // a 2K job (R-142) says so in each report
+		path += "?quality=" + q
+	}
+	code, _ := r.do("POST", path, renderToken, []byte(body))
 	return code
 }
 
@@ -364,5 +368,162 @@ func TestRenderDoneRejectsWrongBoardAndKeepsFiles(t *testing.T) {
 	}
 	if _, err := os.Stat(audioFile); err != nil {
 		t.Errorf("recording files were deleted after wrong-board done: %v", err)
+	}
+}
+
+// R-115: every video is 1920×1080 by default; the job tells the renderer the size and the rate.
+func TestTheDefaultVideoIs1080p(t *testing.T) {
+	srv, a, _ := testApp(t)
+	r := newRenderer(t, a)
+	owner := register(t, srv, "a@example.com")
+	board := createBoard(t, srv, owner, "Matma")
+	finishedWithSound(t, srv, board, owner)
+	job, ok := r.claim()
+	if !ok || job["quality"] != "" || job["size"] != "1920x1080" || job["bitrate"] != float64(renderQualities[store.QualityDefault].bitrate) {
+		t.Fatalf("job = %v", job)
+	}
+}
+
+// R-142: the owner of the board asks for a 2K video of a recording; it is rendered after the
+// default videos, kept beside the default one and downloaded on its own.
+func TestTheOwnerAsksForA2KVideoThatIsKeptBesideTheDefaultOne(t *testing.T) {
+	srv, a, _ := testApp(t)
+	r := newRenderer(t, a)
+	owner := register(t, srv, "a@example.com")
+	board := createBoard(t, srv, owner, "Matma")
+	rec := finishedWithSound(t, srv, board, owner)
+	ask := func(u *user) int { return status(call(t, srv, "POST", recPath(board, rec, "/video2k"), "{}", u)) }
+	if got := ask(&owner); got != http.StatusNoContent {
+		t.Fatalf("ask = %d", got)
+	}
+	if got := videoStateOf(t, srv, board, rec, nil); got["video2k"] != store.VideoQueued || got["video"] != store.VideoQueued {
+		t.Fatalf("after asking: %v", got)
+	}
+	if got := status(call(t, srv, "GET", recPath(board, rec, "/video2k"), "", nil)); got != http.StatusConflict {
+		t.Errorf("download of a queued 2K video = %d, want 409", got)
+	}
+
+	// The default video goes first.
+	first, _ := r.claim()
+	r.do("PUT", first["upload"].(string), renderToken, []byte("HD"))
+	r.post(first, "done", `{"bytes":2}`)
+	job, ok := r.claim()
+	if !ok || job["rec"] != rec || job["quality"] != "2k" || job["size"] != "2560x1440" || job["bitrate"] != float64(renderQualities[store.Quality2K].bitrate) {
+		t.Fatalf("2K job = %v", job)
+	}
+	if code := r.post(job, "progress", `{"percent":30}`); code != http.StatusNoContent {
+		t.Fatalf("progress = %d", code)
+	}
+	if got := videoStateOf(t, srv, board, rec, &owner); got["video2k"] != store.VideoRendering || got["video2kProgress"] != float64(30) || got["video"] != store.VideoReady {
+		t.Fatalf("while rendering: %v", got)
+	}
+	if code, _ := r.do("PUT", job["upload"].(string), renderToken, []byte("QHD-VIDEO")); code != http.StatusNoContent {
+		t.Fatalf("upload = %d (%s)", code, job["upload"])
+	}
+	if code := r.post(job, "done", `{"bytes":9}`); code != http.StatusNoContent {
+		t.Fatalf("done = %d", code)
+	}
+	if got := videoStateOf(t, srv, board, rec, nil); got["video2k"] != store.VideoReady || got["video2kBytes"] != float64(9) || got["videoBytes"] != float64(2) {
+		t.Fatalf("ready: %v", got)
+	}
+
+	// Each is downloaded on its own; the 2K one says so in its name.
+	for path, want := range map[string][2]string{"/video": {"HD", "Lekcja.mp4"}, "/video2k": {"QHD-VIDEO", "Lekcja 2K.mp4"}} {
+		dl := call(t, srv, "GET", recPath(board, rec, path), "", nil)
+		b, _ := io.ReadAll(dl.Body)
+		dl.Body.Close()
+		if dl.StatusCode != http.StatusOK || string(b) != want[0] || !strings.Contains(dl.Header.Get("Content-Disposition"), want[1]) {
+			t.Errorf("%s = %d %q %q", path, dl.StatusCode, b, dl.Header.Get("Content-Disposition"))
+		}
+	}
+
+	// Asking again for a ready video changes nothing; deleting the recording takes both files.
+	if got := ask(&owner); got != http.StatusNoContent {
+		t.Errorf("asking again = %d", got)
+	}
+	files := []string{filepath.Join(a.recDir(), rec, "video.mp4"), filepath.Join(a.recDir(), rec, "video-2k.mp4")}
+	for _, f := range files {
+		if _, err := os.Stat(f); err != nil {
+			t.Fatalf("not on disk: %v", err)
+		}
+	}
+	status(call(t, srv, "DELETE", recPath(board, rec, ""), "", &owner))
+	for _, f := range files {
+		if _, err := os.Stat(f); !os.IsNotExist(err) {
+			t.Errorf("%s is still there: %v", f, err)
+		}
+	}
+}
+
+func TestOnlyTheOwnerOfAFinishedRecordingAsksForA2KVideoAndOnlyWithARenderer(t *testing.T) {
+	srv, a, _ := testApp(t)
+	owner := register(t, srv, "a@example.com")
+	other := register(t, srv, "b@example.com")
+	board := createBoard(t, srv, owner, "Matma")
+	rec := finishedWithSound(t, srv, board, owner)
+	ask := func(u *user) int { return status(call(t, srv, "POST", recPath(board, rec, "/video2k"), "{}", u)) }
+	if got := ask(&owner); got != http.StatusConflict {
+		t.Errorf("without a renderer = %d, want 409", got)
+	}
+	newRenderer(t, a)
+	if got := ask(&other); got != http.StatusForbidden {
+		t.Errorf("another account = %d, want 403", got)
+	}
+	if got := ask(nil); got != http.StatusUnauthorized {
+		t.Errorf("a guest = %d, want 401", got)
+	}
+	if got := status(call(t, srv, "POST", recPath(board, rec, "/video2k"), "", &owner)); got != http.StatusNoContent {
+		t.Errorf("the owner = %d, want 204", got)
+	}
+	unfinished := startRecording(t, srv, board, &owner, "audio/webm")
+	if got := status(call(t, srv, "POST", recPath(board, unfinished, "/video2k"), "{}", &owner)); got != http.StatusConflict {
+		t.Errorf("an unfinished recording = %d, want 409", got)
+	}
+}
+
+func TestA2KJobReportsOnlyOnThe2KVideo(t *testing.T) {
+	srv, a, _ := testApp(t)
+	r := newRenderer(t, a)
+	owner := register(t, srv, "a@example.com")
+	board := createBoard(t, srv, owner, "Matma")
+	rec := finishedWithSound(t, srv, board, owner)
+	r.claim() // the default video is rendering
+	status(call(t, srv, "POST", recPath(board, rec, "/video2k"), "{}", &owner))
+	job, _ := r.claim()
+	if code := r.post(job, "fail", `{"reason":"out of memory"}`); code != http.StatusNoContent {
+		t.Fatalf("fail = %d", code)
+	}
+	got := videoStateOf(t, srv, board, rec, &owner)
+	if got["video2k"] != store.VideoQueued || got["video"] != store.VideoRendering {
+		t.Errorf("after a failed 2K job: %v", got)
+	}
+	if code, _ := r.do("POST", "/render/"+board+"/"+rec+"/done?quality=8k", renderToken, []byte(`{"bytes":1}`)); code != http.StatusBadRequest {
+		t.Errorf("an unknown quality = %d, want 400", code)
+	}
+}
+
+func TestWithABucketThe2KVideoIsItsOwnObject(t *testing.T) {
+	srv, a, _ := testApp(t)
+	withBucket(a)
+	r := newRenderer(t, a)
+	owner := register(t, srv, "a@example.com")
+	board := createBoard(t, srv, owner, "Matma")
+	rec := startRecording(t, srv, board, &owner, "audio/webm")
+	finishRecording(t, srv, board, rec, 1000, &owner)
+	r.claim()
+	status(call(t, srv, "POST", recPath(board, rec, "/video2k"), "{}", &owner))
+	job, ok := r.claim()
+	if !ok || job["upload"] != "https://bucket.test/"+rec+"/video-2k.mp4?put" {
+		t.Fatalf("job = %v", job)
+	}
+	r.post(job, "done", `{"bytes":99}`)
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Get(srv.URL + recPath(board, rec, "/video2k"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if loc := resp.Header.Get("Location"); !strings.Contains(loc, "/video-2k.mp4?name=Lekcja 2K.mp4&type=video/mp4") {
+		t.Errorf("download redirects to %q", loc)
 	}
 }

@@ -3,6 +3,7 @@ import { Board, type Point, type Stroke } from "../board/board";
 import { LASER_TTL_MS, LaserTrails } from "../board/laser";
 import type { Rect } from "../board/viewport";
 import { LOG_VERSION, type LogEvent } from "../recording-log";
+import { isSaneStroke } from "../sync/validate";
 
 // The state of a recorded board at any time (R-114): the starting state plus the event log of
 // R-113 applied in order, with a keyframe every minute so seeking does not start from the beginning.
@@ -59,6 +60,8 @@ interface LiveData {
 	dash?: Stroke["dash"];
 	opacity?: number;
 	points?: Point[];
+	/** A shape being drawn, whole (R-141): it replaces what is shown under its id. */
+	stroke?: unknown;
 }
 
 export class ReplayEngine {
@@ -253,8 +256,16 @@ export class ReplayEngine {
 	}
 
 	private addLive(m: LiveData): void {
-		if (!m.id || !m.points) return;
+		if (!m.id) return;
+		if (m.stroke !== undefined) {
+			if (isSaneStroke(m.stroke) && m.stroke.id === m.id)
+				this.liveStrokes.set(m.id, m.stroke);
+			return;
+		}
+		if (!m.points) return;
 		const have = this.liveStrokes.get(m.id);
+		// Points never go into a shape: it belongs to the log, which is read again on a seek back.
+		if (have?.kind) return;
 		if (have) {
 			have.points.push(...m.points);
 			return;

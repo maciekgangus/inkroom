@@ -1057,10 +1057,16 @@ describe("the object menu in the language of the wide bar", () => {
 		const { root, onChange } = show([
 			{ ...base, kind: "line", size: 2, points: pts([0, 0], [5, 5]) } as Stroke,
 		]);
-		for (const s of [1, 2, 8])
-			expect(
-				root.querySelector(`[aria-label="prop size ${s}"] .dot`),
-			).not.toBeNull();
+		expect(
+			[1, 2, 8].map(
+				(s) =>
+					(
+						root.querySelector(
+							`[aria-label="prop size ${s}"] .dot`,
+						) as HTMLElement
+					).style.width,
+			),
+		).toEqual(["4px", "6px", "10px"]);
 		expect(
 			root
 				.querySelector('[aria-label="prop size 2"]')

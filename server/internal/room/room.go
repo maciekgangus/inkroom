@@ -509,10 +509,29 @@ func (r *Room) Handle(c *Client, raw []byte) error {
 		if err := checkID(m.ID); err != nil {
 			return err
 		}
+		// A shape being dragged carries the whole element (R-141, ADR 0047): it must be the
+		// element this preview is for.
+		if len(m.Stroke) > 0 {
+			if id, err := strokeID(m.Stroke); err != nil || id != m.ID {
+				return errors.New("live stroke of another element")
+			}
+		}
 		if p := r.clients[c]; p != nil {
 			p.live[m.ID] = struct{}{}
 		}
 		r.broadcastLocked(msg, c)
+	case "live_end":
+		// The author let go of a preview without finishing it (R-141): the others drop it. Only
+		// its own preview, and taking it back needs no right to draw.
+		if err := checkID(m.ID); err != nil {
+			return err
+		}
+		if p := r.clients[c]; p != nil {
+			if _, ok := p.live[m.ID]; ok {
+				delete(p.live, m.ID)
+				r.broadcastLocked(dropMessage("live_drop", map[string]struct{}{m.ID: {}}), c)
+			}
+		}
 	case "cursor":
 		if err := checkID(m.ID); err != nil {
 			return err

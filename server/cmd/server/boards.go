@@ -454,8 +454,8 @@ func (a *app) forgetBoard(w http.ResponseWriter, r *http.Request) {
 
 // Limits of a saved view: the zoom the board allows and a generous reach for the position.
 const (
-	minViewScale = 0.1
-	maxViewScale = 5
+	minViewScale = 0.05
+	maxViewScale = 10
 	maxViewReach = 1e7
 )
 

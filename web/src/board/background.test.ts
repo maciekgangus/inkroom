@@ -13,7 +13,7 @@ import {
 	gridPositions,
 	isBackground,
 } from "./background";
-import { Viewport } from "./viewport";
+import { MAX_SCALE, MIN_SCALE, Viewport } from "./viewport";
 
 describe("backgrounds", () => {
 	test("there are four backgrounds and unknown names are rejected", () => {
@@ -131,6 +131,31 @@ describe("drawBackground", () => {
 	};
 	const view = (x: number, y: number, scale: number) =>
 		Object.assign(new Viewport(), { x, y, scale });
+
+	test("at either end of the zoom only what fits the screen is drawn, not thousands of lines", () => {
+		for (const kind of ["grid", "lines", "dots"] as const) {
+			for (const scale of [MIN_SCALE, MAX_SCALE]) {
+				const ctx = fake();
+				drawBackground(
+					ctx as never,
+					kind,
+					view(-12345.6, 7890.1, scale),
+					1200,
+					1200,
+					1,
+					"#ccc",
+				);
+				// Lines are at least GRID_MIN_SCREEN px apart at the finest level shown: a 1200 px
+				// screen holds about a hundred a direction, and three passes draw them at most.
+				const lines = 1200 / GRID_MIN_SCREEN + 1;
+				const drawn = ctx.calls.filter((c) => c[0] !== "lineTo").length;
+				expect(drawn).toBeGreaterThan(0);
+				expect(drawn).toBeLessThanOrEqual(
+					kind === "dots" ? 2 * lines * lines : 6 * lines,
+				);
+			}
+		}
+	});
 
 	test("plain draws nothing", () => {
 		const ctx = fake();

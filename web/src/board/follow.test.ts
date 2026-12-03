@@ -28,10 +28,10 @@ describe("fitRect", () => {
 	test("the scale stays within the zoom limits", () => {
 		expect(
 			fitRect({ minX: 0, minY: 0, maxX: 1, maxY: 1 }, 800, 600).scale,
-		).toBe(5);
+		).toBe(10);
 		expect(
 			fitRect({ minX: 0, minY: 0, maxX: 1e7, maxY: 1e7 }, 800, 600).scale,
-		).toBe(0.1);
+		).toBe(0.05);
 	});
 });
 

@@ -331,6 +331,16 @@ describe("SyncClient", () => {
 			expect(sentOf("view")).toHaveLength(2);
 		});
 
+		test("zoomed far in, a change of a few screen pixels still goes out (R-010, R-093)", () => {
+			connectAndJoin();
+			// A 1200 x 800 window at 1000%: 0.4 board units are 4 px on the screen.
+			const close = { minX: 0, minY: 0, maxX: 120, maxY: 80 };
+			client.sendView(close);
+			clock += 60;
+			client.sendView({ ...close, minX: 0.4, maxX: 119.6 });
+			expect(sentOf("view")).toHaveLength(2);
+		});
+
 		test("a view with bad numbers is ignored", () => {
 			const onView = vi.fn();
 			client.setFollowHandlers({ onView });
@@ -852,6 +862,138 @@ describe("SyncClient", () => {
 			});
 			sock().drop();
 			expect(client.liveStrokes()).toEqual([]);
+		});
+	});
+
+	describe("live shapes (R-141)", () => {
+		const rect = (id: string, x: number): Stroke => ({
+			id,
+			authorId: "me",
+			color: "#111",
+			size: 4,
+			z: 1,
+			kind: "rect",
+			fill: "#c00",
+			points: [
+				[0, 0, 0.5],
+				[x, x, 0.5],
+			],
+		});
+		const liveSent = () => sock().sent.filter((m) => m.t === "live");
+
+		test("a shape being dragged goes out whole, at most once per flush and only when it changed", () => {
+			connectAndJoin();
+			client.liveUpdate(rect("s", 10));
+			client.liveUpdate(rect("s", 20));
+			flush();
+			const last = rect("s", 30);
+			client.liveUpdate(last);
+			flush();
+			client.liveUpdate(last); // the same preview again: nothing new to tell
+			flush();
+			expect(liveSent()).toEqual([
+				{ t: "live", id: "s", stroke: rect("s", 20) },
+				{ t: "live", id: "s", stroke: rect("s", 30) },
+			]);
+		});
+
+		test("a stroke that turns into a shape (R-095) goes on as the shape", () => {
+			connectAndJoin();
+			const s = stroke("k");
+			client.liveUpdate(s);
+			flush();
+			client.liveUpdate(rect("k", 15));
+			flush();
+			const live = liveSent();
+			expect(live).toHaveLength(2);
+			expect(live[0].points).toBeDefined();
+			expect(live[1]).toEqual({ t: "live", id: "k", stroke: rect("k", 15) });
+		});
+
+		test("a preview let go of without being added is ended for the others", () => {
+			connectAndJoin();
+			client.liveUpdate(rect("s", 10));
+			flush();
+			client.liveEnd();
+			expect(sock().sent.filter((m) => m.t === "live_end")).toEqual([
+				{ t: "live_end", id: "s" },
+			]);
+			client.liveEnd(); // nothing more to end
+			expect(sock().sent.filter((m) => m.t === "live_end")).toHaveLength(1);
+		});
+
+		test("a finished element needs no end, and a preview never sent is not ended", () => {
+			connectAndJoin();
+			const done = rect("s", 10);
+			client.liveUpdate(done);
+			flush();
+			board.addStroke(done);
+			client.liveEnd();
+			client.liveUpdate(rect("t", 10)); // let go of before the frame came
+			client.liveEnd();
+			flush();
+			expect(sock().sent.map((m) => m.t)).not.toContain("live_end");
+			expect(liveSent()).toHaveLength(1);
+		});
+
+		test("a remote shape replaces its preview each time and looks like the author's", () => {
+			connectAndJoin();
+			sock().receive({ t: "live", id: "s", stroke: rect("s", 10) });
+			sock().receive({ t: "live", id: "s", stroke: rect("s", 40) });
+			expect(client.liveStrokes()).toEqual([rect("s", 40)]);
+			sock().receive({ t: "add", stroke: rect("s", 40) });
+			expect(client.liveStrokes()).toEqual([]);
+			expect(board.get("s")).toBeDefined();
+		});
+
+		test("a remote freehand preview becomes the shape it snapped into", () => {
+			connectAndJoin();
+			sock().receive({
+				t: "live",
+				id: "k",
+				authorId: "o",
+				color: "#111",
+				size: 4,
+				z: 1,
+				points: [[0, 0, 0.5]],
+			});
+			sock().receive({ t: "live", id: "k", stroke: rect("k", 12) });
+			expect(client.liveStrokes()).toEqual([rect("k", 12)]);
+			// A late chunk of the stroke does not grow the shape.
+			sock().receive({ t: "live", id: "k", points: [[5, 5, 0.5]] });
+			expect(client.liveStrokes()).toEqual([rect("k", 12)]);
+		});
+
+		test("a remote shape for another id or with broken points is left out", () => {
+			connectAndJoin();
+			sock().receive({ t: "live", id: "a", stroke: rect("b", 10) });
+			sock().receive({
+				t: "live",
+				id: "c",
+				stroke: { ...rect("c", 1), points: [["x", 0, 0]] },
+			});
+			expect(client.liveStrokes()).toEqual([]);
+		});
+
+		test("a remote shape repaints only the live layer", () => {
+			const onLive = vi.fn();
+			client.close();
+			client = new SyncClient(board, {
+				createSocket: () => {
+					const s = new FakeSocket();
+					sockets.push(s);
+					return s;
+				},
+				onUpdate,
+				onLive,
+				schedule: () => {},
+			});
+			client.connect();
+			connectAndJoin();
+			vi.mocked(onUpdate).mockClear();
+			sock().receive({ t: "live", id: "s", stroke: rect("s", 10) });
+			expect(onLive).toHaveBeenCalledTimes(1);
+			expect(onUpdate).not.toHaveBeenCalled();
 		});
 	});
 

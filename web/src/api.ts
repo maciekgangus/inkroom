@@ -559,6 +559,10 @@ export interface Recording {
 	/** A percent while it is rendering. */
 	videoProgress: number;
 	videoBytes: number;
+	/** The same for the 2K video its owner asks for (R-142). */
+	video2k: VideoState;
+	video2kProgress: number;
+	video2kBytes: number;
 }
 
 export type VideoState = "" | "queued" | "rendering" | "ready" | "failed";
@@ -600,6 +604,10 @@ export const renameRecording = (boardId: string, id: string, name: string) =>
 
 export const deleteRecording = (boardId: string, id: string) =>
 	request<void>("DELETE", `/api/boards/${boardId}/recordings/${id}`);
+
+/** Queues the 2K video of a recording (R-142); only whoever manages the recording may. */
+export const requestVideo2K = (boardId: string, id: string) =>
+	request<void>("POST", `/api/boards/${boardId}/recordings/${id}/video2k`, {});
 
 export const listRecordings = (boardId: string) =>
 	request<Recording[]>("GET", `/api/boards/${boardId}/recordings`);

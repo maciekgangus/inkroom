@@ -1,47 +1,5 @@
-import { expect, type Page, test } from "@playwright/test";
-import { ink, openBoard } from "./helpers";
-
-/** Count painted pixels on `canvas#bg` inside a CSS pixel rectangle. */
-const bgInkIn = (page: Page, x: number, y: number, w: number, h: number) =>
-	page.evaluate(
-		([x, y, w, h]) => {
-			const c = document.querySelector<HTMLCanvasElement>("canvas#bg");
-			const ctx = c?.getContext("2d");
-			if (!c || !ctx || c.width === 0 || c.height === 0) return 0;
-			const r = c.getBoundingClientRect();
-			if (r.width === 0 || r.height === 0) return 0;
-			const kx = c.width / r.width;
-			const ky = c.height / r.height;
-			const d = ctx.getImageData(
-				Math.max(0, Math.floor((x - r.left) * kx)),
-				Math.max(0, Math.floor((y - r.top) * ky)),
-				Math.max(1, Math.floor(w * kx)),
-				Math.max(1, Math.floor(h * ky)),
-			).data;
-			let painted = 0;
-			for (let i = 3; i < d.length; i += 4) if (d[i]) painted++;
-			return painted;
-		},
-		[x, y, w, h],
-	);
-
-/** Assert all 4 corners of the viewport on `canvas#bg` contain painted pattern pixels. */
-async function expectFullScreenBg(page: Page): Promise<void> {
-	const { w, h } = await page.evaluate(() => ({
-		w: window.innerWidth,
-		h: window.innerHeight,
-	}));
-	const box = 96;
-	const corners: [number, number][] = [
-		[4, 4],
-		[w - box - 4, 4],
-		[4, h - box - 4],
-		[w - box - 4, h - box - 4],
-	];
-	for (const [cx, cy] of corners) {
-		await expect.poll(() => bgInkIn(page, cx, cy, box, box)).toBeGreaterThan(0);
-	}
-}
+import { expect, test } from "@playwright/test";
+import { bgInkIn, expectFullScreenBg, ink, openBoard } from "./helpers";
 
 test.beforeEach(async ({ page }) => {
 	await openBoard(page);
