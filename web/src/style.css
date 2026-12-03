@@ -3993,6 +3993,73 @@ button.participant {
 	min-height: 65px;
 }
 
+/* The loader of a board (R-144): over the board, under the toolbars (they have a z-index, it has
+   none and comes after the canvases). It catches the pen until the board is on. */
+.board-loader {
+	position: fixed;
+	inset: 0;
+	display: grid;
+	place-items: center;
+	padding: 16px;
+	touch-action: none;
+}
+.board-loader.applied {
+	pointer-events: none;
+}
+.board-loader-card {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 14px 18px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-lg);
+	background: color-mix(in srgb, var(--surface) 85%, transparent);
+	-webkit-backdrop-filter: blur(12px);
+	backdrop-filter: blur(12px);
+	box-shadow: var(--shadow);
+	color: var(--text);
+	font-size: 15px;
+	font-variant-numeric: tabular-nums;
+}
+.board-loader-share {
+	min-width: 4ch;
+	color: var(--muted);
+	text-align: right;
+}
+/* A phone: smaller, so it keeps clear of the toolbar standing on the left (R-110). */
+@media (max-width: 480px) {
+	.board-loader-card {
+		gap: 10px;
+		padding: 11px 14px;
+		font-size: 14px;
+	}
+	.board-loader-spinner {
+		width: 16px;
+		height: 16px;
+		border-width: 2px;
+	}
+}
+/* Turned by the compositor, so it keeps turning while the page is busy taking the board in. */
+.board-loader-spinner {
+	flex: none;
+	width: 20px;
+	height: 20px;
+	border: 2.5px solid color-mix(in srgb, var(--accent) 22%, transparent);
+	border-top-color: var(--accent);
+	border-radius: 50%;
+	animation: board-loader-spin 0.8s linear infinite;
+}
+@keyframes board-loader-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.board-loader-spinner {
+		animation-duration: 2.4s;
+	}
+}
+
 /* The bar of a PDF being loaded: the text, a thin bar and the cancel button, in one line. It has
    a fixed width, so the button does not move under the finger as the page number grows. */
 .pdf-progress {

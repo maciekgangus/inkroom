@@ -44,6 +44,7 @@ import { elementCorners } from "./board/transform";
 import { createViewSaver } from "./board/view-saver";
 import { clampScale, type Rect, Viewport } from "./board/viewport";
 import { stepZoom, wheelZoomFactor } from "./board/zoom";
+import { BoardLoader, type LoadState } from "./board-loader";
 import { BoardMenuButton, boardMenuItems, type MenuAt } from "./board-menu";
 import { BoardOwnersDialog } from "./board-owners-dialog";
 import { BoardTitle } from "./board-title";
@@ -143,6 +144,15 @@ const PASTE_GAP_MS = 400;
 
 /** What a message from the network changed (see `frameBatch`). */
 const BOARD = 1;
+/** What the loader shows before anything has come (R-144). */
+const LOADING: LoadState = {
+	got: 0,
+	total: 0,
+	reconnecting: false,
+	applied: false,
+};
+/** How long after the board shows the map is drawn (R-144). */
+const MAP_DELAY_MS = 300;
 const LIVE = 2;
 const CURSORS = 4;
 
@@ -333,6 +343,10 @@ export function BoardView({
 	const startPdf = useRef<(file: File) => void>(() => {});
 	const pdfAbort = useRef<AbortController | null>(null);
 	/** Pages done and the total while a PDF is being loaded (total 0: still opening it). */
+	/** The board while it loads, until its first picture shows (R-144); null once it has. */
+	const [loading, setLoading] = useState<LoadState | null>(LOADING);
+	/** The map waits until the board is shown, so its first paint does not hold the board back. */
+	const [mapReady, setMapReady] = useState(false);
 	const [pdfJob, setPdfJob] = useState<{ done: number; total: number } | null>(
 		null,
 	);
@@ -394,6 +408,12 @@ export function BoardView({
 		const live = liveRef.current;
 		const penMark = penMarkRef.current;
 		if (!bg || !committed || !live || !penMark) return;
+		setLoading(LOADING);
+		setMapReady(false);
+		// The loader goes once the board is on and its first picture painted (R-144); a reconnect
+		// later loads the board again behind the picture already shown, with no loader.
+		let loaded = false;
+		let showOnPaint = false;
 
 		const board = new Board();
 		boardRef.current = board;
@@ -452,6 +472,26 @@ export function BoardView({
 			// A server restarted for a release closes the socket: when it is back, ask which release it
 			// runs, at once (the connection is the signal, so the 30 s gap does not apply).
 			onOpen: () => void versionWatch.check({ force: true }),
+			onLoading: (got, total) => {
+				if (loaded) return;
+				// Rendered again only when the whole percent changes, not for every chunk.
+				const share = (n: number, of: number) =>
+					of ? Math.floor((n / of) * 100) : -1;
+				setLoading((l) =>
+					l && !l.reconnecting && share(l.got, l.total) === share(got, total)
+						? l
+						: { got, total, reconnecting: false, applied: false },
+				);
+			},
+			onLoaded: () => {
+				if (loaded) return;
+				loaded = true;
+				showOnPaint = true;
+				setLoading((l) => l && { ...l, got: l.total, applied: true });
+			},
+			onDropped: () => {
+				if (!loaded) setLoading((l) => l && { ...l, reconnecting: true });
+			},
 		});
 		// What comes from the network is painted once per frame, however many messages came: a
 		// stroke someone is drawing touches only the live layer, the board is repainted only when
@@ -460,6 +500,15 @@ export function BoardView({
 			if (kinds & BOARD) {
 				ctl.current?.refreshSelection();
 				canvas.redraw(board.strokes);
+				if (showOnPaint) {
+					showOnPaint = false;
+					canvas.afterPaint(() => {
+						if (cancelled) return; // another board opened meanwhile
+						setLoading(null);
+						// The map's first paint can take a while on a big board: after the board shows.
+						setTimeout(() => setMapReady(true), MAP_DELAY_MS);
+					});
+				}
 			}
 			if (kinds & (BOARD | LIVE)) canvas.setRemoteLive(sync.liveStrokes());
 			if (kinds & (BOARD | CURSORS)) bump();
@@ -1729,6 +1778,7 @@ export function BoardView({
 			<BrandLink />
 			<canvas id="board" ref={committedRef} />
 			<canvas id="live" ref={liveRef} />
+			{loading && <BoardLoader state={loading} />}
 			{editingText && (
 				<MarkdownTextEditor
 					key={editingText.id}
@@ -2257,7 +2307,7 @@ export function BoardView({
 					))}
 				</div>
 			)}
-			{mapOpen && ctl.current && (
+			{mapOpen && mapReady && ctl.current && (
 				<Minimap
 					strokes={boardRef.current?.strokes ?? []}
 					version={`${boardRef.current?.version}|${theme}`}
