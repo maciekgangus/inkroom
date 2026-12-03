@@ -1,6 +1,6 @@
 # 0006. Elementy tablicy: kształty i tekst
 
-- Status: accepted
+- Status: accepted (wysyłanie kształtów dopiero po puszczeniu zastąpione przez ADR 0047)
 - Data: 2026-11-09
 
 ## Kontekst

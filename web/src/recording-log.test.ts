@@ -82,6 +82,20 @@ describe("EventLog (R-113)", () => {
 		expect(l.take().map((e) => e[1])).toEqual(["l", "c", "z"]);
 	});
 
+	test("a shape being drawn and a preview let go of are kept (R-141)", () => {
+		now = 0;
+		const l = log();
+		const shape = { ...(stroke("s4") as object), kind: "rect" };
+		l.message({ t: "live", id: "s4", stroke: shape }, true);
+		l.message({ t: "live_end", id: "s4" }, true);
+		l.message({ t: "live", id: "s5", stroke: shape }, false);
+		expect(l.take()).toEqual([
+			[0, "l", { id: "s4", stroke: shape }],
+			[0, "ld", ["s4"]],
+			[0, "l", { id: "s5", stroke: shape }],
+		]);
+	});
+
 	test("messages of no interest to a replay are left out", () => {
 		now = 0;
 		const l = log();

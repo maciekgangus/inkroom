@@ -33,6 +33,23 @@ function videoNote(r: api.Recording): string {
 	}
 }
 
+/** The same for the 2K video asked for by hand (R-142). */
+function video2kNote(r: api.Recording): string {
+	switch (r.video2k) {
+		case "queued":
+			return " · wideo 2K w kolejce";
+		case "rendering":
+			return ` · wideo 2K ${r.video2kProgress}%`;
+		case "failed":
+			return " · wideo 2K nie wyszło";
+		default:
+			return "";
+	}
+}
+
+/** A video still on its way, so the open list asks again. */
+const preparing = (v: api.VideoState) => v === "queued" || v === "rendering";
+
 const MAX_RECORDING_MS = 75 * 60_000;
 export const WARN_BEFORE_MS = 5 * 60_000;
 
@@ -118,14 +135,14 @@ export function RecordingControls({
 		// biome-ignore lint/correctness/useExhaustiveDependencies: reload follows boardId
 	}, [open, boardId]);
 	// A video being prepared (R-115) shows its progress: the open list asks again from time to time.
-	const preparing = !!list?.some(
-		(r) => r.video === "queued" || r.video === "rendering",
+	const waiting = !!list?.some(
+		(r) => preparing(r.video) || preparing(r.video2k),
 	);
 	useEffect(() => {
-		if (!open || !preparing) return;
+		if (!open || !waiting) return;
 		const t = setInterval(() => void reload(), VIDEO_REFRESH_MS);
 		return () => clearInterval(t);
-	}, [open, preparing, boardId]);
+	}, [open, waiting, boardId]);
 	useEffect(
 		() =>
 			open
@@ -226,6 +243,16 @@ export function RecordingControls({
 		setConfirming("");
 		try {
 			await api.deleteRecording(boardId, id);
+			await reload();
+		} catch (e) {
+			setError(api.errorMessage(e));
+		}
+	};
+
+	const askFor2K = async (id: string) => {
+		setError("");
+		try {
+			await api.requestVideo2K(boardId, id);
 			await reload();
 		} catch (e) {
 			setError(api.errorMessage(e));
@@ -357,11 +384,34 @@ export function RecordingControls({
 											{r.finished ? clock(r.durationMs) : "w toku"}
 											{r.finished && ` · ${megabytes(r.bytes)}`}
 											{r.finished && videoNote(r)}
+											{r.finished && video2kNote(r)}
 										</span>
 										<span class="rec-actions">
 											{r.video === "ready" && (
 												<a href={`/b/${boardId}/v/${r.id}`}>Wideo</a>
 											)}
+											{r.video2k === "ready" && (
+												<a
+													href={`/api/boards/${boardId}/recordings/${r.id}/video2k`}
+													download
+													title="Pobierz wideo 2K (2560×1440)"
+												>
+													2K
+												</a>
+											)}
+											{canDelete &&
+												r.finished &&
+												r.video !== "" &&
+												(r.video2k === "" || r.video2k === "failed") && (
+													<button
+														type="button"
+														class="rec-2k"
+														title="Przygotuj wideo w 2K (2560×1440) do pobrania"
+														onClick={() => askFor2K(r.id)}
+													>
+														Wideo 2K
+													</button>
+												)}
 											{r.finished && (
 												<a href={`/b/${boardId}/r/${r.id}`}>Odtwórz</a>
 											)}

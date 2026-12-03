@@ -19,6 +19,8 @@ const FROM_SERVER: Record<string, string> = {
 	remove: "r",
 	live: "l",
 	live_drop: "ld",
+	// Our own preview let go of without being added (R-141): for the player, a live_drop.
+	live_end: "ld",
 	cursor: "c",
 	cursor_drop: "cd",
 	laser: "z",
@@ -27,7 +29,7 @@ const FROM_SERVER: Record<string, string> = {
 };
 
 /** What we send that the server does not send back to us (it sends back our own add, update, remove). */
-const OUR_OWN = new Set(["live", "cursor", "laser"]);
+const OUR_OWN = new Set(["live", "live_end", "cursor", "laser"]);
 
 export class EventLog {
 	private events: LogEvent[] = [];
@@ -59,6 +61,9 @@ export class EventLog {
 			case "live_drop":
 			case "cursor_drop":
 				data = m.ids;
+				break;
+			case "live_end":
+				data = [m.id];
 				break;
 			case "background":
 				data = m.value;

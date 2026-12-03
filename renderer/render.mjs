@@ -4,10 +4,10 @@
 //
 // One recording, by hand:
 //   node render.mjs --base http://localhost:8099 --board <id> --rec <id> --out out.mp4
-//        [--seconds 30] [--size 1280x720] [--fps 30] [--bitrate 3000000] [--tmp /some/dir]
+//        [--seconds 30] [--size 1920x1080] [--fps 30] [--bitrate 6000000] [--tmp /some/dir]
 //
 // As the worker of the app (takes recordings from its queue, one at a time, and sends each video
-// to the store):
+// to the store; each job names its size and bit rate, 1080p or 2K, R-115 and R-142):
 //   RENDER_TOKEN=... node render.mjs --worker --base http://app:8080 --jobs http://app:8081
 //
 // ffmpeg is run as `$FFMPEG` (default "ffmpeg"); to use a container, set FFMPEG="docker run --rm -i
@@ -124,13 +124,14 @@ async function renderRecording({ base, board, rec, out, seconds, width, height, 
 	return frames;
 }
 
-const settings = () => {
-	const [width, height] = arg("size", "1280x720").split("x").map(Number);
+/** The size and rate of a video: what the job says (the app decides, R-142), else the flags. */
+const settings = (job = {}) => {
+	const [width, height] = (job.size ?? arg("size", "1920x1080")).split("x").map(Number);
 	return {
 		width,
 		height,
 		fps: Number(arg("fps", "30")),
-		bitrate: Number(arg("bitrate", "3000000")),
+		bitrate: Number(job.bitrate ?? arg("bitrate", "6000000")),
 		seconds: arg("seconds") ? Number(arg("seconds")) : undefined,
 	};
 };
@@ -182,13 +183,16 @@ async function worker() {
 			continue;
 		}
 		const where = `/render/${job.board}/${job.rec}`;
-		const ref = String(job.rec).slice(0, 8);
+		// A 2K job (R-142) names its video in every report; the default one names none.
+		const q = job.quality ? `?quality=${encodeURIComponent(job.quality)}` : "";
+		const ref = `${String(job.rec).slice(0, 8)}${job.quality ? ` (${job.quality})` : ""}`;
 		const tmp = mkdtempSync(path.join(process.env.RENDER_TMP ?? tmpdir(), "render-"));
 		try {
-			log(`rendering ${ref}`);
+			const set = settings(job);
+			log(`rendering ${ref} at ${set.width}x${set.height}, ${set.bitrate} b/s`);
 			let last = 0;
 			await renderRecording({
-				...settings(),
+				...set,
 				base,
 				board: job.board,
 				rec: job.rec,
@@ -197,7 +201,7 @@ async function worker() {
 				onProgress: (percent) => {
 					if (Date.now() - last < 5000) return;
 					last = Date.now();
-					api("POST", `${where}/progress`, { percent }).catch(() => {});
+					api("POST", `${where}/progress${q}`, { percent }).catch(() => {});
 				},
 			});
 			const file = path.join(tmp, "video.mp4");
@@ -205,12 +209,12 @@ async function worker() {
 			// Our token goes only to our own port; a signed address of the bucket takes nothing else.
 			const status = await putFile(upload, file, upload.origin === new URL(jobs).origin ? auth : {});
 			if (status < 200 || status >= 300) throw new Error(`the store refused the video: ${status}`);
-			const done = await api("POST", `${where}/done`, { bytes: statSync(file).size });
+			const done = await api("POST", `${where}/done${q}`, { bytes: statSync(file).size });
 			if (!done.ok) log(`done: ${done.status} (the recording is gone?)`);
 			else log(`${ref} is ready`);
 		} catch (e) {
 			log(`failed on ${ref}: ${e.message}`);
-			await api("POST", `${where}/fail`, { reason: String(e.message).slice(0, 200) }).catch(() => {});
+			await api("POST", `${where}/fail${q}`, { reason: String(e.message).slice(0, 200) }).catch(() => {});
 		} finally {
 			rmSync(tmp, { recursive: true, force: true });
 		}

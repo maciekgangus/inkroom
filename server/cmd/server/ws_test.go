@@ -105,6 +105,24 @@ func TestLiveStrokeReachesTheOtherClient(t *testing.T) {
 	}
 }
 
+// A shape being dragged reaches the others whole, and a preview let go of is dropped (R-141).
+func TestLiveShapeAndItsEndReachTheOtherClient(t *testing.T) {
+	srv, _, _ := testApp(t)
+	id := newBoard(t, srv)
+	a, b := dial(t, srv, id), dial(t, srv, id)
+	read(t, a)
+	read(t, b)
+
+	write(t, a, `{"t":"live","id":"s9","stroke":{"id":"s9","authorId":"a","color":"#111","size":4,"z":1,"kind":"rect","points":[[0,0,0.5],[9,9,0.5]]}}`)
+	if m := read(t, b); m["t"] != "live" || m["stroke"].(map[string]any)["kind"] != "rect" {
+		t.Fatalf("got %v", m)
+	}
+	write(t, a, `{"t":"live_end","id":"s9"}`)
+	if m := read(t, b); m["t"] != "live_drop" || m["ids"].([]any)[0] != "s9" {
+		t.Fatalf("got %v", m)
+	}
+}
+
 func TestUnknownBoardIs404(t *testing.T) {
 	srv, _, _ := testApp(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
