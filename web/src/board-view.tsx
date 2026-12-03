@@ -1872,18 +1872,30 @@ export function BoardView({
 						onRedo={() => ctl.current?.redo()}
 					/>
 				)}
-				<Participants
-					peers={peers}
-					selfId={authorId}
-					colors={colors}
-					onSelect={
-						owner || account
-							? (peer, at) => setPeerMenu({ peer, x: at.x, y: at.y })
-							: undefined
-					}
-					onFollow={(peer) => act((f) => f.toggle(peer.id))}
-					following={followRef.current?.following}
-				/>
+				{/* The people and the buttons wrap to a second row together, never apart. */}
+				<div class="topbar-side">
+					<Participants
+						peers={peers}
+						selfId={authorId}
+						colors={colors}
+						onSelect={
+							owner || account
+								? (peer, at) => setPeerMenu({ peer, x: at.x, y: at.y })
+								: undefined
+						}
+						onFollow={(peer) => act((f) => f.toggle(peer.id))}
+						following={followRef.current?.following}
+					/>
+					<ShareButton boardId={boardId} title={title} />
+					<RecordingControls
+						boardId={boardId}
+						canRecord={!!owner && !!account?.teacher}
+						source={recordingSource}
+						canDelete={owner}
+						onRecording={(on) => syncRef.current?.setRecording(on)}
+					/>
+					<BoardMenuButton onOpen={setBoardMenu} />
+				</div>
 				<FollowBar
 					following={peerName(followRef.current?.following)}
 					onStop={() => act((f) => f.toggle(f.following))}
@@ -1900,15 +1912,6 @@ export function BoardView({
 							: undefined
 					}
 				/>
-				<ShareButton boardId={boardId} title={title} />
-				<RecordingControls
-					boardId={boardId}
-					canRecord={!!owner && !!account?.teacher}
-					source={recordingSource}
-					canDelete={owner}
-					onRecording={(on) => syncRef.current?.setRecording(on)}
-				/>
-				<BoardMenuButton onOpen={setBoardMenu} />
 			</div>
 			{menu && (
 				<ContextMenu
