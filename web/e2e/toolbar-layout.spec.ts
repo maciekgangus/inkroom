@@ -241,7 +241,7 @@ const centres = (page: import("@playwright/test").Page, png: Buffer) =>
 		const pink = [233, 30, 99];
 		const cx0 = width / 2;
 		const cy0 = height / 2;
-		const k = width / 40; // device px per CSS px
+		const k = width / 40; // device px per unit of the well, drawn 40 units wide
 		// First the colour: pink pixels well inside the gap (the ring is 2px further out, and also red).
 		let dot = { w: 0, x: 0, y: 0 };
 		for (let y = 0; y < height; y++) {
@@ -264,6 +264,7 @@ const centres = (page: import("@playwright/test").Page, png: Buffer) =>
 		}
 		return {
 			size: width,
+			height,
 			dotCount: dot.w,
 			ringCount: ring.w,
 			dot: [dot.x / dot.w, dot.y / dot.w],
@@ -294,7 +295,8 @@ for (const dpr of [1, 1.25, 1.5, 2]) {
 			expect(Math.abs(c.dot[1] - c.ring[1])).toBeLessThanOrEqual(0.5);
 			// and it is the middle of the place
 			expect(Math.abs(c.dot[0] - c.size / 2)).toBeLessThanOrEqual(1);
-			expect(Math.abs(c.dot[1] - c.size / 2)).toBeLessThanOrEqual(1);
+			// the picture of the place need not be square: at a fraction of a pixel across it is wider
+			expect(Math.abs(c.dot[1] - c.height / 2)).toBeLessThanOrEqual(1);
 		});
 	});
 }

@@ -141,7 +141,7 @@ components:
 
 Inkroom is a desk with a sheet of paper and one pen of indigo ink. A tutor on a PC and a student on an iPad draw on the same sheet in real time, and everything around the sheet steps back so the drawing stays in front. The paper is cool, never cream. Instruments float above the sheet as small frosted islands. Colour is mostly absent: the one indigo of the brand's pen nib marks what is active, chosen or focused, and nothing else.
 
-This is an Operate surface: people come to teach and learn, not to admire the interface. Ambition shows as precision and restraint. Controls are generous targets for a finger or a stylus (40px tools, 36px on a touch screen so the rail fits; 44px fields on touch), labels are short Polish words in sentence case, and the layout changes its shape to fit the device: a wide bar on a PC, a compact bar on a smaller window, a rail down the left edge on a tablet held upright.
+This is an Operate surface: people come to teach and learn, not to admire the interface. Ambition shows as precision and restraint. Controls are comfortable targets for a finger or a stylus (36px tools on a touch screen, 32px in the tool bar under a mouse, in islands 40px thick; 44px fields on touch), labels are short Polish words in sentence case, and the layout changes its shape to fit the device: a wide bar on a PC, a compact bar on a smaller window, a rail down the left edge on a tablet held upright.
 
 Dark mode is a night desk, not an inverted page. The board turns a deep blue-black, default black ink is painted in the light violet of the logo, white ink is painted black, and the indigo lifts to a lighter tone so it still reads as the same pen.
 
@@ -238,7 +238,7 @@ Spoken in one voice: calm, precise, and easy to hit with a stylus.
 - **Shape:** gently rounded (12px), 40px tall (44px for full-width form actions).
 - **Primary:** Ink Text fill, Sheet White label, 0 14px. One per view, for the main action ("Utwórz tablicę", "Zaloguj").
 - **Secondary:** Sheet White with a Hairline border and Ink Text label; Sheet Hover on hover.
-- **Tool:** a 40px square (36px with an 18px icon on a touch screen), transparent, Icon Graphite line icon; active is Nib Indigo Soft with a Nib Indigo icon. A small corner triangle marks a tool with a list behind it.
+- **Tool:** a 40px square (36px with an 18px icon on a touch screen; in the tool bar 32px under a mouse, so the bar is 40px thick), transparent, Icon Graphite line icon; active is Nib Indigo Soft with a Nib Indigo icon. A small corner triangle marks a tool with a list behind it.
 - **Danger:** outlined in Signal Red with a red label and a red 10% tint on hover; filled red only for "Usuń na zawsze".
 - **Hover / Focus:** 120ms background change on hover; a 2px Nib Indigo outline with 2px offset on keyboard focus. Disabled is 45% opacity.
 

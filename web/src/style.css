@@ -3759,9 +3759,6 @@ canvas {
 	.toolbar .group {
 		padding: 0 2px;
 	}
-	.toolbar {
-		padding: 6px 4px;
-	}
 	.toolbar button {
 		min-width: 35px;
 		width: 35px;
@@ -3769,6 +3766,12 @@ canvas {
 	.toolbar .swatch {
 		margin: 5.5px;
 	}
+}
+.topbar-side {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 8px;
 }
 .share-wrap {
 	position: relative;
@@ -3789,9 +3792,12 @@ canvas {
 }
 .topbar .board-title,
 .topbar .participants,
-.topbar .board-menu {
+.topbar .board-menu,
+.topbar .toolbar-note {
 	position: static;
 	flex: none;
+	/* The border counts into the 40px, so every island of the top bar is as high as the bar. */
+	box-sizing: border-box;
 }
 .topbar .board-title {
 	width: 280px;
@@ -4101,9 +4107,6 @@ dialog.shortcuts-dialog::backdrop {
 
 /* One more tool (the laser) must still fit the bar of a narrow iPad in one row. */
 @media (max-width: 900px) {
-	.toolbar {
-		padding: 4px;
-	}
 	.toolbar .group {
 		padding: 0 1px;
 		gap: 0;
@@ -4117,14 +4120,14 @@ dialog.shortcuts-dialog::backdrop {
  * The settings of a narrow bar (R-082): colour, width and style behind one button that shows the
  * colour and the width now, opening a list of three sections.
  */
-.toolbar .settings-button {
+.toolbar .group > .settings-wrap > .settings-button {
 	width: auto;
-	min-width: 56px;
+	min-width: 52px;
 	gap: 6px;
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	padding: 0 12px;
+	padding: 0 10px;
 }
 .settings-color {
 	width: 20px;
@@ -4197,17 +4200,30 @@ dialog.shortcuts-dialog::backdrop {
 .topbar.rail .toolbar.rail {
 	position: fixed;
 	top: 68px;
-	left: 8px;
+	/* As wide as the mark in the corner above it, and under it. */
+	left: 12px;
 	flex-direction: column;
 	flex-wrap: nowrap;
 	width: auto;
 	max-width: none;
 	transform: none;
-	padding: 6px 4px;
+	padding: 2px 1px;
 }
 .toolbar.rail .group {
 	flex-direction: column;
-	padding: 4px 0;
+	padding: 2px 0;
+}
+/* In the column the settings button is a square like the rest: the colour over the width. */
+.toolbar.rail .group > .settings-wrap > .settings-button {
+	flex-direction: column;
+	gap: 3px;
+	width: var(--bar-button);
+	min-width: var(--bar-button);
+	padding: 0;
+}
+.toolbar.rail .settings-color {
+	width: 18px;
+	height: 18px;
 }
 .toolbar.rail .group + .group {
 	border-left: 0;
@@ -5274,8 +5290,8 @@ dialog.shortcuts-dialog::backdrop {
 	width: min(280px, calc(100vw - 80px));
 }
 
-/* A touch screen (R-110): the tools are a little smaller, 36px with 18px icons, so the bars and the
-   rail fit better; the colour well keeps its own size. */
+/* A touch screen (R-110): 36px buttons with 18px icons in the bar and its lists and on the bottom
+   islands. */
 @media (pointer: coarse) {
 	.toolbar button:not(.swatch),
 	.zoom button,
@@ -5285,11 +5301,6 @@ dialog.shortcuts-dialog::backdrop {
 		width: 36px;
 		min-width: 36px;
 		height: 36px;
-	}
-	/* The settings button shows the colour and the width side by side: it keeps its own width. */
-	.toolbar button.settings-button {
-		width: auto;
-		min-width: 56px;
 	}
 	/* The rows of the pen menu and settings list span their menu, as on a computer. */
 	.toolbar .pen-list button,
@@ -5310,6 +5321,58 @@ dialog.shortcuts-dialog::backdrop {
 	.zoom .level {
 		width: 56px;
 	}
+	/* Beside the bar they are islands like the name and the people: 40px, as on a computer. */
+	.topbar .board-menu {
+		width: 40px;
+		min-width: 40px;
+		height: 40px;
+	}
+}
+
+/*
+ * The slim bar (R-110): the tool bar is 40px thick, like the name and the people beside it, and so
+ * is the column of an upright tablet. Only what stands in the bar is sized here; the rows and tiles
+ * of its lists keep their own sizes. A mouse gets 32px buttons, a finger or a pen 36px.
+ */
+.toolbar {
+	--bar-button: 32px;
+	--bar-swatch: 20px;
+	padding: 3px;
+}
+@media (pointer: coarse) {
+	.toolbar {
+		--bar-button: 36px;
+		--bar-swatch: 22px;
+		padding: 1px 4px;
+	}
+}
+.toolbar .group > button:not(.swatch),
+.toolbar .group > div > button:not(.swatch),
+.toolbar .group > .palette-wrap > .swatch.more {
+	width: var(--bar-button);
+	min-width: var(--bar-button);
+	height: var(--bar-button);
+}
+.toolbar .group > button:not(.swatch) svg,
+.toolbar .group > div > button:not(.swatch) svg,
+.topbar .board-menu svg {
+	width: 18px;
+	height: 18px;
+}
+.toolbar .group > div > button.has-list::after {
+	right: 3px;
+	bottom: 3px;
+}
+/* A quick colour and the ring round the chosen one fit the place of one button. */
+.toolbar .group > .swatch {
+	width: var(--bar-swatch);
+	min-width: var(--bar-swatch);
+	height: var(--bar-swatch);
+	margin: calc((var(--bar-button) - var(--bar-swatch)) / 2);
+}
+.toolbar .group > .palette-wrap > .swatch.more .well {
+	width: var(--bar-button);
+	height: var(--bar-button);
 }
 
 /*
