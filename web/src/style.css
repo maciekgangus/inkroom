@@ -1728,6 +1728,8 @@ a.open-link {
 
 /* 4:3 preview box — crisp frame in both light & dark themes */
 .preview-box {
+	/* The loading streak is a colour of the white page, also in dark mode (inverted below). */
+	--streak: #e4e4ea;
 	flex: none;
 	width: 100%;
 	aspect-ratio: 4 / 3;
@@ -1739,8 +1741,10 @@ a.open-link {
 	overflow: hidden;
 }
 :root[data-theme="dark"] .preview-box {
+	--streak: #d4d6e0;
 	border-color: #d4d6e0;
-	background: #f5f6fa;
+	/* Only the colour: the shorthand would take the loading streak away. */
+	background-color: #f5f6fa;
 	filter: invert(0.91) hue-rotate(180deg);
 }
 .preview-box.loading {
@@ -1748,7 +1752,7 @@ a.open-link {
 		linear-gradient(
 			100deg,
 			transparent 30%,
-			color-mix(in srgb, var(--border) 70%, transparent) 50%,
+			color-mix(in srgb, var(--streak) 70%, transparent) 50%,
 			transparent 70%
 		)
 		0 0 / 200% 100% #fff;
