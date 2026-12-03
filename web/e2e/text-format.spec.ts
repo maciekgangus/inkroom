@@ -140,3 +140,31 @@ test("a heading is drawn bigger than the same text without the marker", async ({
 	expect(small).toBeGreaterThan(0);
 	expect(big).toBeGreaterThan(small * 1.5);
 });
+
+test("the frame of an edited text grows with its field, and its handle keeps what was typed", async ({
+	page,
+}) => {
+	const field = await startArea(page, 120, 360, 260, 60);
+	await field.fill("jeden");
+	await field.press("Control+Enter");
+	await page.locator("[aria-label='select']").click();
+	await page.mouse.dblclick(130, 368);
+	await expect(field).toHaveValue("jeden");
+	const typed = "jeden\ndwa\ntrzy\ncztery\npiec\nszesc\nsiedem\nosiem";
+	await field.fill(typed);
+	const f = (await field.boundingBox()) as NonNullable<
+		Awaited<ReturnType<typeof field.boundingBox>>
+	>;
+	// The bottom right handle stands 16 px off the corner of the grown field.
+	const x = f.x + f.width + 16;
+	const y = f.y + f.height + 16;
+	await page.mouse.move(x, y);
+	await page.mouse.down();
+	await page.mouse.move(x + 80, y + 80, { steps: 4 });
+	await page.mouse.up();
+	await expect(field).toHaveCount(0);
+	// The text was scaled by the handle and none of it was lost.
+	await page.mouse.dblclick(f.x + 15, f.y + 15);
+	await expect(field).toHaveValue(typed);
+	expect((await field.boundingBox())?.width).toBeGreaterThan(f.width + 20);
+});

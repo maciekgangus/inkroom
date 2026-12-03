@@ -18,8 +18,8 @@ interface Props {
 	width?: number;
 	minHeight?: number;
 	/**
-	 * Called when the field of an area changes size (typing, a new font size), so the panel of
-	 * tools next to it can follow (R-042).
+	 * Called when the field may have changed size (typing, a new font size), so what stands
+	 * around it can follow: the panel of tools (R-042) and the frame of an edited text.
 	 */
 	onResize?: () => void;
 	/** The existing text when editing one; the field then covers the drawn text. */
@@ -100,7 +100,10 @@ export function TextEditor({
 			onInput={(e) => {
 				const el = e.currentTarget as HTMLTextAreaElement;
 				if (area) fit(el);
-				else el.rows = el.value.split("\n").length;
+				else {
+					el.rows = el.value.split("\n").length;
+					onResize?.();
+				}
 			}}
 			onKeyDown={(e) => {
 				if (e.isComposing || e.keyCode === 229) return;

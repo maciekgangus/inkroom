@@ -205,10 +205,14 @@ export function BoardView({
 			"textarea.text-editor",
 		);
 		if (!el) {
+			ctl.current?.fitTextFrame(null);
 			if (editorRect) setEditorRect(null);
 			return;
 		}
 		const r = el.getBoundingClientRect();
+		ctl.current?.fitTextFrame(
+			editingText ? { id: editingText.id, h: r.height / viewport.scale } : null,
+		);
 		const next = { minX: r.left, minY: r.top, maxX: r.right, maxY: r.bottom };
 		const moved =
 			!editorRect ||
@@ -731,6 +735,12 @@ export function BoardView({
 		controller.onTextEdit = (el) => {
 			controller.select(el.id); // its panel of tools is then next to it
 			setEditingText(el);
+		};
+		controller.onBeforeSelect = () => {
+			// Only the field of a text already on the board: blurring it commits what was typed.
+			document
+				.querySelector<HTMLTextAreaElement>("textarea.text-editor.solid")
+				?.blur();
 		};
 		controller.onSelectionChange = () => {
 			bump();

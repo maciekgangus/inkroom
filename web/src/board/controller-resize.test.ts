@@ -203,3 +203,72 @@ describe("Controller resizing and group rotation", () => {
 		expect(frames[frames.length - 1]).not.toBeNull();
 	});
 });
+
+describe("Controller frame of a text while its field is open", () => {
+	let board: Board;
+	let c: Controller;
+	let frames: (Frame | null)[];
+	const lastFrame = () => frames[frames.length - 1] as Frame;
+	const top = (f: Frame) => f.cy - f.h / 2;
+	const bottom = (f: Frame) => f.cy + f.h / 2;
+	const text = () => board.strokes.find((s) => s.id === "t") as Stroke;
+
+	beforeEach(() => {
+		board = new Board();
+		frames = [];
+		const renderer: Renderer = {
+			drawLive: vi.fn(),
+			redraw: vi.fn(),
+			setSelection: (f) => frames.push(f),
+			setMarquee: vi.fn(),
+			setHighlight: vi.fn(),
+		};
+		c = new Controller(
+			board,
+			renderer,
+			{ tool: "select", color: "#111", size: 4 },
+			new Viewport(),
+			"me",
+			() => "n",
+		);
+		board.addStroke({
+			authorId: "a",
+			color: "#111",
+			size: 4,
+			z: 1,
+			id: "t",
+			kind: "text",
+			text: "one",
+			width: 300,
+			points: [pt(100, 100)],
+		});
+		c.select("t");
+	});
+
+	test("the frame and its handles grow down with the field, and go back after it", () => {
+		const before = lastFrame();
+		c.fitTextFrame({ id: "t", h: 240 });
+		const grown = lastFrame();
+		expect(top(grown)).toBeCloseTo(top(before));
+		expect(grown.w).toBeCloseTo(before.w);
+		expect(grown.h - before.h).toBeCloseTo(240 - 20); // one line of 16 px text is 20 high
+		c.fitTextFrame(null);
+		expect(lastFrame()).toEqual(before);
+	});
+
+	test("a press on a grown handle closes the field first, so the typed text is kept", () => {
+		c.fitTextFrame({ id: "t", h: 240 });
+		const f = lastFrame();
+		const typed = Array(12).fill("line").join("\n"); // 240 high
+		c.onBeforeSelect = () => {
+			c.commitText("t", typed);
+			c.fitTextFrame(null);
+		};
+		const corner: [number, number] = [f.cx + f.w / 2, bottom(f)];
+		c.pointerDown(ev(...corner));
+		c.pointerMove(ev(corner[0] + 100, corner[1] + 100));
+		c.pointerUp(ev(corner[0] + 100, corner[1] + 100));
+		expect(text().text).toBe(typed);
+		expect(text().width).toBeGreaterThan(300); // the handle was grabbed: the text is scaled
+	});
+});
