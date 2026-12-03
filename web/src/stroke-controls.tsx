@@ -12,7 +12,12 @@ import { HIGHLIGHTER_SIZES } from "./tool-style";
  */
 export const SIZES = [1, 2, 8];
 
-/** Dot diameters (px) for highlighter ready widths so thick strokes stay inside the tool button. */
+/**
+ * Dot diameters (px) on the buttons of the ready widths. They only rank the three, they are not
+ * the widths drawn: the thickest pen dot stays no larger than the finest highlighter one, so it
+ * does not read as a highlighter.
+ */
+export const PEN_DOTS = [4, 6, 10];
 const HIGHLIGHTER_DOTS = [10, 15, 20];
 
 /**
@@ -85,7 +90,7 @@ export function StrokeControls({ settings, onChange, inline }: Props) {
 	const isHighlighter = settings.tool === "highlighter";
 	const sizes = isHighlighter ? HIGHLIGHTER_SIZES : SIZES;
 	const sizeButtons = sizes.map((s, i) => {
-		const dotPx = isHighlighter ? HIGHLIGHTER_DOTS[i] : s * 2 + 2;
+		const dotPx = (isHighlighter ? HIGHLIGHTER_DOTS : PEN_DOTS)[i];
 		return (
 			<button
 				type="button"

@@ -154,6 +154,56 @@ describe("ReplayEngine: strokes in progress, cursors and lasers", () => {
 		expect(ids(e)).toEqual(["s1"]);
 	});
 
+	test("a shape being drawn is replaced by each new preview, then by the element (R-141)", () => {
+		const rect = (x: number) =>
+			({
+				...stroke("s1"),
+				kind: "rect",
+				points: [
+					[0, 0, 1],
+					[x, x, 1],
+				],
+			}) as Stroke;
+		const e = new ReplayEngine(snapshot(), [
+			[10, "l", { id: "s1", stroke: rect(10) }],
+			[20, "l", { id: "s1", stroke: rect(30) }],
+			[40, "a", rect(35)],
+		]);
+		expect(e.seek(15) & LIVE).toBe(LIVE);
+		expect(e.live()).toEqual([rect(10)]);
+		e.seek(25);
+		expect(e.live()).toEqual([rect(30)]);
+		e.seek(45);
+		expect(e.live()).toEqual([]);
+		expect(e.board.get("s1")?.points[1]).toEqual([35, 35, 1]);
+		// Seeking back shows the preview of that time again, untouched by what came after.
+		e.seek(15);
+		expect(e.live()).toEqual([rect(10)]);
+	});
+
+	test("a stroke snapped into a shape (R-095) is shown as the shape, a preview let go of is dropped", () => {
+		const shape = { ...stroke("s1"), kind: "line" } as Stroke;
+		const e = new ReplayEngine(snapshot(), [
+			[10, "l", { id: "s1", authorId: "b", points: [[0, 0, 1]] }],
+			[20, "l", { id: "s1", stroke: shape }],
+			[25, "l", { id: "s1", authorId: "b", points: [[9, 9, 1]] }],
+			[30, "ld", ["s1"]],
+		]);
+		e.seek(27);
+		expect(e.live()).toEqual([shape]);
+		e.seek(35);
+		expect(e.live()).toEqual([]);
+	});
+
+	test("a shape preview for another id or with broken points is left out", () => {
+		const e = new ReplayEngine(snapshot(), [
+			[10, "l", { id: "a", stroke: { ...stroke("b"), kind: "rect" } }],
+			[10, "l", { id: "c", stroke: { id: "c", points: [["x"]] } }],
+		]);
+		e.seek(15);
+		expect(e.live()).toEqual([]);
+	});
+
 	test("live_drop removes a stroke that was never finished", () => {
 		const e = new ReplayEngine(snapshot(), [
 			[10, "l", { id: "s1", authorId: "b", points: [[0, 0, 1]] }],
