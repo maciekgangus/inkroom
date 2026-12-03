@@ -1,6 +1,6 @@
 # 0048. Wektorowy PDF z nagrywającego kontekstu 2D, bez biblioteki
 
-- Status: accepted
+- Status: wycofany (2026-12-03, na prośbę użytkownika: R-014 `dropped`, eksport tablicy usunięty w całości; kod jest w historii, PR #191)
 - Data: 2026-12-03
 
 ## Kontekst
