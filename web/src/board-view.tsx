@@ -19,7 +19,6 @@ import {
 	serializeSelection,
 } from "./board/clipboard";
 import { Controller, type Renderer, type Settings } from "./board/controller";
-import { exportBoard } from "./board/export-file";
 import { FollowState, followStep } from "./board/follow";
 import { TouchGestures } from "./board/gestures";
 import { ImageCache } from "./board/image-cache";
@@ -2122,19 +2121,6 @@ export function BoardView({
 					x={boardMenu.x}
 					y={boardMenu.y}
 					items={boardMenuItems(
-						(a) =>
-							exportBoard(
-								a,
-								boardRef.current?.strokes ?? [],
-								viewport.worldRect(innerWidth, innerHeight),
-								background,
-								imagesRef.current,
-								title,
-								boardId,
-							).then(
-								(ok) => ok || setImageError("Tablica jest pusta."),
-								() => setImageError("Nie udało się zapisać tablicy."),
-							),
 						onCopy
 							? () =>
 									onCopy().then(

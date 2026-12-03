@@ -1,47 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Stroke } from "./board";
-import { exportRegion, exportSize } from "./export";
-
-const rect = (id: string, x: number, y: number, w: number, h: number): Stroke =>
-	({
-		id,
-		kind: "rect",
-		points: [
-			[x, y, 0.5],
-			[x + w, y + h, 0.5],
-		],
-		color: "#000",
-		size: 2,
-		authorId: "t",
-		z: 0,
-	}) as Stroke;
-
-const view = { minX: 0, minY: 0, maxX: 800, maxY: 600 };
-
-describe("exportRegion", () => {
-	it("takes the screen's view as it is", () => {
-		expect(exportRegion([rect("a", 5000, 5000, 10, 10)], view, "view")).toEqual(
-			view,
-		);
-	});
-
-	it("takes all the content with a margin for the whole board", () => {
-		const r = exportRegion(
-			[rect("a", 100, 100, 50, 50), rect("b", 400, 300, 100, 100)],
-			view,
-			"board",
-		);
-		expect(r).not.toBeNull();
-		expect(r?.minX).toBeLessThan(100);
-		expect(r?.minY).toBeLessThan(100);
-		expect(r?.maxX).toBeGreaterThan(500);
-		expect(r?.maxY).toBeGreaterThan(400);
-	});
-
-	it("has nothing to export from an empty board", () => {
-		expect(exportRegion([], view, "board")).toBeNull();
-	});
-});
+import { exportSize } from "./export";
 
 describe("exportSize", () => {
 	it("doubles a small region for a sharp picture", () => {
