@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/coder/websocket"
@@ -25,6 +26,47 @@ const (
 	wsRateWindow  = 10 * time.Second
 )
 
+// Open connections one address and one board may have at a time. A lesson is a few people, maybe
+// several devices behind one NAT. Variables so tests can lower them.
+var (
+	maxWSPerIP   = 40
+	maxWSPerRoom = 50
+)
+
+// connLimiter counts open WebSocket connections per address and per board.
+type connLimiter struct {
+	mu    sync.Mutex
+	byIP  map[string]int
+	byBrd map[string]int
+}
+
+func newConnLimiter() *connLimiter {
+	return &connLimiter{byIP: map[string]int{}, byBrd: map[string]int{}}
+}
+
+// acquire takes a slot for the address and the board, or reports false when either is full.
+func (l *connLimiter) acquire(ip, board string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.byIP[ip] >= maxWSPerIP || l.byBrd[board] >= maxWSPerRoom {
+		return false
+	}
+	l.byIP[ip]++
+	l.byBrd[board]++
+	return true
+}
+
+func (l *connLimiter) release(ip, board string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.byIP[ip]--; l.byIP[ip] <= 0 {
+		delete(l.byIP, ip)
+	}
+	if l.byBrd[board]--; l.byBrd[board] <= 0 {
+		delete(l.byBrd, board)
+	}
+}
+
 // A connection that does not answer a ping within wsPongWait is closed, so a half-open one (the
 // network died, the tab froze) does not keep its board in memory for ever. Variables so tests
 // can shorten them.
@@ -45,6 +87,12 @@ func (a *app) serveWS(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	ip := a.auth.ClientIP(r)
+	if !a.wsConns.acquire(ip, boardID) {
+		http.Error(w, "too many connections", http.StatusTooManyRequests)
+		return
+	}
+	defer a.wsConns.release(ip, boardID)
 	// Big messages (a paste of hundreds of strokes, the whole board for a newcomer, tens of MB of
 	// point lists) shrink several times when compressed; the small live and cursor messages are
 	// under the library's threshold and go as they are. A new window per message keeps the memory

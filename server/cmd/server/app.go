@@ -43,6 +43,10 @@ type app struct {
 	clientLimit, clientIPLimit *rateLimiter
 	// imageIPLimit keeps one address from flooding the image upload (security audit 2026-11).
 	imageIPLimit *rateLimiter
+	// feedbackIPLimit keeps one address from filling the database with notes by rotating guest cookies.
+	feedbackIPLimit *rateLimiter
+	// wsConns caps the open WebSocket connections of one address and of one board.
+	wsConns *connLimiter
 	// The stores of lesson recordings by name, the one that takes new recordings, the disk one in
 	// particular, and the origin of the bucket if there is one (the page's CSP must allow it).
 	recBackends  map[string]recstore.Backend
@@ -65,19 +69,21 @@ type app struct {
 // newApp wires the services together. Call Close before closing the store.
 func newApp(staticDir string, st *store.Store) *app {
 	return &app{
-		st:            st,
-		auth:          auth.New(st),
-		hub:           room.NewHub(st, flushEvery),
-		staticDir:     staticDir,
-		version:       "dev",
-		minRecording:  minRecordingLength,
-		adminSecret:   newAdminSecret(),
-		clientLog:     logx.For("client"),
-		clientLimit:   newRateLimiter(time.Now, clientErrorsPerHour, time.Hour, clientLimiterKeys),
-		clientIPLimit: newRateLimiter(time.Now, clientIPsPerHour, time.Hour, clientLimiterKeys),
-		imageIPLimit:  newRateLimiter(time.Now, maxImageUploadsPerIP, imageUploadWindow, clientLimiterKeys),
-		mailer:        mail.Noop{},
-		mailLimit:     newRateLimiter(time.Now, lessonMailsPerHour, time.Hour, clientLimiterKeys),
+		st:              st,
+		auth:            auth.New(st),
+		hub:             room.NewHub(st, flushEvery),
+		staticDir:       staticDir,
+		version:         "dev",
+		minRecording:    minRecordingLength,
+		adminSecret:     newAdminSecret(),
+		clientLog:       logx.For("client"),
+		clientLimit:     newRateLimiter(time.Now, clientErrorsPerHour, time.Hour, clientLimiterKeys),
+		clientIPLimit:   newRateLimiter(time.Now, clientIPsPerHour, time.Hour, clientLimiterKeys),
+		imageIPLimit:    newRateLimiter(time.Now, maxImageUploadsPerIP, imageUploadWindow, clientLimiterKeys),
+		feedbackIPLimit: newRateLimiter(time.Now, feedbackPerIPHour, time.Hour, clientLimiterKeys),
+		wsConns:         newConnLimiter(),
+		mailer:          mail.Noop{},
+		mailLimit:       newRateLimiter(time.Now, lessonMailsPerHour, time.Hour, clientLimiterKeys),
 	}
 }
 

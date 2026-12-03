@@ -11,10 +11,11 @@ import (
 )
 
 const (
-	maxFeedback     = 2000 // characters in a note
-	feedbackPerHour = 10   // notes one person may send in an hour (R-062)
-	maxFeedbackBody = 16 << 10
-	maxFeedbackMeta = 300 // characters kept of the page, screen and name
+	maxFeedback       = 2000 // characters in a note
+	feedbackPerHour   = 10   // notes one person may send in an hour (R-062)
+	feedbackPerIPHour = 20   // and one address, for guests who rotate their cookie
+	maxFeedbackBody   = 16 << 10
+	maxFeedbackMeta   = 300 // characters kept of the page, screen and name
 )
 
 // clip trims s and cuts it to at most n characters.
@@ -44,6 +45,10 @@ func (a *app) sendFeedback(w http.ResponseWriter, r *http.Request) {
 	msg := strings.TrimSpace(body.Message)
 	if msg == "" || utf8.RuneCountInString(msg) > maxFeedback {
 		writeError(w, http.StatusBadRequest, "Uwaga musi mieć od 1 do 2000 znaków")
+		return
+	}
+	if !a.feedbackIPLimit.allow(a.auth.ClientIP(r)) {
+		writeError(w, http.StatusTooManyRequests, "Za dużo uwag naraz, spróbuj za godzinę")
 		return
 	}
 	u, loggedIn := a.auth.User(r)

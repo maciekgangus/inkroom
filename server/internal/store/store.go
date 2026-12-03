@@ -593,6 +593,13 @@ func (s *Store) BoardsOwnedBy(userID int64) ([]Board, error) {
 		WHERE bo.user_id = ? ORDER BY b.updated_at DESC, b.id`, userID)
 }
 
+// CountBoardsOwnedBy counts the boards a user owns (co-owned ones included).
+func (s *Store) CountBoardsOwnedBy(userID int64) (int, error) {
+	var n int
+	err := s.db.QueryRow("SELECT COUNT(*) FROM board_owners WHERE user_id = ?", userID).Scan(&n)
+	return n, err
+}
+
 // BoardsVisitedBy lists other people's boards the user opened, most recently opened first.
 func (s *Store) BoardsVisitedBy(userID int64) ([]Board, error) {
 	return s.listBoards("SELECT "+boardCols+", "+sizeCol+`, o.username FROM visits v

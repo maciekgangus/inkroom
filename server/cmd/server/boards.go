@@ -23,6 +23,26 @@ const (
 	maxBodyBytes     = 4 << 10
 )
 
+// maxBoardsPerAccount caps the boards one account owns (each may hold store.MaxBoardBytes). A
+// variable so tests can lower it.
+var maxBoardsPerAccount = 500
+
+const boardCapMessage = "Masz już maksymalną liczbę tablic, usuń niepotrzebne"
+
+// boardCapReached answers 409 and reports true when the account owns as many boards as allowed.
+func (a *app) boardCapReached(w http.ResponseWriter, ownerID int64) bool {
+	n, err := a.st.CountBoardsOwnedBy(ownerID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Błąd serwera")
+		return true
+	}
+	if n >= maxBoardsPerAccount {
+		writeError(w, http.StatusConflict, boardCapMessage)
+		return true
+	}
+	return false
+}
+
 type boardJSON struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
@@ -130,6 +150,9 @@ func (a *app) createBoard(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "Nie ma takiego folderu")
 			return
 		}
+	}
+	if a.boardCapReached(w, u.ID) {
+		return
 	}
 	b, err := a.st.CreateBoard(newBoardID(), u.ID, name)
 	if err != nil {
@@ -321,6 +344,9 @@ func (a *app) copyBoard(w http.ResponseWriter, r *http.Request) {
 
 // copyTo copies a board for the given owner and answers with the new board's id and name.
 func (a *app) copyTo(w http.ResponseWriter, b store.Board, ownerID int64) {
+	if a.boardCapReached(w, ownerID) {
+		return
+	}
 	a.hub.Flush() // what people drew a moment ago may not be in the database yet
 	cp, err := a.st.CopyBoard(b.ID, newBoardID(), ownerID, copyName(b.Name), newBoardID)
 	if err != nil {
