@@ -875,6 +875,10 @@ export class CanvasRenderer implements Renderer {
 	private pending = {
 		bg: false,
 		committed: false,
+		/** Only the view moved: the board layer may be shifted instead of painted (shiftCommitted). */
+		shift: false,
+		/** The view stands still: it may be moved by a fraction of a pixel onto the shifted bitmap. */
+		snap: false,
 		live: false,
 		liveFull: false,
 	};
@@ -1245,18 +1249,22 @@ export class CanvasRenderer implements Renderer {
 	}
 
 	private flush(): void {
-		const { bg, committed, live, liveFull } = this.pending;
+		const { bg, committed, shift, snap, live, liveFull } = this.pending;
 		this.pending = {
 			bg: false,
 			committed: false,
+			shift: false,
+			snap: false,
 			live: false,
 			liveFull: false,
 		};
-		if (bg || committed) this.paintBg(bg);
-		if (committed) {
-			this.paintCommitted();
-			this.settled("committed");
+		// The board layer first: a snap moves the view, which the background and live layer follow.
+		if (committed || shift) {
+			const at = !committed && this.shiftCommitted(snap);
+			if (!at) this.paintCommitted();
+			this.settled("committed", at || undefined);
 		}
+		if (bg || committed || shift) this.paintBg(bg);
 		if (live) {
 			if (!liveFull && this.canGrowTail()) this.paintLiveTail();
 			else this.paintLive();
@@ -1290,17 +1298,10 @@ export class CanvasRenderer implements Renderer {
 		const v = this.viewport;
 		// Keep the background layer sharp and seamless in the exact same frame as the CSS pan/zoom.
 		this.paintBg();
-		if (!this.movingSince) this.movingSince = Date.now();
-		for (const [name, canvas] of [
-			["committed", this.committedCanvas],
-			["live", this.liveCanvas],
-		] as const) {
-			const from = this.shown[name];
-			// The screen's corner: the board layer starts beyond it (overdraw).
-			const { mx, my } = name === "committed" ? this.margin : { mx: 0, my: 0 };
-			canvas.style.transformOrigin = `${mx}px ${my}px`;
-			canvas.style.transform = `translate(${(from.x - v.x) * v.scale}px, ${(from.y - v.y) * v.scale}px) scale(${v.scale / from.k})`;
-		}
+		this.lastMove = Date.now();
+		if (!this.movingSince) this.movingSince = this.lastMove;
+		this.place("committed");
+		this.place("live");
 		// Stretched or squeezed too far, the bitmap costs the graphics card ever more memory (a page
 		// killed on a tablet): paint it sharp now instead of when the hand stops (R-077).
 		const stretch = v.scale / this.shown.committed.k;
@@ -1308,20 +1309,43 @@ export class CanvasRenderer implements Renderer {
 			this.schedule(true, true);
 		else if (this.usedMargin()) {
 			this.lastEdgeRepaint = Date.now();
-			this.schedule(true, false);
+			this.pending.shift = true;
+			this.schedule(false, false);
 		}
-		if (this.settleTimer) clearTimeout(this.settleTimer);
-		const wait = Math.max(
-			0,
-			Math.min(MOVE_SETTLE_MS, this.movingSince + MOVE_MAX_MS - Date.now()),
+		this.armSettle(
+			Math.max(
+				0,
+				Math.min(MOVE_SETTLE_MS, this.movingSince + MOVE_MAX_MS - Date.now()),
+			),
 		);
+	}
+
+	/** Asks for a sharp picture of the view in `wait` ms (or sooner, if the bitmap can be shifted). */
+	private armSettle(wait: number): void {
+		if (this.settleTimer) clearTimeout(this.settleTimer);
 		this.settleTimer = setTimeout(() => {
 			this.settleTimer = null;
-			this.schedule(true, true);
+			this.pending.shift = true;
+			// Only a view that really stands still may be nudged; a long move goes on from where it is.
+			this.pending.snap ||= Date.now() - this.lastMove >= MOVE_SETTLE_MS;
+			this.schedule(false, true);
 		}, wait);
 	}
 
 	private lastEdgeRepaint = 0;
+	private lastMove = 0;
+
+	/** Moves and scales a layer's bitmap with CSS from the view it was painted for to the current one. */
+	private place(name: "committed" | "live"): void {
+		const v = this.viewport;
+		const from = this.shown[name];
+		const canvas =
+			name === "committed" ? this.committedCanvas : this.liveCanvas;
+		// The screen's corner: the board layer starts beyond it (overdraw).
+		const { mx, my } = name === "committed" ? this.margin : { mx: 0, my: 0 };
+		canvas.style.transformOrigin = `${mx}px ${my}px`;
+		canvas.style.transform = `translate(${(from.x - v.x) * v.scale}px, ${(from.y - v.y) * v.scale}px) scale(${v.scale / from.k})`;
+	}
 
 	/** True when the pan since the board layer was painted used up EDGE_SHARE of its margin (throttled). */
 	private usedMargin(): boolean {
@@ -1335,12 +1359,25 @@ export class CanvasRenderer implements Renderer {
 		);
 	}
 
-	/** A layer was painted for the current view: its bitmap goes back to its place. */
-	private settled(layer: "committed" | "live"): void {
+	/**
+	 * A layer was painted for the current view (or, shifted, for `at`, a fraction of a pixel off
+	 * it): its bitmap goes back to its place, or as near as `at` is.
+	 */
+	private settled(
+		layer: "committed" | "live",
+		at?: { x: number; y: number; k: number },
+	): void {
 		const v = this.viewport;
-		this.shown[layer] = { x: v.x, y: v.y, k: v.scale };
+		const view = at ?? { x: v.x, y: v.y, k: v.scale };
+		this.shown[layer] = view;
 		const canvas =
 			layer === "committed" ? this.committedCanvas : this.liveCanvas;
+		if (view.x !== v.x || view.y !== v.y || view.k !== v.scale) {
+			this.place(layer);
+			// Shifted a fraction of a pixel off a view still moving: put in place once it stops.
+			if (!this.settleTimer) this.armSettle(MOVE_SETTLE_MS);
+			return;
+		}
 		if (canvas.style.transform) canvas.style.transform = "";
 		const other = this.shown[layer === "committed" ? "live" : "committed"];
 		if (other.x === v.x && other.y === v.y && other.k === v.scale) {
@@ -1482,6 +1519,86 @@ export class CanvasRenderer implements Renderer {
 			this.drawStroke(ctx, s, view);
 		}
 		this.budget.sweep(this.frame);
+	}
+
+	/**
+	 * A pan at the scale the board layer was painted with (R-043): its bitmap is drawn onto itself
+	 * moved by whole device pixels, and only the strips it uncovers are painted, so a pan costs the
+	 * elements at the edge instead of all in view (all of the board when seen from far away). The
+	 * fraction of a pixel left is shown as a CSS shift; with `snap` (the view stands still) the view
+	 * is moved by it instead, so the bitmap is in place and no full repaint follows. Returns the view
+	 * the layer now shows, or null when it must be painted whole.
+	 */
+	private shiftCommitted(
+		snap: boolean,
+	): { x: number; y: number; k: number } | null {
+		const ctx = this.committed;
+		const v = this.viewport;
+		const from = this.shown.committed;
+		if (!ctx || from.k !== v.scale) return null;
+		const dpr = window.devicePixelRatio || 1;
+		const unit = v.scale * dpr; // device px per board unit
+		const W = this.committedCanvas.width;
+		const H = this.committedCanvas.height;
+		const dx = Math.round((from.x - v.x) * unit);
+		const dy = Math.round((from.y - v.y) * unit);
+		if (Math.abs(dx) >= W || Math.abs(dy) >= H) return null;
+		const at = { x: from.x - dx / unit, y: from.y - dy / unit, k: v.scale };
+		if (dx || dy) {
+			ctx.save();
+			ctx.setTransform(1, 0, 0, 1, 0, 0);
+			ctx.globalCompositeOperation = "copy";
+			ctx.drawImage(this.committedCanvas, dx, dy);
+			ctx.restore();
+			const { mx, my } = this.margin;
+			const ox = at.x - mx / v.scale; // the board point at the layer's corner
+			const oy = at.y - my / v.scale;
+			const strips: [number, number, number, number][] = [];
+			if (dx) strips.push([dx > 0 ? 0 : W + dx, 0, Math.abs(dx), H]);
+			if (dy) strips.push([0, dy > 0 ? 0 : H + dy, W, Math.abs(dy)]);
+			this.frame++;
+			for (const [sx, sy, sw, sh] of strips) {
+				ctx.save();
+				ctx.setTransform(1, 0, 0, 1, 0, 0);
+				ctx.beginPath();
+				ctx.rect(sx, sy, sw, sh);
+				ctx.clip();
+				ctx.clearRect(sx, sy, sw, sh);
+				ctx.setTransform(unit, 0, 0, unit, -ox * unit, -oy * unit);
+				if (!this.bgCanvas)
+					drawBackground(
+						ctx,
+						this.background,
+						{ x: ox, y: oy, scale: v.scale } as Viewport,
+						W / dpr,
+						H / dpr,
+						dpr,
+						this.gridColor,
+						this.gridClusterColor,
+					);
+				// A device pixel more around the strip: the soft edge of what lies just outside it.
+				const strip = {
+					minX: ox + (sx - 1) / unit,
+					minY: oy + (sy - 1) / unit,
+					maxX: ox + (sx + sw + 1) / unit,
+					maxY: oy + (sy + sh + 1) / unit,
+				};
+				const list = this.query
+					? this.query(strip, this.strokes)
+					: this.strokes;
+				for (const s of list) {
+					if (this.drag?.ids.has(s.id)) continue;
+					this.drawStroke(ctx, s, strip);
+				}
+				ctx.restore();
+			}
+			this.budget.sweep(this.frame);
+		}
+		if (snap) {
+			v.x = at.x;
+			v.y = at.y;
+		}
+		return at;
 	}
 
 	/** Draws one element if it is in view, shifted by (dx, dy) when it is being moved. */
