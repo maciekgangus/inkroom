@@ -176,29 +176,7 @@ export function StrokeControls({ settings, onChange, inline }: Props) {
 				</button>
 				{open === "stroke" && (
 					<div class="stroke-popover">
-						<span class="slider-title">Grubość</span>
-						<Slider
-							label="stroke width"
-							min={0.25 * WIDTH_SHOWN}
-							max={50 * WIDTH_SHOWN}
-							step={0.25 * WIDTH_SHOWN}
-							inputStep={0.1}
-							value={settings.size * WIDTH_SHOWN}
-							unit=" px"
-							editable
-							onInput={(v) => onChange({ size: v / WIDTH_SHOWN })}
-							onChange={(v) => onChange({ size: v / WIDTH_SHOWN })}
-						/>
-						<span class="slider-title">Przezroczystość</span>
-						<Slider
-							label="stroke opacity"
-							min={1}
-							max={100}
-							value={Math.round((settings.opacity ?? 1) * 100)}
-							unit="%"
-							onInput={(v) => onChange({ opacity: v / 100 })}
-							onChange={(v) => onChange({ opacity: v / 100 })}
-						/>
+						{sliders}
 						{snapToggle}
 					</div>
 				)}

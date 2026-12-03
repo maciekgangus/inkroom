@@ -39,7 +39,12 @@ func pathID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 
 // readBody decodes a small JSON body into v; a bad one is answered with 400.
 func readBody(w http.ResponseWriter, r *http.Request, v any) bool {
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes)).Decode(v); err != nil {
+	return readBodyMax(w, r, v, maxBodyBytes)
+}
+
+// readBodyMax is readBody with its own size limit.
+func readBodyMax(w http.ResponseWriter, r *http.Request, v any, limit int64) bool {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit)).Decode(v); err != nil {
 		writeError(w, http.StatusBadRequest, "Nieprawidłowe żądanie")
 		return false
 	}

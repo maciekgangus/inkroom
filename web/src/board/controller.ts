@@ -156,6 +156,8 @@ type Edit =
 			start: Vec;
 			originals: Stroke[];
 			drafts: Stroke[];
+			/** How far the pointer has moved; the drafts are built from it once, on release. */
+			offset?: Vec;
 			/** Pressed on the empty inside of the frame: a click without moving lets go (R-127). */
 			fromFrame?: boolean;
 			/** The picture pressed on there, which a click selects as it would beside the frame (R-128). */
@@ -1643,7 +1645,10 @@ export class Controller {
 			const dx = p[0] - edit.start[0];
 			const dy = p[1] - edit.start[1];
 			offset = [dx, dy];
-			edit.drafts = edit.originals.map((el) => translateEl(el, dx, dy));
+			edit.offset = offset;
+			// The renderer draws the originals shifted: no copy of every point on each move.
+			if (!this.renderer.setDrag)
+				edit.drafts = edit.originals.map((el) => translateEl(el, dx, dy));
 		} else if (edit.mode === "vertex") {
 			const [orig] = edit.originals;
 			const outline = this.outline(orig) as Vec[];
@@ -1840,6 +1845,10 @@ export class Controller {
 				.map((s) => s.id);
 			this.select(edit.additive ? [...new Set([...edit.base, ...ids])] : ids);
 			return;
+		}
+		if (edit.mode === "move" && edit.offset) {
+			const [dx, dy] = edit.offset;
+			edit.drafts = edit.originals.map((el) => translateEl(el, dx, dy));
 		}
 		const unchanged = edit.drafts.every(
 			(d, i) => JSON.stringify(d) === JSON.stringify(edit.originals[i]),

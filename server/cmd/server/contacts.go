@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -58,8 +57,7 @@ func (a *app) addContact(w http.ResponseWriter, r *http.Request) {
 		Login  string `json:"login"`
 		UserID int64  `json:"userId"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes)).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "Nieprawidłowe żądanie")
+	if !readBody(w, r, &body) {
 		return
 	}
 	login := strings.TrimSpace(body.Login)
@@ -82,12 +80,8 @@ func (a *app) addContact(w http.ResponseWriter, r *http.Request) {
 		}
 		target, err = a.st.UserByLogin(login)
 	}
-	if errors.Is(err, store.ErrNotFound) {
-		writeError(w, http.StatusNotFound, "Nie ma takiego konta")
-		return
-	}
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Błąd serwera")
+		storeFail(w, err, "Nie ma takiego konta")
 		return
 	}
 	if err := a.st.AddContact(u.ID, target.ID, time.Now()); err != nil {
@@ -130,11 +124,7 @@ func (a *app) removeContact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := a.st.RemoveContact(u.ID, targetID); err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			writeError(w, http.StatusNotFound, "Tej osoby nie ma w Twoich znajomych")
-			return
-		}
-		writeError(w, http.StatusInternalServerError, "Błąd serwera")
+		storeFail(w, err, "Tej osoby nie ma w Twoich znajomych")
 		return
 	}
 	list, err := a.st.ListContactSuggestions(u.ID)

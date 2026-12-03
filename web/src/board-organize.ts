@@ -1,5 +1,6 @@
 import type { BoardFolder, BoardMarker, BoardSummary, OrgColor } from "./api";
 import type { GroupBy } from "./board-filter";
+import { plural } from "./plural";
 
 /** Restrained ink color tokens for folders and markers, styled to match DESIGN.md in light & dark mode. */
 export const ORG_COLORS: { id: OrgColor; label: string }[] = [
@@ -282,16 +283,6 @@ function normalize(s: string): string {
 		.trim();
 }
 
-function polishBoardsCount(n: number): string {
-	if (n === 1) return "1 tablica";
-	const mod10 = n % 10;
-	const mod100 = n % 100;
-	if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
-		return `${n} tablice`;
-	}
-	return `${n} tablic`;
-}
-
 /** Extracts a leading topic phrase from a board name (e.g. "Matematyka - funkcje" -> "Matematyka"). */
 function extractTopic(name: string): { key: string; label: string } | null {
 	const trimmed = name.trim();
@@ -359,7 +350,7 @@ export function suggestOrganization(params: {
 			id,
 			kind: "move-to-folder",
 			title: `Przenieś do folderu „${f.name}”`,
-			reason: `${polishBoardsCount(matching.length)} pasuje nazwą`,
+			reason: `${plural(matching.length, "tablica", "tablice", "tablic")} pasuje nazwą`,
 			folderId: f.id,
 			color: f.color,
 			boardIds: matching.map((b) => b.id),
@@ -397,7 +388,7 @@ export function suggestOrganization(params: {
 			id,
 			kind: "create-folder",
 			title: `Utwórz folder „${g.label}”`,
-			reason: `${polishBoardsCount(g.boardIds.length)} o wspólnym temacie`,
+			reason: `${plural(g.boardIds.length, "tablica", "tablice", "tablic")} o wspólnym temacie`,
 			folderName: g.label,
 			color: pickColor(key),
 			boardIds: g.boardIds,
@@ -423,7 +414,7 @@ export function suggestOrganization(params: {
 			id,
 			kind: "create-folder",
 			title: `Utwórz folder „${owner}”`,
-			reason: `${polishBoardsCount(g.ids.length)} udostępnionych przez ${owner}`,
+			reason: `${plural(g.ids.length, "tablica", "tablice", "tablic")} udostępnionych przez ${owner}`,
 			folderName: owner,
 			color: pickColor(owner),
 			boardIds: g.ids,
@@ -446,7 +437,7 @@ export function suggestOrganization(params: {
 			id,
 			kind: "apply-marker",
 			title: `Dodaj etykietę „${existing?.name ?? kw.name}”`,
-			reason: `${polishBoardsCount(matching.length)} pasuje do etykiety`,
+			reason: `${plural(matching.length, "tablica", "tablice", "tablic")} pasuje do etykiety`,
 			markerName: existing?.name ?? kw.name,
 			markerId: existing?.id,
 			color: existing?.color || kw.color,
@@ -471,7 +462,7 @@ export function suggestOrganization(params: {
 			id: "archive:60d",
 			kind: "apply-marker",
 			title: "Oznacz starsze etykietą „Archiwum”",
-			reason: `${polishBoardsCount(stale.length)} niezmienianych od ponad 60 dni`,
+			reason: `${plural(stale.length, "tablica", "tablice", "tablic")} niezmienianych od ponad 60 dni`,
 			markerName: archiveMarker?.name ?? "Archiwum",
 			markerId: archiveMarker?.id,
 			color: archiveMarker?.color || "slate",

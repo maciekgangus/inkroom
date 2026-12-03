@@ -97,14 +97,6 @@ func (a *app) calendarUser(w http.ResponseWriter, r *http.Request) (store.User, 
 	return a.accountUser(w, r)
 }
 
-func readCalendarBody(w http.ResponseWriter, r *http.Request, v any) bool {
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxCalendarBody)).Decode(v); err != nil {
-		writeError(w, http.StatusBadRequest, "Nieprawidłowe żądanie")
-		return false
-	}
-	return true
-}
-
 // span checks a lesson's or a period's time: both set, in order, and not absurdly long.
 func span(w http.ResponseWriter, start, end time.Time) bool {
 	if start.IsZero() || end.IsZero() || !end.After(start) || end.Sub(start) > maxLessonLength {
@@ -232,7 +224,7 @@ func (a *app) createLesson(w http.ResponseWriter, r *http.Request) {
 		Start   time.Time `json:"start"`
 		End     time.Time `json:"end"`
 	}
-	if !readCalendarBody(w, r, &body) || !span(w, body.Start, body.End) {
+	if !readBodyMax(w, r, &body, maxCalendarBody) || !span(w, body.Start, body.End) {
 		return
 	}
 	title, ok := cleanTitle(body.Title)
@@ -271,7 +263,7 @@ func (a *app) updateLesson(w http.ResponseWriter, r *http.Request) {
 		Note     *string    `json:"note"`
 		Homework *string    `json:"homework"`
 	}
-	if !readCalendarBody(w, r, &body) {
+	if !readBodyMax(w, r, &body, maxCalendarBody) {
 		return
 	}
 	patch := store.LessonPatch{Start: body.Start, End: body.End, Status: body.Status, Note: body.Note, Homework: body.Homework}
@@ -362,7 +354,7 @@ func (a *app) linkBoard(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		BoardID string `json:"boardId"`
 	}
-	if r.ContentLength != 0 && !readCalendarBody(w, r, &body) {
+	if r.ContentLength != 0 && !readBodyMax(w, r, &body, maxCalendarBody) {
 		return
 	}
 	id := body.BoardID
@@ -400,7 +392,7 @@ func (a *app) createSeries(w http.ResponseWriter, r *http.Request) {
 		Student string `json:"student"`
 		calendar.Rule
 	}
-	if !readCalendarBody(w, r, &body) {
+	if !readBodyMax(w, r, &body, maxCalendarBody) {
 		return
 	}
 	title, ok := cleanTitle(body.Title)
@@ -487,7 +479,7 @@ func (a *app) createUnavailable(w http.ResponseWriter, r *http.Request) {
 		End   time.Time `json:"end"`
 		Note  string    `json:"note"`
 	}
-	if !readCalendarBody(w, r, &body) || !span(w, body.Start, body.End) {
+	if !readBodyMax(w, r, &body, maxCalendarBody) || !span(w, body.Start, body.End) {
 		return
 	}
 	if utf8.RuneCountInString(body.Note) > maxLessonTitle {
@@ -533,7 +525,7 @@ func (a *app) createRequest(w http.ResponseWriter, r *http.Request) {
 		End   time.Time `json:"end"`
 		Note  string    `json:"note"`
 	}
-	if !readCalendarBody(w, r, &body) || !span(w, body.Start, body.End) {
+	if !readBodyMax(w, r, &body, maxCalendarBody) || !span(w, body.Start, body.End) {
 		return
 	}
 	if utf8.RuneCountInString(body.Note) > 500 {

@@ -57,6 +57,7 @@ import { frameBatch } from "./frame-batch";
 import { Icon } from "./icon";
 import { MarkdownTextEditor } from "./markdown-text-editor";
 import { Minimap } from "./minimap";
+import { newId } from "./new-id";
 import { Participants } from "./participants";
 import { startPoint } from "./pdf/layout";
 import { summarize } from "./pdf/limits";
@@ -91,10 +92,6 @@ import { COLORS, QUICK_COLORS, SIZES, Toolbar } from "./toolbar";
 import { usePhone, useToolbarLayout } from "./toolbar-layout";
 import { versionWatch } from "./version";
 import { ZoomControls } from "./zoom-controls";
-
-/** Not crypto.randomUUID: it is missing on http:// pages (LAN testing on an iPad). */
-export const newId = () =>
-	`${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
 /** How long after the last change of the view it still counts as moving. */
 const VIEW_SETTLE_MS = 200;

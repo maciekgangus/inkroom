@@ -13,6 +13,7 @@ import {
 	convexBase,
 	DIM_MAX,
 	DIM_MIN,
+	fmt,
 	geometryOf,
 	regularShape,
 	type SpaceShape,
@@ -48,7 +49,6 @@ export const canFree = (s: SpaceSolid): boolean =>
 const STEP = 0.5;
 const snapSize = (v: number) =>
 	clamp(Math.round(v / STEP) * STEP, DIM_MIN, DIM_MAX);
-const fmt = (x: number) => String(Math.round(x * 100) / 100).replace(".", ",");
 const avg = (P: V3[]): V3 => {
 	const s = P.reduce<V3>(
 		(a, p) => [a[0] + p[0], a[1] + p[1], a[2] + p[2]],

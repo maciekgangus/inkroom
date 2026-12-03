@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -60,12 +59,8 @@ func (a *app) recipient(w http.ResponseWriter, caller store.User, userID int64, 
 			err = store.ErrNotFound
 		}
 	}
-	if errors.Is(err, store.ErrNotFound) {
-		writeError(w, http.StatusNotFound, errRecipient)
-		return store.User{}, false
-	}
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Błąd serwera")
+		storeFail(w, err, errRecipient)
 		return store.User{}, false
 	}
 	return target, true
@@ -93,8 +88,7 @@ func (a *app) addBoardOwner(w http.ResponseWriter, r *http.Request) {
 		Login  string `json:"login"`
 		UserID int64  `json:"userId"` // the person card names the account, not its shown name
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes)).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "Nieprawidłowe żądanie")
+	if !readBody(w, r, &body) {
 		return
 	}
 	target, ok := a.recipient(w, caller, body.UserID, body.Login)
@@ -164,8 +158,7 @@ func (a *app) transferBoard(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Login string `json:"login"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes)).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "Nieprawidłowe żądanie")
+	if !readBody(w, r, &body) {
 		return
 	}
 	target, ok := a.recipient(w, caller, 0, body.Login)
@@ -203,8 +196,7 @@ func (a *app) bulkTransferBoards(w http.ResponseWriter, r *http.Request) {
 		BoardIDs []string `json:"boardIds"`
 		Login    string   `json:"login"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "Nieprawidłowe żądanie")
+	if !readBodyMax(w, r, &body, 64<<10) {
 		return
 	}
 	if len(body.BoardIDs) == 0 || len(body.BoardIDs) > 200 {

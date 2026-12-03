@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -45,8 +44,7 @@ func (a *app) clientError(w http.ResponseWriter, r *http.Request) {
 		Screen  string `json:"screen"`
 		Release string `json:"release"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxClientBody)).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "Nieprawidłowe żądanie")
+	if !readBodyMax(w, r, &body, maxClientBody) {
 		return
 	}
 	msg := maskIDs(clip(body.Message, maxClientMessage))

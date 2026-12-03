@@ -4,37 +4,31 @@
  * they turn with it, stay exact when its sizes change and are dashed where it hides them. Pure
  * functions, no canvas; the units of the sheet are board units, `unit` is one screen pixel in them.
  */
+import { distToSegment } from "./hit";
 import {
+	add,
 	type Box,
+	cross,
 	DIM_MAX,
+	dot,
+	fmt,
 	type Geometry,
 	geometryOf,
+	len,
+	lerp3,
 	makeView,
+	mul,
+	norm,
 	occluded,
 	type Pts,
 	type SpaceCam,
 	type SpaceSolid,
+	sub,
 	type V3,
 	type View,
 } from "./space";
 
 // ---------- vectors ----------
-const add = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const mul = (a: V3, k: number): V3 => [a[0] * k, a[1] * k, a[2] * k];
-const dot = (a: V3, b: V3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a: V3, b: V3): V3 => [
-	a[1] * b[2] - a[2] * b[1],
-	a[2] * b[0] - a[0] * b[2],
-	a[0] * b[1] - a[1] * b[0],
-];
-const len = (a: V3): number => Math.hypot(a[0], a[1], a[2]);
-const norm = (a: V3): V3 => mul(a, 1 / (len(a) || 1));
-const lerp3 = (a: V3, b: V3, t: number): V3 => [
-	a[0] + (b[0] - a[0]) * t,
-	a[1] + (b[1] - a[1]) * t,
-	a[2] + (b[2] - a[2]) * t,
-];
 const near = (a: V3, b: V3) => len(sub(a, b)) < 1e-6;
 
 // ---------- data ----------
@@ -427,7 +421,6 @@ const FRACS: [number, number][] = [
 	[1, 6],
 	[5, 6],
 ];
-const fmt = (x: number) => String(Math.round(x * 100) / 100).replace(".", ",");
 
 /** The place along an edge nearest the ray of (sx, sy), 0 to 1; null when they are parallel. */
 function rayT(e: Eye, ed: EdgeLine, sx: number, sy: number): number | null {
@@ -1017,22 +1010,6 @@ export function drawingOf(
 	return D;
 }
 
-const segDist = (
-	x: number,
-	y: number,
-	ax: number,
-	ay: number,
-	bx: number,
-	by: number,
-) => {
-	const dx = bx - ax;
-	const dy = by - ay;
-	const l2 = dx * dx + dy * dy;
-	const t = l2
-		? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2))
-		: 0;
-	return Math.hypot(x - ax - dx * t, y - ay - dy * t);
-};
 const inside = (x: number, y: number, pts: Pts) => {
 	let ins = false;
 	for (let i = 0, j = pts.length - 2; i < pts.length; j = i, i += 2) {
@@ -1069,7 +1046,7 @@ export function hitAt(
 								Math.hypot(h.pts[0] - x, h.pts[1] - y),
 								Math.hypot(h.pts[2] - x, h.pts[3] - y),
 							)
-						: segDist(x, y, h.pts[0], h.pts[1], h.pts[2], h.pts[3]);
+						: distToSegment(x, y, h.pts[0], h.pts[1], h.pts[2], h.pts[3]);
 			if (d < bd) {
 				bd = d;
 				best = h.id;
@@ -1100,7 +1077,7 @@ export function edgeAt(
 	for (const ed of g.edges) {
 		const [ax, ay] = scr(e, g.V[ed.a]);
 		const [bx, by] = scr(e, g.V[ed.b]);
-		const d = segDist(x, y, ax, ay, bx, by);
+		const d = distToSegment(x, y, ax, ay, bx, by);
 		if (d < bd) {
 			bd = d;
 			best = [g.labels[ed.a], g.labels[ed.b]];
