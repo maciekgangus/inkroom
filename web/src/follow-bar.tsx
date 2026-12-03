@@ -1,10 +1,9 @@
 import { Icon } from "./icon";
+import { plural } from "./plural";
 
 /** "1 osoba Cię śledzi", "2 osoby Cię śledzą", "5 osób Cię śledzi". */
 export function watchersLabel(n: number): string {
-	if (n === 1) return "1 osoba Cię śledzi";
-	const few = n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14);
-	return few ? `${n} osoby Cię śledzą` : `${n} osób Cię śledzi`;
+	return plural(n, "osoba Cię śledzi", "osoby Cię śledzą", "osób Cię śledzi");
 }
 
 interface Props {

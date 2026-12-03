@@ -11,7 +11,7 @@ import {
 import { textBox } from "./text";
 import { geomBox, toLocal, worldBounds } from "./transform";
 
-function distToSegment(
+export function distToSegment(
 	px: number,
 	py: number,
 	ax: number,

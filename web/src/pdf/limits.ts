@@ -1,3 +1,5 @@
+import { plural } from "../plural";
+
 /** The limits of a PDF loaded onto a board (ADR 0015). */
 export const MAX_PAGES = 60;
 export const MAX_BYTES = 50 * 1024 * 1024;
@@ -35,12 +37,7 @@ export function describePdfError(e: unknown): string {
 }
 
 /** "1 stronę", "3 strony", "12 stron": the page count in Polish after "wczytano". */
-function pages(n: number): string {
-	if (n === 1) return "1 stronę";
-	const last = n % 10;
-	const teens = n % 100 >= 12 && n % 100 <= 14;
-	return `${n} ${last >= 2 && last <= 4 && !teens ? "strony" : "stron"}`;
-}
+const pages = (n: number) => plural(n, "stronę", "strony", "stron");
 
 /** What is said when a PDF has been loaded (or stopped). */
 export function summarize(r: {

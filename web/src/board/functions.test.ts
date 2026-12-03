@@ -4,7 +4,6 @@ import {
 	evalFn,
 	type Frame,
 	fnFormula,
-	fnLabel,
 	MAX_FNS,
 	newFn,
 	type PlaneFn,
@@ -119,14 +118,6 @@ describe("sampleFn", () => {
 		const huge: Frame = { ...frame, x0: -50000, x1: 50000, ux: 40 };
 		const n = sampleFn(fn("sin", [1, 1, 0, 0]), huge).flat().length;
 		expect(n).toBeLessThanOrEqual(6000);
-	});
-});
-
-describe("fnLabel", () => {
-	test("writes the formula with its coefficients", () => {
-		expect(fnLabel(fn("linear", [2, -1]))).toBe("y = 2x − 1");
-		expect(fnLabel(fn("quad", [1, 0, -4]))).toBe("y = x² − 4");
-		expect(fnLabel(fn("sin", [1, 2, 0, 0]))).toBe("y = sin(2x)");
 	});
 });
 

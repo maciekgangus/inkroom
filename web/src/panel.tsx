@@ -48,6 +48,7 @@ import { Icon, type IconName } from "./icon";
 import { Logo } from "./logo";
 import { PanelSidebar } from "./panel-sidebar";
 import { PersonPopover, type PersonPopoverAction } from "./person-popover";
+import { plural } from "./plural";
 import { forgetPreviews } from "./preview-cache";
 import { Segmented } from "./segmented";
 import { ThemeToggle } from "./theme";
@@ -1434,15 +1435,7 @@ export function Panel({
 						subtitleParts.push("Właściciel tablicy");
 					}
 					if (count > 0) {
-						subtitleParts.push(
-							count === 1
-								? "1 tablica"
-								: count % 10 >= 2 &&
-										count % 10 <= 4 &&
-										(count % 100 < 12 || count % 100 > 14)
-									? `${count} tablice`
-									: `${count} tablic`,
-						);
+						subtitleParts.push(plural(count, "tablica", "tablice", "tablic"));
 					}
 					const actions: PersonPopoverAction[] = [];
 					if (isFriend && existing) {

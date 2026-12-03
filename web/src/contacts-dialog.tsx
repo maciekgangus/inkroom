@@ -4,6 +4,7 @@ import * as api from "./api";
 import { avatarUrl } from "./avatars";
 import { DialogShell } from "./board-organize-dialog";
 import { Icon } from "./icon";
+import { plural } from "./plural";
 
 export const CONTACT_SOURCE_LABEL: Record<ContactSource, string> = {
 	contact: "Zapisany znajomy",
@@ -13,22 +14,12 @@ export const CONTACT_SOURCE_LABEL: Record<ContactSource, string> = {
 	shared: "Wspólna tablica",
 };
 
-function polishBoardsCount(n: number): string {
-	if (n === 1) return "1 tablica";
-	const mod10 = n % 10;
-	const mod100 = n % 100;
-	if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
-		return `${n} tablice`;
-	}
-	return `${n} tablic`;
-}
-
 function contactSubtitle(c: ContactSuggestion, boardCount: number): string {
 	const rel = c.relation
 		? CONTACT_SOURCE_LABEL[c.relation]
 		: CONTACT_SOURCE_LABEL[c.source];
 	if (boardCount > 0) {
-		return `${rel} · ${polishBoardsCount(boardCount)}`;
+		return `${rel} · ${plural(boardCount, "tablica", "tablice", "tablic")}`;
 	}
 	return rel;
 }

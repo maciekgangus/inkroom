@@ -11,6 +11,7 @@ import {
 import type { StylePatch } from "./board/style";
 import { ColorRow } from "./color-row";
 import { Icon } from "./icon";
+import { newId } from "./new-id";
 import { formatStepValue, Slider, snapValue } from "./slider";
 
 /** The colours a new function takes in turn, none of them the black of the axes. */
@@ -28,8 +29,6 @@ export const FN_COLORS = [
 /** Function coefficients snap to hundredths when typed or converted (R-092). */
 const COEF_STEP = 0.01;
 
-const makeId = () =>
-	`${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 const snapCoef = (n: number) =>
 	snapValue(n, -COEF_LIMIT, COEF_LIMIT, COEF_STEP);
 
@@ -157,7 +156,7 @@ export function FunctionEditor({
 								const free =
 									FN_COLORS.find((c) => !fns.some((f) => f.color === c)) ??
 									FN_COLORS[fns.length % FN_COLORS.length];
-								onChange({ fns: [...fns, newFn(k, makeId(), free)] });
+								onChange({ fns: [...fns, newFn(k, newId(), free)] });
 								setPicking(false);
 							}}
 						>
