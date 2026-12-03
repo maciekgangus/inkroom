@@ -186,6 +186,8 @@ var migrations = []migration{
 	stmt("CREATE UNIQUE INDEX users_calendar_feed ON users(calendar_feed) WHERE calendar_feed != ''"),
 	// The 2K video of a recording, rendered when its owner asks (R-142, ADR 0046).
 	addRecordingVideo2K,
+	// The reminder sweep (every 5 min) looks only at scheduled lessons by start (R-137).
+	stmt("CREATE INDEX IF NOT EXISTS lessons_start ON lessons(start_at) WHERE status = 'scheduled'"),
 }
 
 func addGoogleSub(tx *sql.Tx) error {

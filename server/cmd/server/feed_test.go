@@ -52,8 +52,8 @@ func TestTheFeedListsTheTeachersLessonsWithoutLogin(t *testing.T) {
 	if ct := h.Get("Content-Type"); !strings.HasPrefix(ct, "text/calendar") {
 		t.Errorf("content type = %q", ct)
 	}
-	if cc := h.Get("Cache-Control"); !strings.Contains(cc, "no-store") {
-		t.Errorf("cache control = %q (the feed is private, no proxy may keep it)", cc)
+	if cc := h.Get("Cache-Control"); cc != "private, max-age=300" {
+		t.Errorf("cache control = %q (the feed is private, a phone may reuse it for five minutes)", cc)
 	}
 	unfolded := strings.ReplaceAll(body, "\r\n ", "")
 	for _, want := range []string{
@@ -124,6 +124,20 @@ func TestUnknownFeedLinksAreNotFound(t *testing.T) {
 		if code, _, _ := fetchFeed(t, srv, p); code != http.StatusNotFound {
 			t.Errorf("%s = %d, want 404", p, code)
 		}
+	}
+}
+
+func TestTheFeedAnswersTooManyRequestsPastTheHourlyLimitPerAddress(t *testing.T) {
+	srv, _, _ := testApp(t)
+	teacher := registerTeacher(t, srv, "t@example.com")
+	path := feedPath(t, srv, teacher)
+	for i := 0; i < feedFetchesPerHour; i++ {
+		if code, _, _ := fetchFeed(t, srv, path); code != http.StatusOK {
+			t.Fatalf("fetch %d = %d, want 200", i+1, code)
+		}
+	}
+	if code, _, _ := fetchFeed(t, srv, path); code != http.StatusTooManyRequests {
+		t.Errorf("fetch past the limit = %d, want 429", code)
 	}
 }
 

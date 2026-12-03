@@ -60,9 +60,16 @@ func (a *app) deleteCalendarFeed(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// feedFetchesPerHour caps how often one address may fetch the feed; a phone fetches it hourly.
+const feedFetchesPerHour = 60
+
 // getCalendarFeed serves /cal/<token>.ics: the teacher's lessons, without cancelled ones (a
 // subscribed calendar drops an event that is no longer in the file).
 func (a *app) getCalendarFeed(w http.ResponseWriter, r *http.Request) {
+	if !a.feedLimit.allow(a.auth.ClientIP(r)) {
+		writeError(w, http.StatusTooManyRequests, "Za dużo pobrań kalendarza, spróbuj za godzinę")
+		return
+	}
 	token, ok := strings.CutSuffix(r.PathValue("file"), ".ics")
 	if !ok {
 		http.NotFound(w, r)
@@ -104,6 +111,6 @@ func (a *app) getCalendarFeed(w http.ResponseWriter, r *http.Request) {
 	}, events, now)
 	w.Header().Set("Content-Type", "text/calendar; charset=utf-8")
 	w.Header().Set("Content-Disposition", `inline; filename="inkroom.ics"`)
-	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("Cache-Control", "private, max-age=300")
 	_, _ = w.Write([]byte(body))
 }

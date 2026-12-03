@@ -65,6 +65,8 @@ type app struct {
 	mailLimit, mailSenderLimit *rateLimiter
 	// publicURL is the site's address for links in e-mails (PUBLIC_URL); "" leaves them out.
 	publicURL string
+	// feedLimit keeps one address from guessing feed tokens or flooding the subscribed calendar (R-138).
+	feedLimit *rateLimiter
 }
 
 // newApp wires the services together. Call Close before closing the store.
@@ -86,6 +88,7 @@ func newApp(staticDir string, st *store.Store) *app {
 		mailer:          mail.Noop{},
 		mailLimit:       newRateLimiter(time.Now, lessonMailsPerHour, time.Hour, clientLimiterKeys),
 		mailSenderLimit: newRateLimiter(time.Now, lessonMailsPerSenderHour, time.Hour, clientLimiterKeys),
+		feedLimit:       newRateLimiter(time.Now, feedFetchesPerHour, time.Hour, clientLimiterKeys),
 	}
 }
 

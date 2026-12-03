@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -59,5 +60,26 @@ func TestDueRemindersAreScheduledLessonsWithinTheWindowNotRemindedForTheirStart(
 	}
 	if due, _ := s.DueReminders(now, 24*time.Hour); len(due) != 1 {
 		t.Fatalf("a moved lesson is not due: %+v", due)
+	}
+}
+
+func TestDueRemindersScansOnlyScheduledLessonsByStart(t *testing.T) {
+	s := open(t)
+	rows, err := s.db.Query("EXPLAIN QUERY PLAN "+dueRemindersQuery, t0.Unix(), t0.Add(time.Hour).Unix())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var plan []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		plan = append(plan, detail)
+	}
+	if !strings.Contains(strings.Join(plan, "\n"), "lessons_start") {
+		t.Fatalf("the reminder query does not use lessons_start: %q", plan)
 	}
 }
