@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { fingers, ink, openBoard, pen } from "./helpers";
+import { fingers, ink, inkIn, openBoard, pen } from "./helpers";
 
 test.beforeEach(async ({ page }) => {
 	await openBoard(page);
@@ -60,6 +60,24 @@ test.describe("pen and finger", () => {
 		await fingers(page, [[300, 600]], [[200, 650]]);
 		await page.waitForTimeout(200);
 		expect(await ink(page)).toBe(0);
+	});
+
+	test("one finger flicked lets the board glide on (R-143)", async ({
+		page,
+	}) => {
+		// Drawn with the mouse: a finger right after the pen would count as a palm (N-010).
+		await page.mouse.move(400, 500);
+		await page.mouse.down();
+		await page.mouse.move(500, 500, { steps: 5 });
+		await page.mouse.up();
+		await expect.poll(() => ink(page)).toBeGreaterThan(0);
+		await page.waitForTimeout(300); // the stroke is let go of before the finger comes
+		// Flicked 150 px to the right: the stroke ends up farther than 150 px from where it was.
+		await fingers(page, [[300, 650]], [[450, 650]], true);
+		await page.waitForTimeout(1500);
+		// Moved by exactly the hand, the stroke would start at 550; it glided on past 580.
+		expect(await inkIn(page, 0, 450, 580, 100)).toBe(0);
+		expect(await ink(page)).toBeGreaterThan(0);
 	});
 
 	test("two fingers pinching zoom the board", async ({ page }) => {
