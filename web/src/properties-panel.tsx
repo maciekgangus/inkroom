@@ -25,7 +25,7 @@ import { Slider } from "./slider";
 import { SpaceControls } from "./space-controls";
 import "./properties-panel.css";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { LINE_STYLES, SIZES, WIDTH_SHOWN } from "./stroke-controls";
+import { LINE_STYLES, PEN_DOTS, SIZES, WIDTH_SHOWN } from "./stroke-controls";
 
 /** The menu's width (up to 320px) with room to spare, for choosing its side. */
 const MENU_WIDTH = 340;
@@ -389,7 +389,7 @@ export function PropertiesPanel({
 						{can.size &&
 							!can.textOnly &&
 							!can.plane &&
-							SIZES.map((s) => (
+							SIZES.map((s, i) => (
 								<button
 									type="button"
 									key={s}
@@ -402,8 +402,8 @@ export function PropertiesPanel({
 									<span
 										class="dot"
 										style={{
-											width: `${s * 2 + 2}px`,
-											height: `${s * 2 + 2}px`,
+											width: `${PEN_DOTS[i]}px`,
+											height: `${PEN_DOTS[i]}px`,
 										}}
 									/>
 								</button>

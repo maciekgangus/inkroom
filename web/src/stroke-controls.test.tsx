@@ -41,6 +41,24 @@ describe("StrokeControls (R-038)", () => {
 			expect(onChange).toHaveBeenCalledWith({ size: 8 });
 		});
 
+		test("the pen dots stay small, so the thick one does not read as a highlighter", () => {
+			const dots = (sizes: number[]) =>
+				sizes.map((s) => {
+					const dot = el(`size ${s}`)?.querySelector(".dot") as HTMLElement;
+					expect(dot.style.height).toBe(dot.style.width);
+					return Number.parseFloat(dot.style.width);
+				});
+			const pen = dots([1, 2, 8]);
+			expect(pen).toEqual([4, 6, 10]);
+			settings.tool = "highlighter";
+			settings.size = 25;
+			mount();
+			const highlighter = dots([15, 25, 45]);
+			for (const [i, d] of pen.entries())
+				expect(d).toBeLessThan(highlighter[i]);
+			expect(pen[2]).toBeLessThanOrEqual(highlighter[0]);
+		});
+
 		test("a width set with the sliders that is not a preset marks none", () => {
 			settings.size = 17;
 			mount();
