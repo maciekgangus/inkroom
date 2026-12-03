@@ -296,3 +296,35 @@ describe("TextEditor", () => {
 		});
 	});
 });
+
+describe("TextEditor of a text at a point", () => {
+	test("tells that its field may have changed size when a line is added", async () => {
+		const root = document.createElement("div");
+		document.body.append(root);
+		const onResize = vi.fn();
+		await act(async () => {
+			render(
+				<TextEditor
+					x={0}
+					y={0}
+					fontSize={30}
+					color="#111"
+					initialText="one"
+					onResize={onResize}
+					onCommit={vi.fn()}
+					onCancel={vi.fn()}
+				/>,
+				root,
+			);
+		});
+		const field = root.querySelector("textarea") as HTMLTextAreaElement;
+		field.value = "one\ntwo";
+		await act(async () => {
+			field.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		expect(field.rows).toBe(2);
+		expect(onResize).toHaveBeenCalled();
+		render(null, root);
+		root.remove();
+	});
+});

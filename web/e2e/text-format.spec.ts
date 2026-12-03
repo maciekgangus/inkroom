@@ -168,3 +168,33 @@ test("the frame of an edited text grows with its field, and its handle keeps wha
 	await expect(field).toHaveValue(typed);
 	expect((await field.boundingBox())?.width).toBeGreaterThan(f.width + 20);
 });
+
+test("a text at a point: the lower handle follows the lines added in its field", async ({
+	page,
+}) => {
+	await page.locator("[aria-label='text']").click();
+	await page.mouse.click(300, 360);
+	const field = page.locator("textarea.text-editor");
+	await field.fill("jeden");
+	await field.press("Enter");
+	await page.locator("[aria-label='select']").click();
+	await page.mouse.dblclick(310, 368);
+	await expect(field).toHaveValue("jeden");
+	const typed = "jeden\ndwa\ntrzy\ncztery\npiec\nszesc";
+	await field.fill(typed);
+	const f = (await field.boundingBox()) as NonNullable<
+		Awaited<ReturnType<typeof field.boundingBox>>
+	>;
+	// The bottom left handle stands 16 px off the corner of the grown field.
+	const x = f.x - 15;
+	const y = f.y + f.height + 15;
+	await page.mouse.move(x, y);
+	await page.mouse.down();
+	await page.mouse.move(x - 80, y + 80, { steps: 4 });
+	await page.mouse.up();
+	await expect(field).toHaveCount(0);
+	// The handle was there: the text is bigger now, and every line of it is kept.
+	await page.mouse.dblclick(f.x - 30, f.y + 20);
+	await expect(field).toHaveValue(typed);
+	expect((await field.boundingBox())?.height).toBeGreaterThan(f.height + 20);
+});

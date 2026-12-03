@@ -256,6 +256,30 @@ describe("Controller frame of a text while its field is open", () => {
 		expect(lastFrame()).toEqual(before);
 	});
 
+	test("the frame shrinks again with the field, and its handles are grabbed where they are", () => {
+		c.fitTextFrame({ id: "t", h: 240 });
+		const tall = lastFrame();
+		c.fitTextFrame({ id: "t", h: 60 });
+		expect(top(lastFrame())).toBeCloseTo(top(tall));
+		expect(lastFrame().h).toBeCloseTo(tall.h - 180);
+	});
+
+	test("a turned text keeps the frame of what is drawn: its field stands upright", () => {
+		board.updateMany("me", [{ ...text(), rot: Math.PI / 6 }]);
+		c.select("t");
+		const before = lastFrame();
+		c.fitTextFrame({ id: "t", h: 240 });
+		expect(lastFrame()).toEqual(before);
+	});
+
+	test("a field of one text does not change the frame of another selection", () => {
+		board.addStroke(box("r", [500, 100], [600, 200]));
+		c.select("r");
+		const before = lastFrame();
+		c.fitTextFrame({ id: "t", h: 240 });
+		expect(lastFrame()).toEqual(before);
+	});
+
 	test("a press on a grown handle closes the field first, so the typed text is kept", () => {
 		c.fitTextFrame({ id: "t", h: 240 });
 		const f = lastFrame();
