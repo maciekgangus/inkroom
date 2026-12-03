@@ -147,6 +147,39 @@ interface LiveInc {
 	 * additions only grow width monotonically and need no `destination-out` erase.
 	 */
 	ready: boolean;
+	/**
+	 * Bounds of the segments of `kept` in blocks of BLOCK (`[minX, minY, maxX, maxY]` per block,
+	 * widened by the half widths): a frame looks only into the blocks its rectangle touches.
+	 */
+	boxes: number[];
+}
+
+/** Segments of the live stroke per block of bounds (LiveInc.boxes). */
+const BLOCK = 32;
+
+/** Keeps a point of the live stroke and widens the bounds of the blocks its segments are in. */
+function keep(
+	inc: LiveInc,
+	pt: { p: [number, number]; b: number; h: number },
+): void {
+	const k = inc.kept.push(pt) - 1;
+	const [x, y] = pt.p;
+	const { h } = pt;
+	const boxes = inc.boxes;
+	const widen = (c: number): void => {
+		const o = c * 4;
+		if (o >= boxes.length) {
+			boxes.push(x - h, y - h, x + h, y + h);
+			return;
+		}
+		boxes[o] = Math.min(boxes[o], x - h);
+		boxes[o + 1] = Math.min(boxes[o + 1], y - h);
+		boxes[o + 2] = Math.max(boxes[o + 2], x + h);
+		boxes[o + 3] = Math.max(boxes[o + 3], y + h);
+	};
+	// The point ends segment k - 1 and starts segment k: in two blocks when k begins one.
+	widen(Math.floor(Math.max(0, k - 1) / BLOCK));
+	if (k > 0 && k % BLOCK === 0) widen(k / BLOCK);
 }
 
 /** The path a freehand stroke runs along, smoothed through the midpoints of its samples. */
@@ -1897,6 +1930,7 @@ export class CanvasRenderer implements Renderer {
 			natural: s.dash === "natural",
 			simulate: !!opts.simulatePressure,
 			kept: [],
+			boxes: [],
 			last: [0, 0],
 			run: 0,
 			started: false,
@@ -1931,7 +1965,7 @@ export class CanvasRenderer implements Renderer {
 				inc.p0 = p;
 				inc.last = [x, y];
 				inc.vSim = p;
-				inc.kept.push({
+				keep(inc, {
 					p: [x, y],
 					b: 0,
 					h: halfWidth(inc.size, inc.thinning, p),
@@ -1953,7 +1987,7 @@ export class CanvasRenderer implements Renderer {
 			inc.started = true;
 			const pr = inc.simulate ? simulatedPressure(inc.vSim, d, inc.size) : p;
 			inc.vSim = pr;
-			inc.kept.push({
+			keep(inc, {
 				p: [tx, ty],
 				b: inc.run,
 				h: halfWidth(inc.size, inc.thinning, pr),
@@ -2126,21 +2160,38 @@ export class CanvasRenderer implements Renderer {
 			path.closePath();
 		};
 		// Every run of segments that reaches into the rectangle: the stroke just before `from`, and
-		// any older part it crosses (a loop of a letter). Only comparisons for the rest.
+		// any older part it crosses (a loop of a letter). Blocks of segments that stay clear of it
+		// are skipped whole, so a long stroke costs a few comparisons per block.
+		const boxes = inc.boxes;
 		let run = -1;
-		for (let i = 0; i < n - 1; i++) {
-			const [ax, ay] = kept[i].p;
-			const [bx, by] = kept[i + 1].p;
-			const r = Math.max(kept[i].h, kept[i + 1].h) + aa;
-			const hit =
-				Math.min(ax, bx) - r < x1 &&
-				Math.max(ax, bx) + r > x0 &&
-				Math.min(ay, by) - r < y1 &&
-				Math.max(ay, by) + r > y0;
-			if (hit && run < 0) run = i;
-			else if (!hit && run >= 0) {
-				ribbon(run, i);
+		for (let c = 0; c * BLOCK < n - 1; c++) {
+			const o = c * 4;
+			const first = c * BLOCK;
+			const last = Math.min(first + BLOCK, n - 1); // segments first..last-1
+			if (
+				boxes[o] - aa >= x1 ||
+				boxes[o + 2] + aa <= x0 ||
+				boxes[o + 1] - aa >= y1 ||
+				boxes[o + 3] + aa <= y0
+			) {
+				if (run >= 0) ribbon(run, first);
 				run = -1;
+				continue;
+			}
+			for (let i = first; i < last; i++) {
+				const a = kept[i];
+				const b = kept[i + 1];
+				const r = Math.max(a.h, b.h) + aa;
+				const hit =
+					Math.min(a.p[0], b.p[0]) - r < x1 &&
+					Math.max(a.p[0], b.p[0]) + r > x0 &&
+					Math.min(a.p[1], b.p[1]) - r < y1 &&
+					Math.max(a.p[1], b.p[1]) + r > y0;
+				if (hit && run < 0) run = i;
+				else if (!hit && run >= 0) {
+					ribbon(run, i);
+					run = -1;
+				}
 			}
 		}
 		ribbon(Math.max(0, run), n - 1); // the last segment is always in the rectangle

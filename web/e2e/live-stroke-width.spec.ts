@@ -58,11 +58,15 @@ test.beforeEach(({ context }) =>
 	context.addInitScript(() => localStorage.setItem("inkroom.snapShapes", "0")),
 );
 
-/** The stroke: a long wave, drawn left to right. */
-const at = (i: number): [number, number] => [
-	150 + i * 3,
-	300 + Math.sin(i / 10) * 30,
-];
+/**
+ * The stroke, drawn left to right: a long wave, or a row of loops that cross the stroke drawn a
+ * moment before (as the loops of handwriting do), whose ink the next frames must keep.
+ */
+type Path = "wave" | "loops";
+const at = (i: number, path: Path = "wave"): [number, number] =>
+	path === "wave"
+		? [150 + i * 3, 300 + Math.sin(i / 10) * 30]
+		: [150 + i * 3 - 40 * Math.sin(i / 8), 300 - 30 * Math.cos(i / 8)];
 const LAST = 160;
 /** The middle of the stroke, away from its tapered ends. */
 const BAND = [250, 520, 260, 340] as const;
@@ -72,7 +76,11 @@ const BAND = [250, 520, 260, 340] as const;
  * mouse has no pressure: 0.5 throughout, so the natural pen simulates it from the speed), and
  * holds it down at the end without lifting it.
  */
-const drawHeld = (page: Page, pointerType: "mouse" | "pen") =>
+const drawHeld = (
+	page: Page,
+	pointerType: "mouse" | "pen",
+	path: Path = "wave",
+) =>
 	page.evaluate(
 		async ({ pointerType, pts }) => {
 			const live = document.querySelector("canvas#live") as HTMLCanvasElement;
@@ -106,11 +114,15 @@ const drawHeld = (page: Page, pointerType: "mouse" | "pen") =>
 		},
 		{
 			pointerType,
-			pts: Array.from({ length: LAST + 1 }, (_, i) => at(i)),
+			pts: Array.from({ length: LAST + 1 }, (_, i) => at(i, path)),
 		},
 	);
 
-const release = (page: Page, pointerType: "mouse" | "pen") =>
+const release = (
+	page: Page,
+	pointerType: "mouse" | "pen",
+	path: Path = "wave",
+) =>
 	page.evaluate(
 		([pointerType, [x, y]]) => {
 			document.querySelector("canvas#live")?.dispatchEvent(
@@ -128,7 +140,7 @@ const release = (page: Page, pointerType: "mouse" | "pen") =>
 				}),
 			);
 		},
-		[pointerType, at(LAST)] as const,
+		[pointerType, at(LAST, path)] as const,
 	);
 
 /** Picks a quick width and a line style of the pen, through its settings where they are folded. */
@@ -150,7 +162,13 @@ async function penLook(page: Page, size: number, style: string): Promise<void> {
 	);
 }
 
-const cases = [
+const cases: {
+	style: string;
+	size: number;
+	zoom: number;
+	input: "mouse" | "pen";
+	path?: Path;
+}[] = [
 	{ style: "natural", size: 1, zoom: 1, input: "mouse" },
 	{ style: "natural", size: 2, zoom: 1, input: "mouse" },
 	{ style: "natural", size: 8, zoom: 1, input: "mouse" },
@@ -158,7 +176,9 @@ const cases = [
 	{ style: "natural", size: 2, zoom: 1, input: "pen" },
 	{ style: "solid", size: 2, zoom: 1, input: "mouse" },
 	{ style: "solid", size: 8, zoom: 2, input: "pen" },
-] as const;
+	{ style: "natural", size: 2, zoom: 1, input: "mouse", path: "loops" },
+	{ style: "solid", size: 8, zoom: 1, input: "pen", path: "loops" },
+];
 
 /**
  * R-089: the stroke drawn live looks as it does once drawn. The live layer paints the growing
@@ -167,7 +187,7 @@ const cases = [
  */
 const suite = () => {
 	for (const c of cases) {
-		test(`${c.style} pen ${c.size} (${c.input}, zoom ≥ ${c.zoom * 100}%) keeps its width when released`, async ({
+		test(`${c.style} pen ${c.size}${c.path ? `, ${c.path}` : ""} (${c.input}, zoom ≥ ${c.zoom * 100}%) keeps its width when released`, async ({
 			page,
 		}) => {
 			await openBoard(page);
@@ -181,9 +201,9 @@ const suite = () => {
 			while ((await shown()) < c.zoom * 100)
 				await page.locator("[aria-label='zoom in']").click();
 			await page.waitForTimeout(400); // the zoom animation settles
-			await drawHeld(page, c.input);
+			await drawHeld(page, c.input, c.path);
 			const live = await columnInk(page, "canvas#live", BAND);
-			await release(page, c.input);
+			await release(page, c.input, c.path);
 			await expect
 				.poll(async () => mean(await columnInk(page, "canvas#live", BAND)))
 				.toBe(0);
