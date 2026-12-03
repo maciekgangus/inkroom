@@ -10,7 +10,7 @@ npm run build --silent
 DATA_DIR=$(mktemp -d)
 (cd ../server && go build -o "$DATA_DIR/server" ./cmd/server)
 DATA_DIR="$DATA_DIR" PORT=$PORT BIND_ADDR=127.0.0.1:$PORT STATIC_DIR=../web/dist \
-	ADMIN_DEV_OPEN=1 IMAGE_UPLOADS_PER_IP=100000 SEED_USER_EMAIL=e2e@example.test SEED_USER_PASSWORD=e2e-pass-12345 "$DATA_DIR/server" &
+	ADMIN_DEV_OPEN=1 IMAGE_UPLOADS_PER_IP=100000 WS_CONNS_PER_IP=100000 BOARDS_PER_ACCOUNT=100000 SEED_USER_EMAIL=e2e@example.test SEED_USER_PASSWORD=e2e-pass-12345 "$DATA_DIR/server" &
 SERVER=$!
 trap 'kill $SERVER 2>/dev/null; rm -rf "$DATA_DIR"' EXIT
 for _ in $(seq 1 60); do

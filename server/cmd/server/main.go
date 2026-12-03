@@ -94,6 +94,7 @@ func main() {
 			slog.Warn("ADMIN_DEV_OPEN: the admin page is open to direct requests (development only)")
 		}
 	}
+	limitsFromEnv(os.Getenv)
 	if v := os.Getenv("IMAGE_UPLOADS_PER_IP"); v != "" {
 		a.imageIPLimit = newRateLimiter(time.Now, imageUploadLimit(v), imageUploadWindow, clientLimiterKeys)
 	}
