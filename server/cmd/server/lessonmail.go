@@ -14,9 +14,13 @@ import (
 )
 
 const (
-	// lessonMailsPerHour caps the e-mails one person's calendar actions send, so a loop of
-	// creating and deleting lessons cannot spam an address from our domain (R-137).
+	// lessonMailsPerHour caps the e-mails one person's calendar actions (and the reminders of
+	// their lessons) send one recipient, so a loop of creating and deleting lessons cannot spam
+	// an address from our domain (R-137).
 	lessonMailsPerHour = 30
+	// lessonMailsPerSenderHour caps them over all the sender's recipients: enough for a busy
+	// teacher with many students, small enough that one account cannot flood.
+	lessonMailsPerSenderHour = 200
 	// reminderAhead is how long before a lesson its reminder goes out.
 	reminderAhead = 24 * time.Hour
 	// reminderEvery is how often the reminder loop looks for lessons.
@@ -48,23 +52,34 @@ func (a *app) lessonMail(kind mail.Kind, l store.Lesson, from string) mail.Messa
 }
 
 // notify e-mails the account toID in the background: never to an account that turned the
-// e-mails off, and at most lessonMailsPerHour for one sender (senderID 0: the reminder loop,
-// not limited). A failure is only logged; it never changes the API answer.
-func (a *app) notify(senderID, toID int64, m mail.Message) {
+// e-mails off, and within two hourly limits per sender (senderID 0: not limited): one for the
+// sender and this recipient, one for all the sender's recipients (the reminder loop counts a
+// reminder against the lesson's teacher). A failure is only logged; it never changes the API
+// answer. onSent (may be nil) runs once nothing more is to be sent for this mail: after it was
+// sent, or when the recipient wants none. It does not run when the limit or an error dropped
+// the mail, so a reminder is tried again.
+func (a *app) notify(senderID, toID int64, m mail.Message, onSent func()) {
 	if _, off := a.mailer.(mail.Noop); off {
 		return
+	}
+	done := func() {
+		if onSent != nil {
+			onSent()
+		}
 	}
 	go func() {
 		defer logx.Recover("lesson-mail")
 		to, err := a.st.UserByID(toID)
 		if err != nil {
 			slog.Warn("lesson e-mail: the recipient is gone", "user", toID, "err", err)
+			done()
 			return
 		}
 		if to.NoLessonMails || to.Email == "" {
+			done()
 			return
 		}
-		if senderID != 0 && !a.mailLimit.allow(strconv.FormatInt(senderID, 10)) {
+		if senderID != 0 && !a.mailAllowed(senderID, toID) {
 			slog.Warn("lesson e-mail: the sender's hourly limit is reached", "sender", senderID, "kind", m.Kind)
 			return
 		}
@@ -72,22 +87,35 @@ func (a *app) notify(senderID, toID int64, m mail.Message) {
 		m.SettingsURL = a.siteLink("/?konto")
 		if err := a.mailer.Send(m); err != nil {
 			slog.Warn("lesson e-mail not sent", "kind", m.Kind, "lesson", m.LessonID, "err", err)
+			return
 		}
+		done()
 	}()
 }
 
-// toldAbout marks a lesson that starts within the reminder window as reminded: the e-mail
-// just sent about it (created, moved) already tells the time.
-func (a *app) toldAbout(l store.Lesson, now time.Time) {
-	if l.Start.After(now) && !l.Start.After(now.Add(reminderAhead)) {
-		if err := a.st.MarkReminded(l.ID, l.Start); err != nil {
-			slog.Warn("lesson e-mail: marking the reminder failed", "lesson", l.ID, "err", err)
+// mailAllowed spends one e-mail of the sender's budget for this recipient: lessonMailsPerHour
+// per recipient, so one student's drag-moves do not silence the others, and
+// lessonMailsPerSenderHour over all of them.
+func (a *app) mailAllowed(senderID, toID int64) bool {
+	sender := strconv.FormatInt(senderID, 10)
+	return a.mailLimit.allow(sender+":"+strconv.FormatInt(toID, 10)) && a.mailSenderLimit.allow(sender)
+}
+
+// toldAbout is the onSent of a lesson mail: it marks a lesson that starts within the reminder
+// window as reminded, because the e-mail about it (created, moved) already tells the time.
+func (a *app) toldAbout(l store.Lesson, now time.Time) func() {
+	return func() {
+		if l.Start.After(now) && !l.Start.After(now.Add(reminderAhead)) {
+			if err := a.st.MarkReminded(l.ID, l.Start); err != nil {
+				slog.Warn("lesson e-mail: marking the reminder failed", "lesson", l.ID, "err", err)
+			}
 		}
 	}
 }
 
 // sendReminders e-mails the student of every lesson that starts within a day and has no
-// reminder for its current start yet.
+// reminder for its current start yet. A lesson is marked only once its mail went out, so a
+// dropped one is tried again on the next round.
 func (a *app) sendReminders(now time.Time) {
 	if _, off := a.mailer.(mail.Noop); off {
 		return
@@ -98,11 +126,11 @@ func (a *app) sendReminders(now time.Time) {
 		return
 	}
 	for _, l := range due {
-		if err := a.st.MarkReminded(l.ID, l.Start); err != nil {
-			slog.Warn("lesson reminders: marking failed", "lesson", l.ID, "err", err)
-			continue
-		}
-		a.notify(0, l.StudentID, a.lessonMail(mail.Reminder, l, l.TeacherName))
+		a.notify(l.TeacherID, l.StudentID, a.lessonMail(mail.Reminder, l, l.TeacherName), func() {
+			if err := a.st.MarkReminded(l.ID, l.Start); err != nil {
+				slog.Warn("lesson reminders: marking failed", "lesson", l.ID, "err", err)
+			}
+		})
 	}
 }
 

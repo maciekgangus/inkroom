@@ -114,6 +114,7 @@ func TestLessonValidation(t *testing.T) {
 		"self":            `{"student":"t-user",` + when(a, a.Add(time.Hour)) + `}`,
 		"end before":      `{"student":"s-user",` + when(a, a.Add(-time.Hour)) + `}`,
 		"too long":        `{"student":"s-user",` + when(a, a.Add(13*time.Hour)) + `}`,
+		"too short":       `{"student":"s-user",` + when(a, a.Add(time.Second)) + `}`,
 		"no times":        `{"student":"s-user"}`,
 		"long title":      `{"student":"s-user","title":"` + strings.Repeat("x", 101) + `",` + when(a, a.Add(time.Hour)) + `}`,
 	} {

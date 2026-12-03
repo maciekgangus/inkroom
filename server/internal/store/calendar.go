@@ -261,6 +261,26 @@ func (s *Store) LessonsOf(userID int64, from, to time.Time) ([]Lesson, error) {
 	return out, rows.Err()
 }
 
+// SeriesLessonsFrom lists the teacher's lessons of a series that start at or after `from`, earliest
+// first, at most `limit` of them (a negative limit means all).
+func (s *Store) SeriesLessonsFrom(teacherID, seriesID int64, from time.Time, limit int) ([]Lesson, error) {
+	rows, err := s.db.Query("SELECT "+lessonColumns+lessonFrom+` WHERE l.series_id = ? AND l.teacher_id = ? AND l.start_at >= ?
+		ORDER BY l.start_at, l.id LIMIT ?`, seriesID, teacherID, from.Unix(), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Lesson
+	for rows.Next() {
+		l, err := scanLesson(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}
+
 // UpdateLesson applies the patch; a new time is checked for conflicts (ErrConflict).
 func (s *Store) UpdateLesson(id int64, p LessonPatch) (Lesson, error) {
 	err := s.tx(func(tx *sql.Tx) error {
@@ -532,12 +552,16 @@ func (s *Store) SetLessonMails(id int64, on bool) error {
 	return s.mustAffect(s.db.Exec("UPDATE users SET no_lesson_mails = ? WHERE id = ?", !on, id))
 }
 
+// dueRemindersQuery is written so SQLite can use the partial index lessons_start: the literal
+// status = 'scheduled' must stay in the WHERE clause.
+const dueRemindersQuery = `SELECT ` + lessonColumns + lessonFrom + `
+	WHERE l.status = 'scheduled' AND l.start_at > ? AND l.start_at <= ? AND l.reminded_start != l.start_at
+	ORDER BY l.start_at`
+
 // DueReminders lists the scheduled lessons that start within `ahead` from now and have no
 // reminder for their current start yet (R-137).
 func (s *Store) DueReminders(now time.Time, ahead time.Duration) ([]Lesson, error) {
-	rows, err := s.db.Query(`SELECT `+lessonColumns+lessonFrom+`
-		WHERE l.status = 'scheduled' AND l.start_at > ? AND l.start_at <= ? AND l.reminded_start != l.start_at
-		ORDER BY l.start_at`, now.Unix(), now.Add(ahead).Unix())
+	rows, err := s.db.Query(dueRemindersQuery, now.Unix(), now.Add(ahead).Unix())
 	if err != nil {
 		return nil, err
 	}

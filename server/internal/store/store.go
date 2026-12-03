@@ -186,6 +186,8 @@ var migrations = []migration{
 	stmt("CREATE UNIQUE INDEX users_calendar_feed ON users(calendar_feed) WHERE calendar_feed != ''"),
 	// The 2K video of a recording, rendered when its owner asks (R-142, ADR 0046).
 	addRecordingVideo2K,
+	// The reminder sweep (every 5 min) looks only at scheduled lessons by start (R-137).
+	stmt("CREATE INDEX IF NOT EXISTS lessons_start ON lessons(start_at) WHERE status = 'scheduled'"),
 }
 
 func addGoogleSub(tx *sql.Tx) error {
@@ -591,6 +593,13 @@ func (s *Store) BoardsOwnedBy(userID int64) ([]Board, error) {
 	return s.listBoards("SELECT "+boardCols+", "+sizeCol+`, '' FROM board_owners bo
 		JOIN boards b ON b.id = bo.board_id
 		WHERE bo.user_id = ? ORDER BY b.updated_at DESC, b.id`, userID)
+}
+
+// CountBoardsOwnedBy counts the boards a user owns (co-owned ones included).
+func (s *Store) CountBoardsOwnedBy(userID int64) (int, error) {
+	var n int
+	err := s.db.QueryRow("SELECT COUNT(*) FROM board_owners WHERE user_id = ?", userID).Scan(&n)
+	return n, err
 }
 
 // BoardsVisitedBy lists other people's boards the user opened, most recently opened first.

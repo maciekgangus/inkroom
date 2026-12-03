@@ -542,7 +542,11 @@ func TestSweepFinishesIdleRecordingsAndDropsEmptyOnes(t *testing.T) {
 	torn := startRecording(t, srv, board, &u, "audio/webm") // the tab was closed after a part
 	status(putTo(t, srv, partAddress(t, srv, board, torn, 1, &u), []byte("abc"), &u))
 	empty := startRecording(t, srv, board, &u, "audio/webm") // nothing ever arrived
-	fresh := startRecording(t, srv, board, &u, "audio/webm") // still recording
+	// Still recording; made in the store, as a teacher may have only two open through the API.
+	fresh := strings.Repeat("c", 32)
+	if err := a.st.CreateRecording(store.Recording{ID: fresh, BoardID: board, Name: "Trwa", Mime: "audio/webm", Storage: "disk", CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
 
 	later := time.Now().Add(idleRecording + time.Minute)
 	if err := a.st.TouchRecording(fresh, later); err != nil { // a part came just now

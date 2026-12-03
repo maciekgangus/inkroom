@@ -177,6 +177,12 @@ func (s *Store) IdleRecordings(before time.Time) ([]Recording, error) {
 	return s.listRecordings("SELECT "+recordingCols+" FROM recordings WHERE finished = 0 AND updated_at < ? ORDER BY created_at", before.Unix())
 }
 
+// UnfinishedRecordings counts the recordings of a user that are still being uploaded.
+func (s *Store) UnfinishedRecordings(userID int64) (n int, err error) {
+	err = s.db.QueryRow("SELECT COUNT(*) FROM recordings WHERE user_id = ? AND finished = 0", userID).Scan(&n)
+	return n, err
+}
+
 func (s *Store) listRecordings(query string, args ...any) ([]Recording, error) {
 	rows, err := s.db.Query(query, args...)
 	if err != nil {
