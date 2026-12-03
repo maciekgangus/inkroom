@@ -2,39 +2,16 @@ import { type Background, drawBackground } from "./background";
 import type { Stroke } from "./board";
 import { paintElements } from "./canvas-renderer";
 import type { ImageCache } from "./image-cache";
-import { contentBounds } from "./minimap";
 import { type Rect, Viewport } from "./viewport";
 
-/** Which part of the board an export covers: what the screen shows, or everything on it. */
-export type ExportMode = "view" | "board";
-
-/** Empty space round the content of a whole-board export, in board units. */
-const PAD = 40;
 /** The longest side a picture may have, in pixels (bigger canvases fail on tablets). */
 const MAX_SIDE = 4096;
 /** Pixels per board unit for a small region, so the picture stays sharp. */
 const SHARP = 2;
 
-/** The area to export, or null when there is nothing on the board to export. */
-export function exportRegion(
-	strokes: Stroke[],
-	view: Rect,
-	mode: ExportMode,
-): Rect | null {
-	if (mode === "view") return view;
-	const all = contentBounds(strokes);
-	if (!all) return null;
-	return {
-		minX: all.minX - PAD,
-		minY: all.minY - PAD,
-		maxX: all.maxX + PAD,
-		maxY: all.maxY + PAD,
-	};
-}
-
 /**
  * The picture size for a region: `sharp` pixels per board unit when small (twice, for a sharp
- * export; one for a preview), shrunk so the longest side is at most `maxSide`.
+ * picture; one for a preview), shrunk so the longest side is at most `maxSide`.
  */
 export function exportSize(
 	region: Rect,

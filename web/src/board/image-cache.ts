@@ -9,10 +9,6 @@ export interface ImageLike {
 	onerror: (() => void) | null;
 }
 
-/** Where an uploaded image of a board is downloaded from. */
-export const imageUrl = (boardId: string, src: string): string =>
-	`/api/boards/${boardId}/images/${encodeURIComponent(src)}`;
-
 /** Limits on the memory the decoded images may hold (R-090). */
 export interface ImageBudget {
 	/** Most decoded pixels (4 bytes each) kept at once; unused images beyond it are dropped. */
@@ -69,7 +65,7 @@ export class ImageCache {
 			};
 			loading.onerror = () => this.failures.add(src);
 			loading.decoding = "async";
-			loading.src = imageUrl(this.boardId, src);
+			loading.src = `/api/boards/${this.boardId}/images/${encodeURIComponent(src)}`;
 		}
 		this.lastUsed.set(src, this.budget.now());
 		if (this.total > this.budget.maxPixels) this.evict();
