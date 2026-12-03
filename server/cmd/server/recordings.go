@@ -44,6 +44,14 @@ const (
 	// the largest object (the starting state of a big board).
 	maxEventSegments = 2000
 	maxEventObject   = 64 << 20
+	// maxRecordingBytes is the most one recording may keep on this server's disk: audio of 80
+	// minutes is under 100 MB and the log a few MB, so 2 GiB leaves room for a huge starting
+	// state. Without it 2001 segments of 64 MB (128 GB) would be accepted.
+	maxRecordingBytes = 2 << 30
+	// maxOpenRecordings is how many unfinished recordings one teacher may have at once.
+	maxOpenRecordings = 2
+	// minFreeDisk is the free space the disk must keep; below it no part or segment is written.
+	minFreeDisk = 1 << 30
 	// A call to the bucket gives up after this long.
 	bucketTimeout = 30 * time.Second
 	// The video rendered from a recording (R-115): the address to watch it stays valid for hours
@@ -64,7 +72,7 @@ var recordingTypes = map[string]string{"audio/webm": ".webm", "audio/mp4": ".mp4
 // there), otherwise the directory `dir`. The directory is always known, so recordings made
 // without a bucket stay reachable after one is set up.
 func (a *app) configureRecordings(dir string, bucket recstore.Backend) {
-	disk := &recstore.Disk{Dir: dir}
+	disk := &recstore.Disk{Dir: dir, MinFree: minFreeDisk}
 	a.recDisk = disk
 	a.recBackends = map[string]recstore.Backend{disk.Name(): disk}
 	a.recNew = disk.Name()
@@ -172,6 +180,13 @@ func (a *app) startRecording(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Nieobsługiwany format nagrania")
 		return
 	}
+	if open, err := a.st.UnfinishedRecordings(u.ID); err != nil {
+		writeError(w, http.StatusInternalServerError, "Błąd serwera")
+		return
+	} else if open >= maxOpenRecordings {
+		writeError(w, http.StatusTooManyRequests, "Zakończ trwające nagrania, zanim zaczniesz kolejne")
+		return
+	}
 	name := strings.TrimSpace(body.Name)
 	if name == "" {
 		name = "Nagranie"
@@ -262,8 +277,14 @@ func (a *app) putRecordingPart(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r) // the bucket takes the parts, not this server
 		return
 	}
+	if left, err := a.bytesLeft(rec); err != nil || left <= 0 {
+		recordingWriteFail(w, err, "Nagranie przekroczyło limit rozmiaru")
+		return
+	}
 	err := a.recDisk.WritePart(recordingKey(rec), n, r.Body)
 	switch {
+	case errors.Is(err, recstore.ErrNoSpace):
+		writeError(w, http.StatusInsufficientStorage, "Brak miejsca na dysku serwera")
 	case errors.Is(err, recstore.ErrPartTooBig):
 		writeError(w, http.StatusRequestEntityTooLarge, "Część nagrania jest za duża")
 	case err != nil:
@@ -272,6 +293,22 @@ func (a *app) putRecordingPart(w http.ResponseWriter, r *http.Request) {
 	default:
 		w.WriteHeader(http.StatusNoContent)
 	}
+}
+
+// bytesLeft is how much more the recording may write to the disk before its cap.
+func (a *app) bytesLeft(rec store.Recording) (int64, error) {
+	used, err := a.recDisk.Size(rec.ID + "/")
+	return a.maxRecordingBytes - used, err
+}
+
+// recordingWriteFail answers a refused write: a server error, or 413 when the cap is reached.
+func recordingWriteFail(w http.ResponseWriter, err error, tooBig string) {
+	if err != nil {
+		slog.Error("measuring a recording", "err", err)
+		writeError(w, http.StatusInternalServerError, "Błąd serwera")
+		return
+	}
+	writeError(w, http.StatusRequestEntityTooLarge, tooBig)
 }
 
 // recordingEvents tells where to send segment n of the event log: the bucket's signed address,
@@ -315,8 +352,15 @@ func (a *app) putRecordingEvents(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r) // the bucket takes the events, not this server
 		return
 	}
-	err := a.recDisk.WriteObject(eventKey(rec.ID, n), r.Body, maxEventObject)
+	left, err := a.bytesLeft(rec)
+	if err != nil || left <= 0 {
+		recordingWriteFail(w, err, "Nagranie przekroczyło limit rozmiaru")
+		return
+	}
+	err = a.recDisk.WriteObject(eventKey(rec.ID, n), r.Body, min(maxEventObject, left))
 	switch {
+	case errors.Is(err, recstore.ErrNoSpace):
+		writeError(w, http.StatusInsufficientStorage, "Brak miejsca na dysku serwera")
 	case errors.Is(err, recstore.ErrTooBig):
 		writeError(w, http.StatusRequestEntityTooLarge, "Segment zapisu jest za duży")
 	case err != nil:

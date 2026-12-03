@@ -261,6 +261,26 @@ func (s *Store) LessonsOf(userID int64, from, to time.Time) ([]Lesson, error) {
 	return out, rows.Err()
 }
 
+// SeriesLessonsFrom lists the teacher's lessons of a series that start at or after `from`, earliest
+// first, at most `limit` of them (a negative limit means all).
+func (s *Store) SeriesLessonsFrom(teacherID, seriesID int64, from time.Time, limit int) ([]Lesson, error) {
+	rows, err := s.db.Query("SELECT "+lessonColumns+lessonFrom+` WHERE l.series_id = ? AND l.teacher_id = ? AND l.start_at >= ?
+		ORDER BY l.start_at, l.id LIMIT ?`, seriesID, teacherID, from.Unix(), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Lesson
+	for rows.Next() {
+		l, err := scanLesson(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}
+
 // UpdateLesson applies the patch; a new time is checked for conflicts (ErrConflict).
 func (s *Store) UpdateLesson(id int64, p LessonPatch) (Lesson, error) {
 	err := s.tx(func(tx *sql.Tx) error {

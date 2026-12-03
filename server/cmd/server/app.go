@@ -58,6 +58,8 @@ type app struct {
 	renderToken string
 	// minRecording is the shortest recording worth keeping; a shorter one is dropped when it ends.
 	minRecording time.Duration
+	// maxRecordingBytes caps what one recording may take on the disk (parts plus event log).
+	maxRecordingBytes int64
 	// mailer sends the lesson notification e-mails (R-137); Noop while RESEND_API_KEY is empty.
 	mailer mail.Mailer
 	// mailLimit caps the lesson e-mails one sender sends one recipient in an hour, and
@@ -72,23 +74,24 @@ type app struct {
 // newApp wires the services together. Call Close before closing the store.
 func newApp(staticDir string, st *store.Store) *app {
 	return &app{
-		st:              st,
-		auth:            auth.New(st),
-		hub:             room.NewHub(st, flushEvery),
-		staticDir:       staticDir,
-		version:         "dev",
-		minRecording:    minRecordingLength,
-		adminSecret:     newAdminSecret(),
-		clientLog:       logx.For("client"),
-		clientLimit:     newRateLimiter(time.Now, clientErrorsPerHour, time.Hour, clientLimiterKeys),
-		clientIPLimit:   newRateLimiter(time.Now, clientIPsPerHour, time.Hour, clientLimiterKeys),
-		imageIPLimit:    newRateLimiter(time.Now, maxImageUploadsPerIP, imageUploadWindow, clientLimiterKeys),
-		feedbackIPLimit: newRateLimiter(time.Now, feedbackPerIPHour, time.Hour, clientLimiterKeys),
-		wsConns:         newConnLimiter(),
-		mailer:          mail.Noop{},
-		mailLimit:       newRateLimiter(time.Now, lessonMailsPerHour, time.Hour, clientLimiterKeys),
-		mailSenderLimit: newRateLimiter(time.Now, lessonMailsPerSenderHour, time.Hour, clientLimiterKeys),
-		feedLimit:       newRateLimiter(time.Now, feedFetchesPerHour, time.Hour, clientLimiterKeys),
+		st:                st,
+		auth:              auth.New(st),
+		hub:               room.NewHub(st, flushEvery),
+		staticDir:         staticDir,
+		version:           "dev",
+		minRecording:      minRecordingLength,
+		maxRecordingBytes: maxRecordingBytes,
+		adminSecret:       newAdminSecret(),
+		clientLog:         logx.For("client"),
+		clientLimit:       newRateLimiter(time.Now, clientErrorsPerHour, time.Hour, clientLimiterKeys),
+		clientIPLimit:     newRateLimiter(time.Now, clientIPsPerHour, time.Hour, clientLimiterKeys),
+		imageIPLimit:      newRateLimiter(time.Now, maxImageUploadsPerIP, imageUploadWindow, clientLimiterKeys),
+		feedbackIPLimit:   newRateLimiter(time.Now, feedbackPerIPHour, time.Hour, clientLimiterKeys),
+		wsConns:           newConnLimiter(),
+		mailer:            mail.Noop{},
+		mailLimit:         newRateLimiter(time.Now, lessonMailsPerHour, time.Hour, clientLimiterKeys),
+		mailSenderLimit:   newRateLimiter(time.Now, lessonMailsPerSenderHour, time.Hour, clientLimiterKeys),
+		feedLimit:         newRateLimiter(time.Now, feedFetchesPerHour, time.Hour, clientLimiterKeys),
 	}
 }
 

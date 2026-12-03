@@ -422,7 +422,7 @@ func (a *app) createSeries(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// R-137: one e-mail for the whole series, about its first lesson.
-	if first, ok := a.seriesLessons(u.ID, id, pairs[0][0]); ok {
+	if first, ok := a.seriesLessons(u.ID, id, pairs[0][0], 1); ok {
 		m := a.lessonMail(mail.SeriesCreated, first[0], u.Username)
 		m.Count = len(pairs)
 		a.notify(u.ID, student.ID, m, a.toldAbout(first[0], time.Now()))
@@ -449,7 +449,7 @@ func (a *app) deleteSeries(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "Nie ma takiej serii")
 		return
 	}
-	coming, _ := a.seriesLessons(u.ID, id, from)
+	coming, _ := a.seriesLessons(u.ID, id, from, -1)
 	n, err := a.st.DeleteSeriesFrom(id, from)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Błąd serwera")
@@ -590,16 +590,7 @@ func (a *app) resolveRequest(status string) http.HandlerFunc {
 
 // seriesLessons lists the teacher's lessons of a series from a time on, earliest first; false
 // when there are none.
-func (a *app) seriesLessons(teacherID, seriesID int64, from time.Time) ([]store.Lesson, bool) {
-	all, err := a.st.LessonsOf(teacherID, from, from.AddDate(10, 0, 0))
-	if err != nil {
-		return nil, false
-	}
-	var out []store.Lesson
-	for _, l := range all {
-		if l.SeriesID == seriesID && l.TeacherID == teacherID && !l.Start.Before(from) {
-			out = append(out, l)
-		}
-	}
-	return out, len(out) > 0
+func (a *app) seriesLessons(teacherID, seriesID int64, from time.Time, limit int) ([]store.Lesson, bool) {
+	out, err := a.st.SeriesLessonsFrom(teacherID, seriesID, from, limit)
+	return out, err == nil && len(out) > 0
 }

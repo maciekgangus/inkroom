@@ -7,9 +7,11 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -33,6 +35,8 @@ var (
 	ErrBadKey = errors.New("bad key")
 	// ErrTooBig is an object larger than the limit given for it.
 	ErrTooBig = errors.New("object too big")
+	// ErrNoSpace is a write refused because the disk has less than MinFree bytes left.
+	ErrNoSpace = errors.New("not enough free disk space")
 )
 
 // Backend is what the app needs from a store. A store that takes parts straight from the browser
@@ -61,7 +65,56 @@ type Backend interface {
 }
 
 // Disk keeps each recording as one file in Dir; a part is written at its place in the file.
-type Disk struct{ Dir string }
+type Disk struct {
+	Dir string
+	// MinFree is the free space (bytes) the disk must keep: a write is refused below it, so a
+	// recording cannot fill the disk the database lives on. 0 turns the check off.
+	MinFree int64
+}
+
+// checkSpace refuses a write when the disk has less than MinFree bytes free.
+func (d *Disk) checkSpace() error {
+	if d.MinFree <= 0 {
+		return nil
+	}
+	if err := os.MkdirAll(d.Dir, 0o755); err != nil {
+		return err
+	}
+	var st syscall.Statfs_t
+	if err := syscall.Statfs(d.Dir, &st); err != nil {
+		return err
+	}
+	if int64(st.Bavail)*int64(st.Bsize) < d.MinFree {
+		return ErrNoSpace
+	}
+	return nil
+}
+
+// Size is the total size of the files under prefix ("<id>/"); 0 when there are none.
+func (d *Disk) Size(prefix string) (int64, error) {
+	p, err := d.path(strings.TrimSuffix(prefix, "/"))
+	if err != nil {
+		return 0, err
+	}
+	var total int64
+	err = filepath.WalkDir(p, func(_ string, e fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !e.IsDir() {
+			info, err := e.Info()
+			if err != nil {
+				return err
+			}
+			total += info.Size()
+		}
+		return nil
+	})
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, nil
+	}
+	return total, err
+}
 
 func (d *Disk) Name() string { return "disk" }
 
@@ -100,6 +153,9 @@ func (d *Disk) WritePart(key string, n int, r io.Reader) error {
 	if n < 1 || n > MaxParts {
 		return ErrBadPart
 	}
+	if err := d.checkSpace(); err != nil {
+		return err
+	}
 	data, err := io.ReadAll(io.LimitReader(r, PartSize+1))
 	if err != nil {
 		return err
@@ -130,6 +186,9 @@ func (d *Disk) GetURL(context.Context, string, time.Duration) (string, error) { 
 func (d *Disk) WriteObject(key string, r io.Reader, max int64) error {
 	p, err := d.path(key)
 	if err != nil {
+		return err
+	}
+	if err := d.checkSpace(); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
