@@ -270,10 +270,11 @@ func decodeMessage(raw []byte) (message, error) {
 	if err := json.Unmarshal(raw, &fields); err != nil {
 		return message{}, err
 	}
-	var m message
+	// The stroke is already its own raw copy: no second scan of what can be the biggest field.
+	m := message{Stroke: fields["stroke"]}
 	for key, dst := range map[string]any{
 		"t": &m.T, "id": &m.ID, "name": &m.Name, "hidden": &m.Hidden,
-		"draw": &m.Draw, "on": &m.On, "stroke": &m.Stroke,
+		"draw": &m.Draw, "on": &m.On,
 	} {
 		if v, ok := fields[key]; ok {
 			if err := json.Unmarshal(v, dst); err != nil {

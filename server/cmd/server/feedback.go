@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"net/http"
 	"strings"
 	"time"
@@ -39,8 +38,7 @@ func (a *app) sendFeedback(w http.ResponseWriter, r *http.Request) {
 		Screen  string `json:"screen"`
 		Name    string `json:"name"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxFeedbackBody)).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "Nieprawidłowe żądanie")
+	if !readBodyMax(w, r, &body, maxFeedbackBody) {
 		return
 	}
 	msg := strings.TrimSpace(body.Message)

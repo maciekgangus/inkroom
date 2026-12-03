@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -62,8 +61,7 @@ func (a *app) createFolder(w http.ResponseWriter, r *http.Request) {
 		Name  string `json:"name"`
 		Color string `json:"color"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes)).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "Nieprawidłowe żądanie")
+	if !readBody(w, r, &body) {
 		return
 	}
 	name, ok := validOrgName(body.Name)
@@ -97,8 +95,7 @@ func (a *app) updateFolder(w http.ResponseWriter, r *http.Request) {
 		Color    *string `json:"color"`
 		Position *int    `json:"position"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes)).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "Nieprawidłowe żądanie")
+	if !readBody(w, r, &body) {
 		return
 	}
 	var namePtr *string
@@ -148,8 +145,7 @@ func (a *app) createMarker(w http.ResponseWriter, r *http.Request) {
 		Name  string `json:"name"`
 		Color string `json:"color"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes)).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "Nieprawidłowe żądanie")
+	if !readBody(w, r, &body) {
 		return
 	}
 	name, ok := validOrgName(body.Name)
@@ -182,8 +178,7 @@ func (a *app) updateMarker(w http.ResponseWriter, r *http.Request) {
 		Name  *string `json:"name"`
 		Color *string `json:"color"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes)).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "Nieprawidłowe żądanie")
+	if !readBody(w, r, &body) {
 		return
 	}
 	var namePtr *string
@@ -235,8 +230,7 @@ func (a *app) updateBoardMeta(w http.ResponseWriter, r *http.Request) {
 		Position  *int      `json:"position"`
 		MarkerIDs *[]string `json:"markerIds"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes)).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "Nieprawidłowe żądanie")
+	if !readBody(w, r, &body) {
 		return
 	}
 	if body.MarkerIDs != nil && len(*body.MarkerIDs) > maxMarkersPerBoard {
@@ -268,8 +262,7 @@ func (a *app) bulkOrganizeBoards(w http.ResponseWriter, r *http.Request) {
 		AddMarkerIDs    []string `json:"addMarkerIds"`
 		RemoveMarkerIDs []string `json:"removeMarkerIds"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxOrgBodyBytes)).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "Nieprawidłowe żądanie")
+	if !readBodyMax(w, r, &body, maxOrgBodyBytes) {
 		return
 	}
 	if len(body.BoardIDs) == 0 || len(body.BoardIDs) > maxBulkBoards {
@@ -302,8 +295,7 @@ func (a *app) setBoardOrder(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		BoardIDs []string `json:"boardIds"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxOrgBodyBytes)).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "Nieprawidłowe żądanie")
+	if !readBodyMax(w, r, &body, maxOrgBodyBytes) {
 		return
 	}
 	if len(body.BoardIDs) == 0 || len(body.BoardIDs) > maxBulkBoards {

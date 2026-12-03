@@ -81,8 +81,7 @@ func readName(w http.ResponseWriter, r *http.Request, allowEmpty bool) (string, 
 	var body struct {
 		Name string `json:"name"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes)).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "Nieprawidłowe żądanie")
+	if !readBody(w, r, &body) {
 		return "", false
 	}
 	name := strings.TrimSpace(body.Name)
@@ -109,8 +108,7 @@ func (a *app) createBoard(w http.ResponseWriter, r *http.Request) {
 		Name     string `json:"name"`
 		FolderID string `json:"folderId"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes)).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "Nieprawidłowe żądanie")
+	if !readBody(w, r, &body) {
 		return
 	}
 	name := strings.TrimSpace(body.Name)
@@ -389,12 +387,8 @@ func (a *app) boardPreviewPicture(w http.ResponseWriter, r *http.Request) {
 	}
 	tag := previewTag(b)
 	png, err := a.st.Preview(b.ID, tag)
-	if errors.Is(err, store.ErrNotFound) {
-		writeError(w, http.StatusNotFound, "Brak podglądu")
-		return
-	}
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Błąd serwera")
+		storeFail(w, err, "Brak podglądu")
 		return
 	}
 	if notModified(w, r, tag) {
@@ -504,8 +498,7 @@ func (a *app) setView(w http.ResponseWriter, r *http.Request) {
 		Y     float64 `json:"y"`
 		Scale float64 `json:"scale"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes)).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "Nieprawidłowe żądanie")
+	if !readBody(w, r, &body) {
 		return
 	}
 	v = store.View{X: body.X, Y: body.Y, Scale: body.Scale}
