@@ -2130,7 +2130,11 @@ export function BoardView({
 								background,
 								imagesRef.current,
 								title,
-							).then((ok) => ok || setImageError("Tablica jest pusta.")),
+								boardId,
+							).then(
+								(ok) => ok || setImageError("Tablica jest pusta."),
+								() => setImageError("Nie udało się zapisać tablicy."),
+							),
 						onCopy
 							? () =>
 									onCopy().then(
