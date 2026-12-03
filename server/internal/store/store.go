@@ -184,6 +184,8 @@ var migrations = []migration{
 	// The subscribed calendar feed (R-138): the secret token in its link, "" while it is off.
 	stmt("ALTER TABLE users ADD COLUMN calendar_feed TEXT NOT NULL DEFAULT ''"),
 	stmt("CREATE UNIQUE INDEX users_calendar_feed ON users(calendar_feed) WHERE calendar_feed != ''"),
+	// The 2K video of a recording, rendered when its owner asks (R-142, ADR 0046).
+	addRecordingVideo2K,
 }
 
 func addGoogleSub(tx *sql.Tx) error {

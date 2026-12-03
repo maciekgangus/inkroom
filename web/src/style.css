@@ -5568,7 +5568,8 @@ dialog.shortcuts-dialog::backdrop {
 	background: transparent;
 	color: var(--muted);
 }
-.recordings-pop .danger {
+.recordings-pop .danger,
+.recordings-pop .rec-2k {
 	min-height: 0;
 	padding: 4px 8px;
 	font-size: 13px;
