@@ -271,8 +271,22 @@ One quiet voice for everything that appears, never on the canvas and never in th
 - **The auth card** is the single page entrance: rise and fade, 220ms.
 - **A pressed button** gives a little (scale 0.96, 80ms), so a tap with a finger or stylus feels answered.
 - **A person joining** the board: their chip pops in once, 200ms, easing out without a bounce.
+- **The AI chat** slides 16px in from its edge while fading, 200ms (out in 160ms); what appears inside it rises 6px like a toast. Waiting is shown by opacity alone: a veil breathing over the picture being read, three grey lines pulsing in turn, the indigo caret blinking at the end of words still coming.
 - **Theme switch:** a 220ms cross-fade of the whole page (View Transitions), after the canvas has repainted.
 - Only opacity and scale move (the individual `scale` and `translate` properties), and everything is off under `prefers-reduced-motion: reduce`.
+
+### AI chat (R-145)
+A container island at the right edge (a sheet from below on a phone), frosted like the tool islands, 400px wide. Inside:
+- **Tasks and ready-made requests** are filter pills (36px, 44px on touch); the chosen task is the indigo tint. The model choice ("Normal", "Pro") is a segmented control of the same pills; next to it the asker's AI credits ("120 kredytów") in muted tabular figures, like the board's count of today's questions, which only its owner sees.
+- **Why a person cannot ask** (a guest has to log in, no credits left) is a quiet Sheet Hover card with a Hairline border under the header, muted text and a bold ink link; never red, it is not an error.
+- **Questions** are a Sheet Hover card with a Hairline border at the right; **answers** are plain text, with "Na tablicę" and "Kopiuj" as small secondary buttons under a finished one. No indigo bubble: indigo is for what is chosen.
+- **What the model read** is a Sheet Hover card, typeset (formulas by KaTeX, headings as labels), with "Popraw" (secondary) and "Zgadza się" (primary, ink). The source editor and the formula buttons speak in the formula face (Mono Means Maths).
+- **The picture** sent to the model is shown as sent, on white, even at night (dimmed to 88%): it may hold a photo of a textbook, which cannot be swapped like ink. This is the one exception to The Swap, Don't Invert Rule.
+- **Its button** on the top bar is a tool button: pressed while the chat is open, a breathing graphite bar under the icon while the model works, an ink dot when an answer waits unseen.
+- **Cutting a rectangle** for the chat dims the board outside the frame as under a dialog (40% black), the frame in indigo (it is the chosen area), with a frosted hint island and "Anuluj" at the bottom.
+
+### Formula preview (R-103)
+While the caret stands in a formula of a board text, a small island under the field shows it set as the board will draw it, in the ink of the text: frosted like the text toolbar, 12px corners, one Island shadow, rising 6px in 180ms (no motion under reduced motion). It never takes the pointer. A formula that cannot be set shows a muted line saying why ("Brakuje nawiasu }"), never red.
 
 ### Minimap
 An island with a Sheet Hover canvas inside (14px corners) showing all strokes in miniature and the visible area as a Nib Indigo frame with a soft indigo fill.

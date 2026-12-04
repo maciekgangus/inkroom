@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { FontKey } from "./board/text-wrap";
+import { MathPreview } from "./math-preview";
 import { continueList, type Edit, setLineStyle, toggleWrap } from "./md-edit";
 import { TextEditor } from "./text-editor";
 import { type TextFormat, TextToolbar } from "./text-toolbar";
@@ -166,6 +167,7 @@ export function MarkdownTextEditor({
 				onCancel={onCancel}
 				inputRef={ref}
 			/>
+			<MathPreview field={ref} color={color} fontSize={fontSize} />
 			{onWidth && (
 				<div
 					class="text-grip"

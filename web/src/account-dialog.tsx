@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { Account } from "./api";
 import * as api from "./api";
 import { AVATARS, avatarUrl } from "./avatars";
+import { creditsLabel } from "./chat/model";
 import { Icon } from "./icon";
 import { GoogleMark } from "./logo";
 
@@ -78,7 +79,18 @@ export function AccountDialog({
 	const [confirm, setConfirm] = useState("");
 	const [lessonMails, setLessonMails] = useState(account.lessonMails !== false);
 	const [feed, setFeed] = useState(account.calendarFeed ?? "");
+	const [credits, setCredits] = useState<number | null>(null);
 	const dialog = useRef<HTMLDialogElement>(null);
+
+	// The AI credits the admin gave the account, less what its questions cost (R-148).
+	useEffect(() => {
+		api.aiCredits().then(
+			(r) => {
+				if (typeof r?.credits === "number") setCredits(r.credits);
+			},
+			() => {},
+		);
+	}, []);
 
 	// Open natively in the top layer so focus stays trapped, and return focus when unmounted.
 	useEffect(() => {
@@ -335,6 +347,15 @@ export function AccountDialog({
 					</span>
 				</label>
 			</div>
+			{credits !== null && (
+				<div class="account-section">
+					<h3 class="account-label">Kredyty AI</h3>
+					<p class="feed-hint">
+						Masz {creditsLabel(credits)}. Płacisz nimi za pytania do czatu AI na
+						tablicy; przydziela je administrator.
+					</p>
+				</div>
+			)}
 			{account.teacher && (
 				<div class="account-section">
 					<h3 class="account-label">Kalendarz w telefonie</h3>

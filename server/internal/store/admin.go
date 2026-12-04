@@ -39,6 +39,7 @@ type AdminUser struct {
 	LastActive time.Time // the latest change on their boards, else when they signed up
 	Bytes      int64     // what their boards hold: strokes and images
 	Teacher    bool      // may start lesson recordings (R-130)
+	AIBalance  int64     // AI credits left, millionths of a US dollar (R-148)
 }
 
 // AdminUsers lists every account with counts and sizes (R-065).
@@ -50,7 +51,9 @@ SELECT u.id, u.email, u.username, u.created_at,
   COALESCE((SELECT MAX(b.updated_at) FROM boards b WHERE b.owner_id = u.id), u.created_at),
   COALESCE((SELECT SUM(LENGTH(st.data)) FROM strokes st JOIN boards b ON b.id = st.board_id WHERE b.owner_id = u.id), 0)
   + COALESCE((SELECT SUM(LENGTH(i.data)) FROM images i JOIN boards b ON b.id = i.board_id WHERE b.owner_id = u.id), 0),
-  u.teacher
+  u.teacher,
+  COALESCE((SELECT SUM(amount) FROM ai_credit_grants g WHERE g.user_id = u.id), 0) * 1000
+  - COALESCE((SELECT SUM(cost) FROM ai_calls c WHERE c.payer = u.id), 0)
 FROM users u ORDER BY u.id`)
 	if err != nil {
 		return nil, err
@@ -60,7 +63,7 @@ FROM users u ORDER BY u.id`)
 	for rows.Next() {
 		var u AdminUser
 		var created, last int64
-		if err := rows.Scan(&u.ID, &u.Email, &u.Username, &created, &u.Owned, &u.Visited, &last, &u.Bytes, &u.Teacher); err != nil {
+		if err := rows.Scan(&u.ID, &u.Email, &u.Username, &created, &u.Owned, &u.Visited, &last, &u.Bytes, &u.Teacher, &u.AIBalance); err != nil {
 			return nil, err
 		}
 		u.CreatedAt, u.LastActive = time.Unix(created, 0), time.Unix(last, 0)
@@ -148,6 +151,10 @@ func (s *Store) DeleteUser(id int64) error {
 		SET owner_id = (SELECT user_id FROM board_owners WHERE board_id = boards.id AND user_id != ? ORDER BY added_at ASC, user_id ASC LIMIT 1)
 		WHERE owner_id = ?
 		  AND EXISTS (SELECT 1 FROM board_owners WHERE board_id = boards.id AND user_id != ?)`, id, id, id); err != nil {
+		return err
+	}
+	// Its calls stay in the budget but pay for no one: SQLite may give the id to a new account.
+	if _, err := tx.Exec("UPDATE ai_calls SET payer = 0 WHERE payer = ?", id); err != nil {
 		return err
 	}
 	if err := s.mustAffect(tx.Exec("DELETE FROM users WHERE id = ?", id)); err != nil {

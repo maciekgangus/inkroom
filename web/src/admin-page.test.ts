@@ -25,6 +25,7 @@ const users = [
 		lastActive: "2026-11-01T10:00:00Z",
 		bytes: 2048,
 		teacher: false,
+		aiCredits: 0,
 	},
 	{
 		id: 2,
@@ -36,6 +37,7 @@ const users = [
 		lastActive: "2026-10-01T10:00:00Z",
 		bytes: 5 * 1024 * 1024,
 		teacher: true,
+		aiCredits: 1500,
 	},
 	{
 		id: 3,
@@ -47,6 +49,7 @@ const users = [
 		lastActive: "2026-11-10T10:00:00Z",
 		bytes: 0,
 		teacher: false,
+		aiCredits: 20,
 	},
 ];
 const boards = [
@@ -392,6 +395,43 @@ describe("users", () => {
 		expect(toggle.getAttribute("aria-checked")).toBe("false");
 		expect(toggle.textContent?.trim()).toBe("Nie");
 		expect(toggle.disabled).toBe(false);
+	});
+
+	test("gives and takes AI credits, and keeps the balance on error (R-148)", async () => {
+		const ann = rows("users").find((r) => r.textContent?.includes("ann@"));
+		if (!ann) throw new Error("missing ann row");
+		const col = all("#view-users th").findIndex((th) =>
+			th.textContent?.includes("Kredyty AI"),
+		);
+		const td = () => ann.querySelectorAll("td")[col] as HTMLElement;
+		expect(td().textContent).toContain("0");
+		answers["POST /api/admin/users/1/credits"] = () => ({
+			status: 200,
+			body: { aiCredits: 1000 },
+		});
+		await click(button(td(), "Dodaj / odejmij"));
+		const input = td().querySelector("input") as HTMLInputElement;
+		expect(input.getAttribute("aria-label")).toContain("ann");
+		input.value = "1000";
+		await click(button(td(), "Zapisz"));
+		const grant = calls.find(
+			(c) => c.method === "POST" && c.path === "/api/admin/users/1/credits",
+		);
+		expect(grant?.headers["X-Admin-Request"]).toBe("1");
+		expect(grant?.body).toEqual({ amount: 1000 });
+		expect(td().textContent).toContain("1000");
+		expect(td().querySelector("input")).toBeNull();
+
+		answers["POST /api/admin/users/1/credits"] = () => ({
+			status: 400,
+			body: { error: "Saldo nie może spaść poniżej zera" },
+		});
+		await click(button(td(), "Dodaj / odejmij"));
+		(td().querySelector("input") as HTMLInputElement).value = "-5000";
+		await click(button(td(), "Zapisz"));
+		expect(q("#error").textContent).toContain("poniżej zera");
+		await click(button(td(), "Anuluj"));
+		expect(td().textContent).toContain("1000");
 	});
 });
 

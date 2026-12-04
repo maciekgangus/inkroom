@@ -4949,6 +4949,47 @@ dialog.shortcuts-dialog::backdrop {
 }
 
 /* The toolbar over a text being typed, laid out like a word processor's (R-101) */
+/* The formula under the caret, set live under the text field (R-103): a small frosted island,
+   the ink as the text has it, rising like a toast. Never takes the pointer from the board. */
+.math-preview {
+	position: fixed;
+	z-index: 3;
+	box-sizing: border-box;
+	max-width: calc(100vw - 16px);
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	background: color-mix(in srgb, var(--surface) 92%, transparent);
+	-webkit-backdrop-filter: blur(12px);
+	backdrop-filter: blur(12px);
+	box-shadow: var(--shadow);
+	pointer-events: none;
+	animation: math-preview-rise 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.math-preview canvas {
+	/* not the board's canvas: in the flow, its size set by the formula */
+	position: static;
+	inset: auto;
+	display: block;
+	touch-action: auto;
+}
+.math-preview-note {
+	display: block;
+	padding: 8px 12px;
+	color: var(--muted);
+	font-size: 13px;
+}
+@keyframes math-preview-rise {
+	from {
+		opacity: 0;
+		translate: 0 6px;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.math-preview {
+		animation: none;
+	}
+}
+
 .text-toolbar {
 	position: fixed;
 	z-index: 3;
@@ -6859,4 +6900,124 @@ dialog.shortcuts-dialog::backdrop {
 	padding: 2px 10px;
 	font-size: 12px;
 	color: var(--muted);
+}
+
+/* The AI chat's button (R-145) tells what goes on while the chat is away: a breathing bar while
+   the model works, an ink dot for an answer not yet seen. */
+.chat-button {
+	position: relative;
+}
+.chat-button[aria-pressed="true"] {
+	background: var(--accent-soft);
+	color: var(--accent-text);
+}
+.chat-mark {
+	position: absolute;
+	right: 50%;
+	bottom: 5px;
+	width: 14px;
+	height: 3px;
+	border-radius: 999px;
+	translate: 50% 0;
+	background: var(--icon);
+	opacity: 0;
+	transition: opacity 0.15s;
+}
+.chat-button[data-state="busy"] .chat-mark {
+	animation: chat-mark-breathe 1.2s ease-in-out infinite;
+}
+.chat-button[data-state="fresh"] .chat-mark {
+	right: 7px;
+	bottom: auto;
+	top: 7px;
+	width: 8px;
+	height: 8px;
+	translate: 0;
+	background: var(--text);
+	opacity: 1;
+	animation: pop-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes chat-mark-breathe {
+	from,
+	to {
+		opacity: 0.25;
+	}
+	50% {
+		opacity: 1;
+	}
+}
+/* "Zapytaj AI" while something is selected: a primary button floating at the bottom middle. */
+.chat-pill {
+	position: fixed;
+	z-index: 30;
+	left: 50%;
+	bottom: calc(16px + env(safe-area-inset-bottom));
+	translate: -50% 0;
+	gap: 8px;
+	box-shadow: var(--shadow);
+	white-space: nowrap;
+	animation: chat-pill-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes chat-pill-in {
+	from {
+		opacity: 0;
+		translate: -50% 6px;
+	}
+}
+/* Cutting a rectangle out of the board: outside the frame the board dims as under a dialog. */
+.chat-crop {
+	position: fixed;
+	z-index: 60;
+	inset: 0;
+	cursor: crosshair;
+	touch-action: none;
+	user-select: none;
+	-webkit-user-select: none;
+	background: rgb(0 0 0 / 0.12);
+	animation: fade-in 0.16s ease-out both;
+}
+.chat-crop:has(.chat-crop-box) {
+	background: transparent;
+}
+.chat-crop-box {
+	position: fixed;
+	border: 2px solid var(--accent);
+	box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.4);
+	pointer-events: none;
+}
+.chat-crop-hint {
+	position: fixed;
+	z-index: 1;
+	left: 50%;
+	bottom: calc(24px + env(safe-area-inset-bottom));
+	translate: -50% 0;
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 6px 6px 6px 16px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-lg);
+	background: color-mix(in srgb, var(--surface) 85%, transparent);
+	-webkit-backdrop-filter: blur(12px);
+	backdrop-filter: blur(12px);
+	box-shadow: var(--shadow);
+	color: var(--text);
+	font-size: 15px;
+	white-space: nowrap;
+	animation: rise-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@media (max-width: 420px) {
+	.chat-crop-hint {
+		gap: 8px;
+		font-size: 13px;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.chat-button .chat-mark,
+	.chat-pill,
+	.chat-crop,
+	.chat-crop-hint {
+		animation: none !important;
+		transition: none;
+	}
 }

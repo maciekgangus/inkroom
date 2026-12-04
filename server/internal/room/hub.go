@@ -143,6 +143,15 @@ func (h *Hub) AddImageBytes(boardID string, n int64) {
 	}
 }
 
+// Broadcast sends a server message to everyone on the board, if anyone is on it.
+func (h *Hub) Broadcast(boardID string, msg []byte) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if r := h.rooms[boardID]; r != nil {
+		r.Broadcast(msg)
+	}
+}
+
 // SetBackground passes a saved background change to the board's room, if anyone is in it.
 func (h *Hub) SetBackground(boardID, value string) {
 	h.mu.Lock()

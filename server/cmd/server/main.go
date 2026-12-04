@@ -98,6 +98,12 @@ func main() {
 	if v := os.Getenv("IMAGE_UPLOADS_PER_IP"); v != "" {
 		a.imageIPLimit = newRateLimiter(time.Now, imageUploadLimit(v), imageUploadWindow, clientLimiterKeys)
 	}
+	aiCfg := aiConfigFromEnv(os.Getenv)
+	a.configureAI(providerFromEnv(os.Getenv, aiCfg), aiCfg)
+	a.configureBetterAI(betterFromEnv(os.Getenv, aiCfg))
+	if a.chat.model == nil {
+		slog.Warn("AI_API_KEY is not set: the AI chat is off")
+	}
 	seedDevUser(a)
 	a.auth.TrustProxyHeaders = os.Getenv("TRUST_PROXY_HEADERS") == "1"
 	if !a.auth.TrustProxyHeaders {

@@ -62,7 +62,7 @@ func (a *app) adminListUsers(w http.ResponseWriter, _ *http.Request) {
 		out = append(out, map[string]any{
 			"id": u.ID, "email": u.Email, "username": u.Username, "createdAt": iso(u.CreatedAt),
 			"owned": u.Owned, "visited": u.Visited, "lastActive": iso(u.LastActive), "bytes": u.Bytes,
-			"teacher": u.Teacher,
+			"teacher": u.Teacher, "aiCredits": u.AIBalance / store.MicroPerCredit,
 		})
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -117,6 +117,31 @@ func (a *app) adminSetTeacher(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.adminDone(w, a.st.SetTeacher(id, body.Teacher))
+}
+
+// adminGrantCredits gives an account AI credits, or takes them with a negative amount (R-148).
+func (a *app) adminGrantCredits(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	var body struct {
+		Amount int64 `json:"amount"`
+	}
+	if !ok || !readBody(w, r, &body) {
+		return
+	}
+	if body.Amount == 0 || body.Amount > 1_000_000_000 || body.Amount < -1_000_000_000 {
+		writeError(w, http.StatusBadRequest, "Podaj liczbę kredytów różną od zera")
+		return
+	}
+	bal, err := a.st.GrantAICredits(id, body.Amount, time.Now())
+	if errors.Is(err, store.ErrNegativeCredits) {
+		writeError(w, http.StatusBadRequest, "Saldo nie może spaść poniżej zera")
+		return
+	}
+	if err != nil {
+		storeFail(w, err, "Nie ma takiego użytkownika")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int64{"aiCredits": bal / store.MicroPerCredit})
 }
 
 func (a *app) adminLogoutUser(w http.ResponseWriter, r *http.Request) {

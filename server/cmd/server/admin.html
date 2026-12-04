@@ -373,6 +373,25 @@
 				};
 				td.appendChild(b);
 			} },
+			// R-148: credits are given and taken only here; a negative amount takes them
+			{ label: "Kredyty AI", num: true, value: function (u) { return u.aiCredits; }, cell: function cell(u, td) {
+				td.textContent = "";
+				td.appendChild(el("span", "", String(u.aiCredits)));
+				td.appendChild(document.createTextNode(" "));
+				td.appendChild(btn("Dodaj / odejmij", function () {
+					var input = el("input");
+					input.type = "number";
+					input.step = "1";
+					input.placeholder = "np. 1000 albo -200";
+					input.setAttribute("aria-label", "Ile kredytów dodać (ujemna liczba odejmuje) dla " + u.username);
+					editor(td, function () { cell(u, td); }, input, function () {
+						return api("POST", "/api/admin/users/" + u.id + "/credits", { amount: Math.trunc(Number(input.value)) }).then(function (d) {
+							u.aiCredits = d.aiCredits;
+							cell(u, td);
+						});
+					});
+				}));
+			} },
 			{ label: "Założone", num: true, value: function (u) { return Date.parse(u.createdAt); }, cell: function (u, td) { td.textContent = when(u.createdAt); } },
 			{ label: "Tablice", num: true, value: function (u) { return u.owned; }, cell: function (u, td) { td.textContent = String(u.owned); } },
 			{ label: "Odwiedzone", num: true, value: function (u) { return u.visited; }, cell: function (u, td) { td.textContent = String(u.visited); } },

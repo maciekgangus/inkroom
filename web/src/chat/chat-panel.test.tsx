@@ -1,0 +1,355 @@
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import * as api from "./api";
+import { ChatPanel } from "./chat-panel";
+import type { ChatEvent, ChatInfo, Thread } from "./model";
+
+vi.mock("./api");
+
+const draft: Thread = {
+	id: "t1",
+	status: "draft",
+	author: "Ola",
+	task: "Rozwiąż $x^2=1$",
+	messages: [],
+};
+const info = (over: Partial<ChatInfo> = {}): ChatInfo => ({
+	available: true,
+	enabled: true,
+	owner: false,
+	canEnable: false,
+	canAsk: true,
+	better: false,
+	betterLeft: 0,
+	today: 1,
+	perDay: 100,
+	loggedIn: true,
+	credits: 120,
+	threads: [],
+	...over,
+});
+
+describe("ChatPanel (R-145)", () => {
+	let root: HTMLElement;
+	let listener: (e: ChatEvent) => void = () => {};
+	const flush = () => act(() => new Promise((r) => setTimeout(r, 0)));
+	const button = (name: string) =>
+		[...root.querySelectorAll("button")].find((b) =>
+			b.textContent?.includes(name),
+		) as HTMLButtonElement | undefined;
+	const model = (name: string) =>
+		[...root.querySelectorAll(".chat-model button")].find(
+			(b) => b.textContent?.trim() === name,
+		) as HTMLButtonElement | undefined;
+	const click = async (name: string) => {
+		await act(() => button(name)?.click());
+		await flush();
+	};
+	const editorBox = () =>
+		root.querySelector<HTMLTextAreaElement>(
+			"textarea[aria-label='Odczytana treść']",
+		);
+	const onCrop = vi.fn();
+	const onInsert = vi.fn();
+	const show = async (
+		capture: () => string | null = () => null,
+		open = true,
+	) => {
+		await act(() =>
+			render(
+				<ChatPanel
+					open={open}
+					boardId="b"
+					author="Ola"
+					hasSelection
+					capture={capture}
+					onCrop={onCrop}
+					onInsert={onInsert}
+					subscribe={(on) => {
+						listener = on;
+						return () => {};
+					}}
+					onClose={() => {}}
+				/>,
+				root,
+			),
+		);
+		await flush();
+	};
+
+	beforeEach(() => {
+		root = document.body.appendChild(document.createElement("div"));
+		localStorage.setItem("inkroom.chat.notice", "1");
+		vi.mocked(api.threadImage).mockReturnValue("/img");
+	});
+	afterEach(() => {
+		render(null, root);
+		root.remove();
+		localStorage.clear();
+		vi.resetAllMocks();
+	});
+
+	test("sends the selection and lets a person correct what was read", async () => {
+		vi.mocked(api.getChat).mockResolvedValue(info());
+		vi.mocked(api.newThread).mockResolvedValue({
+			...draft,
+			status: "reading",
+			task: "",
+		});
+		vi.mocked(api.confirmThread).mockResolvedValue();
+		await show(() => "data:image/png;base64,AA==");
+		await click("Zaznaczenie");
+		expect(root.textContent).toContain("Czytam");
+		await act(() => listener({ t: "chat", thread: draft }));
+		// What was read is shown typeset; the source opens only to correct it.
+		expect(editorBox()).toBeNull();
+		await click("Popraw");
+		const editor = editorBox() as HTMLTextAreaElement;
+		expect(editor.value).toBe(draft.task);
+		await act(() => {
+			editor.value = "Rozwiąż $x^2=4$";
+			editor.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		await click("Zatwierdź");
+		expect(api.confirmThread).toHaveBeenCalledWith(
+			"b",
+			"t1",
+			"Rozwiąż $x^2=4$",
+		);
+	});
+
+	test("asks with a ready-made request and shows why one was refused", async () => {
+		vi.mocked(api.getChat).mockResolvedValue(
+			info({ threads: [{ ...draft, status: "ready" }] }),
+		);
+		vi.mocked(api.askThread).mockRejectedValue(new Error("Za szybko"));
+		await show();
+		await click("Naprowadź");
+		expect(api.askThread).toHaveBeenCalledWith(
+			"b",
+			"t1",
+			"hint",
+			"",
+			"Ola",
+			false,
+		);
+		expect(root.textContent).toContain("Za szybko");
+	});
+
+	test("offers a teacher whose chat is off only the switch", async () => {
+		vi.mocked(api.getChat).mockResolvedValue(
+			info({ enabled: false, canAsk: false, owner: true, canEnable: true }),
+		);
+		vi.mocked(api.setChat).mockResolvedValue();
+		await show();
+		expect(button("Zaznaczenie")).toBeUndefined();
+		await click("Włącz czat");
+		expect(api.setChat).toHaveBeenCalledWith("b", true);
+	});
+
+	test("says where the picture goes before the first use", async () => {
+		localStorage.clear();
+		vi.mocked(api.getChat).mockResolvedValue(info());
+		await show();
+		expect(root.textContent).toContain("zewnętrznego dostawcy");
+		expect(button("Zaznaczenie")).toBeUndefined();
+		await click("Rozumiem");
+		expect(button("Zaznaczenie")).toBeDefined();
+	});
+
+	test("confirms a good reading with one tap", async () => {
+		vi.mocked(api.getChat).mockResolvedValue(info({ threads: [draft] }));
+		vi.mocked(api.confirmThread).mockResolvedValue();
+		await show();
+		await click("Zgadza się");
+		expect(api.confirmThread).toHaveBeenCalledWith("b", "t1", draft.task);
+	});
+
+	test("opens the source at once when the reading failed", async () => {
+		vi.mocked(api.getChat).mockResolvedValue(
+			info({
+				threads: [{ ...draft, task: "", error: "Model nie odpowiedział" }],
+			}),
+		);
+		await show();
+		expect(editorBox()).not.toBeNull();
+	});
+
+	test("asks the better model when it is chosen, and remembers the choice", async () => {
+		vi.mocked(api.getChat).mockResolvedValue(
+			info({
+				better: true,
+				betterLeft: 5,
+				threads: [{ ...draft, status: "ready" }],
+			}),
+		);
+		vi.mocked(api.askThread).mockResolvedValue();
+		await show();
+		await act(() => model("Pro")?.click());
+		await flush();
+		await click("Naprowadź");
+		expect(vi.mocked(api.askThread).mock.calls[0]?.[5]).toBe(true);
+		expect(localStorage.getItem("inkroom.chat.better")).toBe("1");
+	});
+
+	test("offers no choice of model where there is only one", async () => {
+		vi.mocked(api.getChat).mockResolvedValue(info());
+		await show();
+		expect(model("Pro")).toBeUndefined();
+	});
+
+	test("names the models Normal and Pro (R-147)", async () => {
+		vi.mocked(api.getChat).mockResolvedValue(
+			info({ better: true, betterLeft: 5 }),
+		);
+		await show();
+		expect(model("Normal")?.getAttribute("aria-pressed")).toBe("true");
+		expect(model("Pro")?.getAttribute("aria-pressed")).toBe("false");
+	});
+
+	test("shows the asker's own AI credits (R-148)", async () => {
+		vi.mocked(api.getChat).mockResolvedValue(info({ credits: 122 }));
+		await show();
+		expect(root.querySelector(".chat-credits")?.textContent).toBe(
+			"122 kredyty",
+		);
+	});
+
+	test("a guest sees the chat and is asked to log in to ask (R-148)", async () => {
+		vi.mocked(api.getChat).mockResolvedValue(
+			info({
+				loggedIn: false,
+				credits: null,
+				canAsk: false,
+				better: true,
+				betterLeft: 5,
+				threads: [{ ...draft, status: "ready" }],
+			}),
+		);
+		await show();
+		expect(root.querySelector(".chat-credits")).toBeNull();
+		expect(root.querySelector(".chat-model")).toBeNull();
+		const notice = root.querySelector(".chat-notice");
+		expect(notice?.textContent).toContain("Zaloguj się");
+		expect(notice?.querySelector("a")?.getAttribute("href")).toBe("/");
+		expect(button("Naprowadź")?.disabled ?? true).toBe(true);
+	});
+
+	test("says where to get credits when there are none (R-148)", async () => {
+		vi.mocked(api.getChat).mockResolvedValue(info({ credits: 0 }));
+		await show();
+		expect(root.querySelector(".chat-notice")?.textContent).toContain(
+			"administrator",
+		);
+	});
+
+	test("asks for the credits again when an answer is in, not when it closes (R-148)", async () => {
+		const reading: Thread = { ...draft, status: "reading", task: "" };
+		vi.mocked(api.getChat).mockResolvedValue(info({ threads: [reading] }));
+		await show();
+		const before = vi.mocked(api.getChat).mock.calls.length;
+		await act(() => listener({ t: "chat", thread: draft }));
+		await flush();
+		expect(vi.mocked(api.getChat).mock.calls.length).toBe(before + 1);
+		await act(() => listener({ t: "chat", thread: { ...reading, id: "t2" } }));
+		await flush();
+		const busy = vi.mocked(api.getChat).mock.calls.length;
+		// closed while the model is still working
+		await act(() => render(null, root));
+		expect(vi.mocked(api.getChat).mock.calls.length).toBe(busy);
+	});
+
+	test("stays in place but out of reach while hidden", async () => {
+		vi.mocked(api.getChat).mockResolvedValue(info());
+		await show(() => null, false);
+		const panel = root.querySelector(".chat");
+		expect(panel?.getAttribute("data-open")).toBe("false");
+		expect(panel?.hasAttribute("inert")).toBe(true);
+	});
+
+	test("shows that an answer is being made before its first words", async () => {
+		const pending: Thread = {
+			...draft,
+			status: "ready",
+			messages: [
+				{
+					id: 2,
+					role: "assistant",
+					mode: "",
+					author: "",
+					text: "",
+					status: "pending",
+				},
+			],
+		};
+		vi.mocked(api.getChat).mockResolvedValue(info({ threads: [pending] }));
+		await show();
+		expect(root.querySelector("[role='status'].chat-skeleton")).not.toBeNull();
+	});
+
+	test("offers to cut a rectangle out of the board", async () => {
+		vi.mocked(api.getChat).mockResolvedValue(info());
+		await show();
+		await click("Prostokąt");
+		expect(onCrop).toHaveBeenCalled();
+	});
+
+	test("puts a finished answer on the board or on the clipboard", async () => {
+		const text = "Policz $\\Delta$";
+		const done: Thread = {
+			...draft,
+			status: "ready",
+			messages: [
+				{
+					id: 1,
+					role: "user",
+					mode: "hint",
+					author: "Ola",
+					text: "",
+					status: "done",
+				},
+				{
+					id: 2,
+					role: "assistant",
+					mode: "",
+					author: "",
+					text,
+					status: "done",
+				},
+			],
+		};
+		const writeText = vi.fn().mockResolvedValue(undefined);
+		Object.defineProperty(navigator, "clipboard", {
+			value: { writeText },
+			configurable: true,
+		});
+		vi.mocked(api.getChat).mockResolvedValue(info({ threads: [done] }));
+		await show();
+		await click("Na tablicę");
+		expect(onInsert).toHaveBeenCalledWith(text);
+		await click("Kopiuj");
+		expect(writeText).toHaveBeenCalledWith(text);
+		expect(root.textContent).toContain("Skopiowano");
+	});
+
+	test("offers no copy of an answer still on its way", async () => {
+		const pending: Thread = {
+			...draft,
+			status: "ready",
+			messages: [
+				{
+					id: 2,
+					role: "assistant",
+					mode: "",
+					author: "",
+					text: "Pol",
+					status: "pending",
+				},
+			],
+		};
+		vi.mocked(api.getChat).mockResolvedValue(info({ threads: [pending] }));
+		await show();
+		expect(button("Na tablicę")).toBeUndefined();
+	});
+});
