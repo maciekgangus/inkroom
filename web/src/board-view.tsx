@@ -82,7 +82,7 @@ import { ShortcutsDialog } from "./shortcuts-dialog";
 import { SpaceStrip } from "./space-strip";
 import { type Peer, type SocketLike, SyncClient } from "./sync/sync";
 import type { TextFormat } from "./text-toolbar";
-import { currentTheme, displayColor, useTheme } from "./theme";
+import { BLACK, currentTheme, displayColor, useTheme } from "./theme";
 import { type CursorImage, penCursor, toolCursor } from "./tool-cursor";
 import {
 	HIGHLIGHTER_QUICK_COLORS,
@@ -1963,6 +1963,27 @@ export function BoardView({
 								imagesRef.current,
 							)
 						}
+						onInsert={(markdown) => {
+							// In the middle of what the open chat leaves of the screen.
+							const free = innerWidth > 700 ? innerWidth - 424 : innerWidth;
+							const ids = ctl.current?.pasteSource(
+								[
+									{
+										kind: "text",
+										text: markdown,
+										width: 480,
+										color: BLACK, // the ink that turns light at night
+										size: 2,
+										points: [[0, 0, 0.5]],
+									},
+								],
+								viewport.toWorld(free / 2, innerHeight / 2),
+							);
+							if (ids?.length) {
+								settings.tool = "select";
+								bump();
+							}
+						}}
 						captureRect={({ x, y, w, h }) => {
 							const [minX, minY] = viewport.toWorld(x, y);
 							const [maxX, maxY] = viewport.toWorld(x + w, y + h);

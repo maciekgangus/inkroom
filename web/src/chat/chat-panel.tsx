@@ -29,6 +29,8 @@ export interface ChatPanelProps {
 	capture: () => string | null;
 	subscribe: (on: (e: ChatEvent) => void) => () => void;
 	onClose: () => void;
+	/** Puts an answer on the board as a text element. */
+	onInsert: (markdown: string) => void;
 	/** Hands the board over to cut a rectangle out of it. */
 	onCrop: () => void;
 	/** A picture already taken, to be sent as soon as that is allowed. */
@@ -274,6 +276,7 @@ export function ChatPanel(props: ChatPanelProps) {
 							author={author}
 							sending={sending}
 							better={better}
+							onInsert={props.onInsert}
 							run={run}
 							onTurnOff={turnOff}
 						/>
@@ -313,6 +316,40 @@ export function ChatPanel(props: ChatPanelProps) {
 	);
 }
 
+/** What can be done with a finished answer: put it on the board, or copy its Markdown. */
+function AnswerActions({
+	text,
+	onInsert,
+}: {
+	text: string;
+	onInsert: (markdown: string) => void;
+}) {
+	const [copied, setCopied] = useState(false);
+	useEffect(() => {
+		if (!copied) return;
+		const timer = setTimeout(() => setCopied(false), 1500);
+		return () => clearTimeout(timer);
+	}, [copied]);
+	return (
+		<div class="chat-answer-actions">
+			<button type="button" onClick={() => onInsert(text)}>
+				<Icon name="text" /> Na tablicę
+			</button>
+			<button
+				type="button"
+				onClick={() =>
+					navigator.clipboard
+						?.writeText(text)
+						.then(() => setCopied(true))
+						.catch(() => {})
+				}
+			>
+				<Icon name="copy" /> {copied ? "Skopiowano" : "Kopiuj"}
+			</button>
+		</div>
+	);
+}
+
 /** Stands where words are about to appear. */
 function Skeleton({ label }: { label: string }) {
 	return (
@@ -333,6 +370,7 @@ interface ThreadProps {
 	sending: boolean;
 	better: boolean;
 	onTurnOff: () => void;
+	onInsert: (markdown: string) => void;
 	run: (call: () => Promise<unknown>) => Promise<boolean>;
 }
 
@@ -422,6 +460,9 @@ function ThreadView(props: ThreadProps) {
 								<Skeleton label="Bot pisze" />
 							)}
 							{m.error && <p class="chat-error">{m.error}</p>}
+							{m.status === "done" && m.text && (
+								<AnswerActions text={m.text} onInsert={props.onInsert} />
+							)}
 						</div>
 					),
 				)}

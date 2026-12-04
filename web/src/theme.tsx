@@ -76,7 +76,7 @@ export function useTheme(): Theme {
 	return currentTheme();
 }
 
-const BLACK = "#111111";
+export const BLACK = "#111111";
 const WHITE = "#ffffff";
 /** The light violet of the logo: seen on the dark board and on white pages and images alike. */
 const DARK_INK = "#8f8fff";

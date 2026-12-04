@@ -45,6 +45,7 @@ describe("ChatPanel (R-145)", () => {
 			"textarea[aria-label='Odczytana treść']",
 		);
 	const onCrop = vi.fn();
+	const onInsert = vi.fn();
 	const show = async (
 		capture: () => string | null = () => null,
 		open = true,
@@ -58,6 +59,7 @@ describe("ChatPanel (R-145)", () => {
 					hasSelection
 					capture={capture}
 					onCrop={onCrop}
+					onInsert={onInsert}
 					subscribe={(on) => {
 						listener = on;
 						return () => {};
@@ -223,5 +225,63 @@ describe("ChatPanel (R-145)", () => {
 		await show();
 		await click("Prostokąt");
 		expect(onCrop).toHaveBeenCalled();
+	});
+
+	test("puts a finished answer on the board or on the clipboard", async () => {
+		const text = "Policz $\\Delta$";
+		const done: Thread = {
+			...draft,
+			status: "ready",
+			messages: [
+				{
+					id: 1,
+					role: "user",
+					mode: "hint",
+					author: "Ola",
+					text: "",
+					status: "done",
+				},
+				{
+					id: 2,
+					role: "assistant",
+					mode: "",
+					author: "",
+					text,
+					status: "done",
+				},
+			],
+		};
+		const writeText = vi.fn().mockResolvedValue(undefined);
+		Object.defineProperty(navigator, "clipboard", {
+			value: { writeText },
+			configurable: true,
+		});
+		vi.mocked(api.getChat).mockResolvedValue(info({ threads: [done] }));
+		await show();
+		await click("Na tablicę");
+		expect(onInsert).toHaveBeenCalledWith(text);
+		await click("Kopiuj");
+		expect(writeText).toHaveBeenCalledWith(text);
+		expect(root.textContent).toContain("Skopiowano");
+	});
+
+	test("offers no copy of an answer still on its way", async () => {
+		const pending: Thread = {
+			...draft,
+			status: "ready",
+			messages: [
+				{
+					id: 2,
+					role: "assistant",
+					mode: "",
+					author: "",
+					text: "Pol",
+					status: "pending",
+				},
+			],
+		};
+		vi.mocked(api.getChat).mockResolvedValue(info({ threads: [pending] }));
+		await show();
+		expect(button("Na tablicę")).toBeUndefined();
 	});
 });

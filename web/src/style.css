@@ -6731,51 +6731,51 @@ dialog.shortcuts-dialog::backdrop {
 	color: var(--muted);
 }
 
-/* The AI chat's button (R-145) tells what goes on while the chat is away. */
+/* The AI chat's button (R-145) tells what goes on while the chat is away: a breathing bar while
+   the model works, an ink dot for an answer not yet seen. */
 .chat-button {
 	position: relative;
+}
+.chat-button[aria-pressed="true"] {
+	background: var(--accent-soft);
+	color: var(--accent-text);
 }
 .chat-mark {
 	position: absolute;
 	right: 50%;
-	bottom: 4px;
-	width: 0;
-	height: 4px;
+	bottom: 5px;
+	width: 14px;
+	height: 3px;
 	border-radius: 999px;
 	translate: 50% 0;
-	background: var(--accent);
-	transition: width 0.2s ease;
+	background: var(--icon);
+	opacity: 0;
+	transition: opacity 0.15s;
 }
 .chat-button[data-state="busy"] .chat-mark {
-	width: 18px;
-	background: linear-gradient(
-		90deg,
-		var(--accent-soft),
-		var(--accent),
-		var(--accent-soft)
-	);
-	background-size: 200% 100%;
-	animation: chat-mark-run 1s linear infinite;
+	animation: chat-mark-breathe 1.2s ease-in-out infinite;
 }
 .chat-button[data-state="fresh"] .chat-mark {
-	right: 6px;
-	bottom: calc(100% - 14px);
+	right: 7px;
+	bottom: auto;
+	top: 7px;
 	width: 8px;
 	height: 8px;
 	translate: 0;
-	animation: chat-mark-pop 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+	background: var(--text);
+	opacity: 1;
+	animation: pop-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
-@keyframes chat-mark-run {
+@keyframes chat-mark-breathe {
+	from,
 	to {
-		background-position: -200% 0;
+		opacity: 0.25;
+	}
+	50% {
+		opacity: 1;
 	}
 }
-@keyframes chat-mark-pop {
-	from {
-		scale: 0;
-	}
-}
-/* "Zapytaj AI" while something is selected: at the bottom, in the middle. */
+/* "Zapytaj AI" while something is selected: a primary button floating at the bottom middle. */
 .chat-pill {
 	position: fixed;
 	z-index: 30;
@@ -6783,19 +6783,17 @@ dialog.shortcuts-dialog::backdrop {
 	bottom: calc(16px + env(safe-area-inset-bottom));
 	translate: -50% 0;
 	gap: 8px;
-	border-radius: 999px;
 	box-shadow: var(--shadow);
 	white-space: nowrap;
-	animation: chat-pill-in 0.28s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+	animation: chat-pill-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes chat-pill-in {
 	from {
 		opacity: 0;
-		scale: 0.7;
-		translate: -50% 10px;
+		translate: -50% 6px;
 	}
 }
-/* Cutting a rectangle out of the board. */
+/* Cutting a rectangle out of the board: outside the frame the board dims as under a dialog. */
 .chat-crop {
 	position: fixed;
 	z-index: 60;
@@ -6804,7 +6802,8 @@ dialog.shortcuts-dialog::backdrop {
 	touch-action: none;
 	user-select: none;
 	-webkit-user-select: none;
-	background: rgb(15 17 26 / 0.12);
+	background: rgb(0 0 0 / 0.12);
+	animation: fade-in 0.16s ease-out both;
 }
 .chat-crop:has(.chat-crop-box) {
 	background: transparent;
@@ -6812,8 +6811,7 @@ dialog.shortcuts-dialog::backdrop {
 .chat-crop-box {
 	position: fixed;
 	border: 2px solid var(--accent);
-	border-radius: 4px;
-	box-shadow: 0 0 0 100vmax rgb(15 17 26 / 0.3);
+	box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.4);
 	pointer-events: none;
 }
 .chat-crop-hint {
@@ -6827,25 +6825,27 @@ dialog.shortcuts-dialog::backdrop {
 	gap: 12px;
 	padding: 6px 6px 6px 16px;
 	border: 1px solid var(--border);
-	border-radius: 999px;
-	background: var(--surface);
-	color: var(--text);
+	border-radius: var(--radius-lg);
+	background: color-mix(in srgb, var(--surface) 85%, transparent);
+	-webkit-backdrop-filter: blur(12px);
+	backdrop-filter: blur(12px);
 	box-shadow: var(--shadow);
-	font-size: 14px;
+	color: var(--text);
+	font-size: 15px;
 	white-space: nowrap;
-}
-.chat-crop-hint button {
-	border-radius: 999px;
+	animation: rise-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @media (max-width: 420px) {
 	.chat-crop-hint {
-		font-size: 12px;
 		gap: 8px;
+		font-size: 13px;
 	}
 }
 @media (prefers-reduced-motion: reduce) {
 	.chat-button .chat-mark,
-	.chat-pill {
+	.chat-pill,
+	.chat-crop,
+	.chat-crop-hint {
 		animation: none !important;
 		transition: none;
 	}
