@@ -61,7 +61,11 @@ Kalendarz jest w tej samej bazie SQLite i na tym samym koncie co tablice. Widzi 
 - `server/internal/mail` i `server/cmd/server/lessonmail.go`: e-maile o zajęciach przez Resend, przypomnienia na dobę przed, wyłączanie w oknie „Konto” (R-137, ADR 0043).
 - `server/internal/ical` i `server/cmd/server/feed.go`: subskrypcja kalendarza w telefonie, tajny link `/cal/<token>.ics` z okna „Konto” (R-138, ADR 0044).
 - Migracje dopisuje się wyłącznie na końcu listy `migrations` w `store.go`.
-- Ekorepetycje (stary projekt w Pythonie) są poza repozytorium, w `~/ekorepetycje-wzor`, tylko jako wzór funkcji. Strona główna, kontakt, czat AI, AWS i Terraform są poza zakresem (R-109).
+- Ekorepetycje (stary projekt w Pythonie) są poza repozytorium, w `~/ekorepetycje-wzor`, tylko jako wzór funkcji. Strona główna, kontakt, AWS i Terraform są poza zakresem (R-109).
+
+## Czat AI nad fragmentem tablicy (R-145, R-146, ADR 0049)
+- Serwer: `server/internal/llm` (dostawca zgodny z API OpenAI, atrapa `AI_PROVIDER=fake`), `server/cmd/server/aichat.go`, `server/internal/store/aichat.go` (wątki i twarde limity: koszt rezerwowany przed każdym wywołaniem). Bez `AI_API_KEY` czat jest wyłączony.
+- Klient: moduł `web/src/chat/` (panel ładowany leniwie, wzory KaTeX).
 
 ## graphify
 

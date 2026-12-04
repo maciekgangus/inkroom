@@ -3,6 +3,7 @@ import type { Board, BoardOp, Point, Stroke } from "../board/board";
 import { packStroke } from "../board/points";
 import { onlyViewChanged } from "../board/space";
 import type { Rect } from "../board/viewport";
+import type { ChatEvent } from "../chat/model";
 import { cleanPoints, isSaneStroke, MAX_LIVE_POINTS } from "./validate";
 
 /** The subset of WebSocket the client uses (lets tests supply a fake). */
@@ -48,6 +49,8 @@ interface Options {
 	onCursors?: () => void;
 	/** Called with the board's shared background, on joining and whenever the owner changes it. */
 	onBackground?: (background: Background) => void;
+	/** A message of the board's AI chat (R-145). */
+	onChat?: (event: ChatEvent) => void;
 	/** Called with who is on the board whenever that changes (and with nobody when we lose the connection). */
 	onPeers?: (peers: Peer[]) => void;
 	/** Called with the board's name whenever the owner renames it (R-045). */
@@ -580,6 +583,11 @@ export class SyncClient {
 			return;
 		}
 		this.lastIn = this.now();
+		// The AI chat (R-145) is not part of the board: it goes to its panel only.
+		if (typeof m.t === "string" && m.t.startsWith("chat")) {
+			this.opts.onChat?.(m as unknown as ChatEvent);
+			return;
+		}
 		// A chunked snapshot and the changes that arrive during it reach the tap when it is complete.
 		const held =
 			typeof m.t === "string" &&

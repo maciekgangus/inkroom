@@ -6730,3 +6730,19 @@ dialog.shortcuts-dialog::backdrop {
 	font-size: 12px;
 	color: var(--muted);
 }
+
+/* "Zapytaj AI" while something is selected (R-145). */
+.chat-pill {
+	position: fixed;
+	z-index: 30;
+	right: 16px;
+	bottom: 84px;
+	gap: 8px;
+	border-radius: 999px;
+	box-shadow: var(--shadow);
+}
+@media (max-width: 700px) {
+	.chat-pill {
+		bottom: 140px;
+	}
+}

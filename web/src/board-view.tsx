@@ -48,6 +48,8 @@ import { BoardMenuButton, boardMenuItems, type MenuAt } from "./board-menu";
 import { BoardOwnersDialog } from "./board-owners-dialog";
 import { BoardTitle } from "./board-title";
 import { BrandLink } from "./brand-link";
+import { captureSelection } from "./chat/capture";
+import { ChatEntry, chatBus } from "./chat/chat-entry";
 import { ContextMenu, type MenuItem } from "./context-menu";
 import { assignColors } from "./cursor-colors";
 import { Cursors } from "./cursors";
@@ -276,6 +278,7 @@ export function BoardView({
 	const boardRef = useRef<Board | null>(null);
 	const imagesRef = useRef<ImageCache | null>(null);
 	const [boardMenu, setBoardMenu] = useState<MenuAt | null>(null);
+	const chat = useMemo(chatBus, [boardId]);
 	const [shortcutsOpen, setShortcutsOpen] = useState(false);
 	const [ownersOpen, setOwnersOpen] = useState(false);
 	const [contacts, setContacts] = useState<api.ContactSuggestion[]>([]);
@@ -434,6 +437,7 @@ export function BoardView({
 			self: { authorId, name },
 			onCursors: () => remote.mark(CURSORS),
 			onBackground: setBackground,
+			onChat: chat.emit,
 			onPeers: (p) => {
 				setPeers(p);
 				followRef.current?.peersChanged(p);
@@ -1946,6 +1950,20 @@ export function BoardView({
 						following={followRef.current?.following}
 					/>
 					<ShareButton boardId={boardId} title={title} />
+					<ChatEntry
+						boardId={boardId}
+						author={name}
+						hasSelection={(ctl.current?.selection.length ?? 0) > 0}
+						subscribe={chat.subscribe}
+						capture={() =>
+							captureSelection(
+								boardRef.current?.strokes ?? [],
+								ctl.current?.selection ?? [],
+								ctl.current?.selectionBounds() ?? null,
+								imagesRef.current,
+							)
+						}
+					/>
 					<RecordingControls
 						boardId={boardId}
 						canRecord={!!owner && !!account?.teacher}

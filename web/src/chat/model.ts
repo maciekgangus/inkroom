@@ -1,0 +1,77 @@
+/** The shared AI chat of a board (R-145) as the client sees it. */
+
+export interface Message {
+	id: number;
+	role: "user" | "assistant";
+	mode: string;
+	author: string;
+	text: string;
+	status: "pending" | "done" | "failed";
+	error?: string;
+}
+
+export interface Thread {
+	id: string;
+	/** reading: the model reads the picture; draft: a person checks it; ready: the chat is open. */
+	status: "reading" | "draft" | "ready";
+	author: string;
+	task: string;
+	error?: string;
+	messages: Message[];
+}
+
+export interface ChatInfo {
+	/** The server has a model. */
+	available: boolean;
+	enabled: boolean;
+	owner: boolean;
+	canEnable: boolean;
+	canAsk: boolean;
+	/** Calls made on this board today, and the limit. */
+	today: number;
+	perDay: number;
+	threads: Thread[];
+}
+
+export type ChatEvent =
+	| { t: "chat"; thread: Thread }
+	| { t: "chat_delta"; threadId: string; messageId: number; delta: string }
+	| { t: "chat_gone"; threadId: string }
+	| { t: "chat_settings" };
+
+export function applyChatEvent(threads: Thread[], e: ChatEvent): Thread[] {
+	switch (e.t) {
+		case "chat":
+			return threads.some((t) => t.id === e.thread.id)
+				? threads.map((t) => (t.id === e.thread.id ? e.thread : t))
+				: [...threads, e.thread];
+		case "chat_delta":
+			return threads.map((t) => {
+				if (t.id !== e.threadId) return t;
+				// Message 0 is the transcription of the picture.
+				if (e.messageId === 0) return { ...t, task: t.task + e.delta };
+				return {
+					...t,
+					messages: t.messages.map((m) =>
+						m.id === e.messageId ? { ...m, text: m.text + e.delta } : m,
+					),
+				};
+			});
+		case "chat_gone":
+			return threads.filter((t) => t.id !== e.threadId);
+		default:
+			return threads;
+	}
+}
+
+/** The ready-made requests; the words sent to the model live on the server. */
+export const MODES = [
+	{ id: "hint", label: "Naprowadź" },
+	{ id: "next", label: "Następny krok" },
+	{ id: "check", label: "Sprawdź rozwiązanie" },
+	{ id: "solve", label: "Rozwiąż" },
+	{ id: "note", label: "Notatka z tematu" },
+] as const;
+
+export const modeLabel = (mode: string): string =>
+	MODES.find((m) => m.id === mode)?.label ?? "";
