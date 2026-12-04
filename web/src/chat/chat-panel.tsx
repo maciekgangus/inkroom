@@ -98,12 +98,14 @@ export function ChatPanel(props: ChatPanelProps) {
 	useEffect(() => {
 		if (!waiting) return;
 		const timer = setInterval(load, POLL_MS);
-		// When the answer is in, its real cost has replaced the reserved one (R-148).
-		return () => {
-			clearInterval(timer);
-			refresh();
-		};
-	}, [waiting, load, refresh]);
+		return () => clearInterval(timer);
+	}, [waiting, load]);
+	// When the answer is in, its real cost has replaced the reserved one (R-148); not on closing.
+	const wasWaiting = useRef(false);
+	useEffect(() => {
+		if (wasWaiting.current && !waiting) refresh();
+		wasWaiting.current = waiting;
+	}, [waiting, refresh]);
 
 	// A guest who logged in in another tab can ask on coming back (R-148).
 	const guest = info?.enabled && !info.loggedIn;

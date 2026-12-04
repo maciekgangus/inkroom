@@ -244,6 +244,22 @@ describe("ChatPanel (R-145)", () => {
 		);
 	});
 
+	test("asks for the credits again when an answer is in, not when it closes (R-148)", async () => {
+		const reading: Thread = { ...draft, status: "reading", task: "" };
+		vi.mocked(api.getChat).mockResolvedValue(info({ threads: [reading] }));
+		await show();
+		const before = vi.mocked(api.getChat).mock.calls.length;
+		await act(() => listener({ t: "chat", thread: draft }));
+		await flush();
+		expect(vi.mocked(api.getChat).mock.calls.length).toBe(before + 1);
+		await act(() => listener({ t: "chat", thread: { ...reading, id: "t2" } }));
+		await flush();
+		const busy = vi.mocked(api.getChat).mock.calls.length;
+		// closed while the model is still working
+		await act(() => render(null, root));
+		expect(vi.mocked(api.getChat).mock.calls.length).toBe(busy);
+	});
+
 	test("stays in place but out of reach while hidden", async () => {
 		vi.mocked(api.getChat).mockResolvedValue(info());
 		await show(() => null, false);
