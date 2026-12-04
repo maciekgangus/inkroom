@@ -25,7 +25,9 @@ czytającym obrazki (`AI_BASE_URL`, `AI_MODEL`), a do testów wbudowana atrapa (
 Claude Haiku 5.5 (z oficjalnym SDK Go) dojdzie, gdy będzie klucz. Przed uznaniem R-145 za gotowe porównujemy modele na 20–30
 prawdziwych zadaniach ze znanymi odpowiedziami (odczyt i poprawność rozwiązania).
 
-Wybór modelu (R-147, propozycja): drugi, droższy model przez to samo API (u OpenRouter `anthropic/claude-sonnet-5.5`, `AI_MODEL_BETTER`), z własnymi cenami do rezerwacji i własnym limitem na tablicę.
+Wybór modelu (R-147): „Normal” albo „Pro”, drugi, droższy model przez to samo API (u OpenRouter `anthropic/claude-sonnet-5.5`, `AI_MODEL_BETTER`), z własnymi cenami do rezerwacji i własnym limitem na tablicę.
+
+Kredyty AI (R-148): płaci pytający, z konta (gość musi się zalogować), 1 kredyt = 0,001 USD faktycznego kosztu. Saldo nie jest zapisane osobno: to suma przydziałów administratora (`ai_credit_grants`) minus koszt wywołań, w których konto jest płatnikiem (`ai_calls.payer`). Wywołanie w toku trzyma w `cost` najgorszy koszt, rozliczone faktyczny, więc rezerwacja i zwrot różnicy nie potrzebują osobnych zapisów, a sprawdzenie salda działa w tej samej transakcji co limity R-146 (dwa równoległe pytania nie zejdą poniżej zera). Po usunięciu konta jego wywołania zostają w budżecie miesiąca, ale tracą płatnika, bo SQLite może dać zwolniony numer nowemu kontu. Kontekst wątku idzie zawsze w tej samej kolejności, więc dostawca może go trzymać w cache promptu; Claude przez OpenRouter dostaje do tego pole `cache_control` (automatyczny punkt cache przesuwany razem z rozmową). Tańsze tokeny z cache obniżają rachunek, bo liczy się koszt podany przez dostawcę.
 
 Przepływ:
 ```

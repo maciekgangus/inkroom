@@ -56,11 +56,24 @@ func chatBoard(t *testing.T) (*httptest.Server, *app, *stubModel, user, string) 
 	a.configureAI(m, cfg)
 	owner := register(t, srv, "a@example.com")
 	makeTeacher(t, srv, &owner, true)
+	grantCredits(t, a, "a@example.com", 1000)
 	id := createBoard(t, srv, owner, "Matma")
 	if got := status(call(t, srv, "PUT", "/api/boards/"+id+"/chat", `{"enabled":true}`, &owner)); got != http.StatusNoContent {
 		t.Fatalf("enable: %d", got)
 	}
 	return srv, a, m, owner, id
+}
+
+// grantCredits gives an account AI credits as the admin would (R-148).
+func grantCredits(t *testing.T, a *app, email string, n int64) {
+	t.Helper()
+	u, err := a.st.UserByEmail(email)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.st.GrantAICredits(u.ID, n, time.Now()); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // waitThread polls the chat until the first thread satisfies ok.
@@ -157,13 +170,12 @@ func TestLosingTheTeacherRoleStopsTheChat(t *testing.T) {
 	}
 }
 
-func TestGuestsAskUntilDrawingIsTakenAway(t *testing.T) {
+// R-148: the one who asks pays, so a guest has to log in first; a student asks with their own
+// credits until drawing is taken away.
+func TestGuestsLogInToAskAndStudentsAskUntilDrawingIsTakenAway(t *testing.T) {
 	srv, a, m, owner, id := chatBoard(t)
 	path := "/api/boards/" + id + "/chat"
 	body := `{"image":"` + pngData(t, 2, 2) + `","author":"Uczeń"}`
-	if got := status(call(t, srv, "POST", path+"/threads", body, nil)); got != http.StatusForbidden {
-		t.Fatalf("without a guest cookie: %d", got)
-	}
 	r := call(t, srv, "GET", path, "", nil)
 	var guest user
 	for _, c := range r.Cookies() {
@@ -172,20 +184,71 @@ func TestGuestsAskUntilDrawingIsTakenAway(t *testing.T) {
 		}
 	}
 	r.Body.Close()
-	if got := status(call(t, srv, "POST", path+"/threads", body, &guest)); got != http.StatusAccepted {
-		t.Fatalf("guest: %d", got)
+	if m := decode(t, call(t, srv, "GET", path, "", &guest)); m["canAsk"] != false || m["loggedIn"] != false || m["credits"] != nil {
+		t.Fatalf("guest sees: %v", m)
+	}
+	r = call(t, srv, "POST", path+"/threads", body, &guest)
+	if r.StatusCode != http.StatusUnauthorized || !strings.Contains(decode(t, r)["error"].(string), "Zaloguj") {
+		t.Fatalf("guest asking: %d", r.StatusCode)
+	}
+	student := register(t, srv, "s@example.com")
+	grantCredits(t, a, "s@example.com", 50)
+	if got := status(call(t, srv, "POST", path+"/threads", body, &student)); got != http.StatusAccepted {
+		t.Fatalf("student: %d", got)
 	}
 	waitThread(t, srv, id, &owner, isDraft)
+	u, _ := a.st.UserByEmail("s@example.com")
 	req := httptest.NewRequest("GET", "/", nil)
-	req.AddCookie(guest.cookie)
-	if err := a.st.SetRevoked(id, a.person(req, store.User{}, false, ""), true); err != nil {
+	if err := a.st.SetRevoked(id, a.person(req, u, true, ""), true); err != nil {
 		t.Fatal(err)
 	}
-	if got := status(call(t, srv, "POST", path+"/threads", body, &guest)); got != http.StatusForbidden {
-		t.Fatalf("revoked guest: %d", got)
+	if got := status(call(t, srv, "POST", path+"/threads", body, &student)); got != http.StatusForbidden {
+		t.Fatalf("revoked student: %d", got)
 	}
 	if m.n() != 1 {
 		t.Fatalf("%d calls", m.n())
+	}
+}
+
+// R-148: the call is paid from the asker's credits, at its real cost; without enough credits
+// the model is not called.
+func TestChatAskerPaysWithCredits(t *testing.T) {
+	srv, a, m, owner, id := chatBoard(t)
+	path := "/api/boards/" + id + "/chat"
+	body := `{"image":"` + pngData(t, 2, 2) + `"}`
+	student := register(t, srv, "s@example.com")
+	if c := decode(t, call(t, srv, "GET", path, "", &student)); c["credits"] != float64(0) || c["loggedIn"] != true {
+		t.Fatalf("new account: %v", c)
+	}
+	r := call(t, srv, "POST", path+"/threads", body, &student)
+	if r.StatusCode != http.StatusTooManyRequests || !strings.Contains(decode(t, r)["error"].(string), "kredyt") {
+		t.Fatalf("without credits: %d", r.StatusCode)
+	}
+	if m.n() != 0 {
+		t.Fatal("the model was called")
+	}
+	grantCredits(t, a, "s@example.com", 10)
+	if got := status(call(t, srv, "POST", path+"/threads", body, &student)); got != http.StatusAccepted {
+		t.Fatalf("with credits: %d", got)
+	}
+	waitThread(t, srv, id, &owner, isDraft)
+	// the stub reports 1000 tokens in and 100 out without a price: 0.3 and 1.2 USD per million
+	su, _ := a.st.UserByEmail("s@example.com")
+	ou, _ := a.st.UserByEmail("a@example.com")
+	if bal, _ := a.st.AIBalance(su.ID); bal != 10_000-420 {
+		t.Fatalf("student balance = %d", bal)
+	}
+	if bal, _ := a.st.AIBalance(ou.ID); bal != 1000*store.MicroPerCredit {
+		t.Fatalf("the owner paid: %d", bal)
+	}
+	if c := decode(t, call(t, srv, "GET", path, "", &student)); c["credits"] != float64(9) {
+		t.Fatalf("credits shown: %v", c["credits"])
+	}
+	if c := decode(t, call(t, srv, "GET", "/api/ai/credits", "", &student)); c["credits"] != float64(9) {
+		t.Fatalf("credits for the account window: %v", c)
+	}
+	if got := status(call(t, srv, "GET", "/api/ai/credits", "", nil)); got != http.StatusUnauthorized {
+		t.Fatalf("credits of nobody: %d", got)
 	}
 }
 

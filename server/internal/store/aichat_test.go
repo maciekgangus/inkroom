@@ -224,3 +224,97 @@ func TestAILimitOfTheBetterModelPerBoard(t *testing.T) {
 		t.Fatalf("better calls = %d, %v", n, err)
 	}
 }
+
+func TestAICreditsAreGrantedReservedAndSettled(t *testing.T) {
+	s := open(t)
+	u, err := s.CreateUser("c@example.com", "hash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := AILimits{PerPersonDay: 100, PerBoardDay: 100, PerDay: 100, MonthBudget: 1_000_000}
+	call := func(board string, cost int64) (int64, error) {
+		return s.ReserveAICall(AICall{Board: board, Person: "u:1", IP: board, Cost: cost, Payer: u.ID}, l, aiT0)
+	}
+	// a new account has nothing to pay with
+	if _, err := call("b0", 1); limitOf(t, err) != "credits" {
+		t.Fatalf("want the credits limit, got %v", err)
+	}
+	if bal, err := s.GrantAICredits(u.ID, 10, aiT0); err != nil || bal != 10*MicroPerCredit {
+		t.Fatalf("balance %d, %v", bal, err)
+	}
+	// the worst cost is held while the call runs...
+	id, err := call("b1", 8000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bal, _ := s.AIBalance(u.ID); bal != 2000 {
+		t.Fatalf("balance while running = %d", bal)
+	}
+	if _, err := call("b2", 2001); limitOf(t, err) != "credits" {
+		t.Fatalf("a call above the balance passed: %v", err)
+	}
+	// ...and the real one is paid
+	if err := s.SettleAICall(id, 1500, 10, 10); err != nil {
+		t.Fatal(err)
+	}
+	if bal, _ := s.AIBalance(u.ID); bal != 8500 {
+		t.Fatalf("balance after settling = %d", bal)
+	}
+	// calls without a payer touch no balance
+	if _, err := s.ReserveAICall(AICall{Board: "b3", Person: "g:x", IP: "x", Cost: 5}, l, aiT0); err != nil {
+		t.Fatal(err)
+	}
+	if bal, _ := s.AIBalance(u.ID); bal != 8500 {
+		t.Fatalf("balance = %d", bal)
+	}
+}
+
+func TestAICreditsNeverGoBelowZero(t *testing.T) {
+	s := open(t)
+	u, err := s.CreateUser("n@example.com", "hash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GrantAICredits(u.ID, 5, aiT0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GrantAICredits(u.ID, -6, aiT0); !errors.Is(err, ErrNegativeCredits) {
+		t.Fatalf("taking more than there is: %v", err)
+	}
+	if bal, err := s.GrantAICredits(u.ID, -5, aiT0); err != nil || bal != 0 {
+		t.Fatalf("taking all: %d, %v", bal, err)
+	}
+	if _, err := s.GrantAICredits(999, 5, aiT0); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing account: %v", err)
+	}
+}
+
+func TestAICreditsOfADeletedAccountDoNotPassToTheNextOne(t *testing.T) {
+	s := open(t)
+	u, err := s.CreateUser("d@example.com", "hash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GrantAICredits(u.ID, 5, aiT0); err != nil {
+		t.Fatal(err)
+	}
+	l := AILimits{PerPersonDay: 100, PerBoardDay: 100, PerDay: 100, MonthBudget: 1_000_000}
+	if _, err := s.ReserveAICall(AICall{Board: "b", Person: "u", IP: "i", Cost: 3000, Payer: u.ID}, l, aiT0); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteUser(u.ID); err != nil {
+		t.Fatal(err)
+	}
+	// SQLite may give the freed id to the next account
+	v, err := s.CreateUser("e@example.com", "hash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bal, err := s.AIBalance(v.ID); err != nil || bal != 0 {
+		t.Fatalf("new account starts with %d, %v", bal, err)
+	}
+	// the month budget still counts what the deleted account spent
+	if _, err := s.ReserveAICall(AICall{Board: "b2", Person: "x", IP: "y", Cost: 1_000_000 - 2999}, l, aiT0); limitOf(t, err) != "budget" {
+		t.Fatalf("spend vanished with the account: %v", err)
+	}
+}

@@ -65,3 +65,20 @@ func TestOpenAICutOffStreamHasUnknownCost(t *testing.T) {
 		t.Fatalf("%+v %v", u, err)
 	}
 }
+
+// R-148: a thread is sent in the same order every time; Claude models get the cache marker that
+// lets OpenRouter cache it, other models cache by themselves.
+func TestClaudeModelsAskForPromptCaching(t *testing.T) {
+	for model, want := range map[string]bool{"anthropic/claude-sonnet-5.5": true, "deepseek/deepseek-v4.1-flash": false} {
+		o := &OpenAI{BaseURL: "https://openrouter.ai/api/v1", Model: model}
+		b, err := o.body(Request{System: "s", MaxTokens: 10, Messages: []Message{{Role: "user", Text: "q"}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got map[string]any
+		_ = json.Unmarshal(b, &got)
+		if cc, ok := got["cache_control"].(map[string]any); ok != want || (want && cc["type"] != "ephemeral") {
+			t.Errorf("%s: cache_control = %v", model, got["cache_control"])
+		}
+	}
+}

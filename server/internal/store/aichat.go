@@ -10,7 +10,9 @@ import (
 // The AI chat over a board selection (R-145) and the limits that keep its cost down (R-146).
 
 // aiChatSchema: ai_calls has no link to boards on purpose, so that deleting a board never
-// gives back a spent limit or budget. Costs are in millionths of a US dollar.
+// gives back a spent limit or budget. Costs are in millionths of a US dollar. An account's AI
+// credits (R-148) are what the admin granted it less what its calls cost (payer): a running call
+// holds its worst cost, a settled one its real cost, so no balance is ever stored twice.
 const aiChatSchema = `
 CREATE TABLE ai_boards (
 	board_id TEXT PRIMARY KEY REFERENCES boards(id) ON DELETE CASCADE,
@@ -50,9 +52,18 @@ CREATE TABLE ai_calls (
 	tokens_out INTEGER NOT NULL DEFAULT 0,
 	running INTEGER NOT NULL DEFAULT 1,
 	better INTEGER NOT NULL DEFAULT 0,
+	payer INTEGER NOT NULL DEFAULT 0,
 	created_at INTEGER NOT NULL
 );
 CREATE INDEX ai_calls_time ON ai_calls(created_at);
+CREATE INDEX ai_calls_payer ON ai_calls(payer) WHERE payer != 0;
+CREATE TABLE ai_credit_grants (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	amount INTEGER NOT NULL,
+	created_at INTEGER NOT NULL
+);
+CREATE INDEX ai_credit_grants_user ON ai_credit_grants(user_id);
 `
 
 // Status of a thread and of a message.
@@ -79,11 +90,18 @@ type AILimits struct {
 type AICall struct {
 	Board, Person, IP string
 	Cost              int64
-	Better            bool // the dearer model
+	Better            bool  // the dearer model
+	Payer             int64 // the account whose credits pay for it (R-148); 0: none
 }
 
+// MicroPerCredit: one AI credit is 0.001 USD of real cost (R-148).
+const MicroPerCredit = 1000
+
+// ErrNegativeCredits: taking credits away would leave less than nothing.
+var ErrNegativeCredits = errors.New("store: credits below zero")
+
 // AILimitError says which limit refused a call: "busy", "gap", "person", "board", "server",
-// "better" or "budget". RetryAt is when it opens again (zero for "busy").
+// "better", "budget" or "credits". RetryAt is when it opens again (zero for "busy" and "credits").
 type AILimitError struct {
 	Limit   string
 	RetryAt time.Time
@@ -116,6 +134,10 @@ func (s *Store) ReserveAICall(c AICall, l AILimits, at time.Time) (int64, error)
 	better := num("SELECT COUNT(*) FROM ai_calls WHERE created_at >= ? AND board_id = ? AND better = 1", unix(day), c.Board)
 	busy := num("SELECT COUNT(*) FROM ai_calls WHERE running = 1 AND board_id = ?", c.Board)
 	last := num("SELECT COALESCE(MAX(created_at), 0) FROM ai_calls WHERE person = ? OR ip = ?", c.Person, c.IP)
+	var balance int64
+	if c.Payer != 0 && qerr == nil {
+		balance, qerr = aiBalance(tx, c.Payer)
+	}
 	if qerr != nil {
 		return 0, qerr
 	}
@@ -123,6 +145,8 @@ func (s *Store) ReserveAICall(c AICall, l AILimits, at time.Time) (int64, error)
 	switch {
 	case spent+c.Cost > l.MonthBudget:
 		return 0, &AILimitError{"budget", month.AddDate(0, 1, 0)}
+	case c.Payer != 0 && balance < c.Cost:
+		return 0, &AILimitError{Limit: "credits"}
 	case server >= int64(l.PerDay):
 		return 0, &AILimitError{"server", tomorrow}
 	case board >= int64(l.PerBoardDay):
@@ -136,8 +160,8 @@ func (s *Store) ReserveAICall(c AICall, l AILimits, at time.Time) (int64, error)
 	case last != 0 && at.Sub(time.Unix(last, 0)) < l.MinGap:
 		return 0, &AILimitError{"gap", time.Unix(last, 0).Add(l.MinGap)}
 	}
-	res, err := tx.Exec("INSERT INTO ai_calls (board_id, person, ip, cost, better, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-		c.Board, c.Person, c.IP, c.Cost, c.Better, unix(at))
+	res, err := tx.Exec("INSERT INTO ai_calls (board_id, person, ip, cost, better, payer, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+		c.Board, c.Person, c.IP, c.Cost, c.Better, c.Payer, unix(at))
 	if err != nil {
 		return 0, err
 	}
@@ -146,6 +170,45 @@ func (s *Store) ReserveAICall(c AICall, l AILimits, at time.Time) (int64, error)
 		return 0, err
 	}
 	return id, tx.Commit()
+}
+
+func aiBalance(q queryRower, userID int64) (int64, error) {
+	var b int64
+	err := q.QueryRow(`SELECT
+		COALESCE((SELECT SUM(amount) FROM ai_credit_grants WHERE user_id = ?1), 0) * ?2
+		- COALESCE((SELECT SUM(cost) FROM ai_calls WHERE payer = ?1), 0)`, userID, MicroPerCredit).Scan(&b)
+	return b, err
+}
+
+// AIBalance is what an account has left of its AI credits, in millionths of a US dollar; calls
+// still running hold their worst cost.
+func (s *Store) AIBalance(userID int64) (int64, error) { return aiBalance(s.db, userID) }
+
+// GrantAICredits gives an account credits, or takes them with a negative amount, and returns the
+// new balance (millionths of a US dollar). ErrNotFound for a missing account, ErrNegativeCredits
+// when less than nothing would be left.
+func (s *Store) GrantAICredits(userID, credits int64, at time.Time) (int64, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	var one int
+	if err := tx.QueryRow("SELECT 1 FROM users WHERE id = ?", userID).Scan(&one); err != nil {
+		return 0, notFound(err)
+	}
+	b, err := aiBalance(tx, userID)
+	if err != nil {
+		return 0, err
+	}
+	b += credits * MicroPerCredit
+	if b < 0 {
+		return 0, ErrNegativeCredits
+	}
+	if _, err := tx.Exec("INSERT INTO ai_credit_grants (user_id, amount, created_at) VALUES (?, ?, ?)", userID, credits, unix(at)); err != nil {
+		return 0, err
+	}
+	return b, tx.Commit()
 }
 
 // SettleAICall ends a call and replaces its reserved cost with the real one.

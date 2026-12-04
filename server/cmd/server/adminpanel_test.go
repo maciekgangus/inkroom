@@ -289,3 +289,42 @@ func peerNamed(t *testing.T, m map[string]any, name string) bool {
 	}
 	return false
 }
+
+// R-148: only the admin gives and takes AI credits; the balance never goes below zero.
+func TestAdminGrantsAndTakesAICredits(t *testing.T) {
+	e := devAdmin(t)
+	ann := register(t, e.srv, "ann@example.com")
+	creditsOf := func() any {
+		t.Helper()
+		_, _, users := e.json(t, "GET", "/api/admin/users", "")
+		for _, u := range users {
+			if u["username"] == "ann-user" {
+				return u["aiCredits"]
+			}
+		}
+		return nil
+	}
+	if c := creditsOf(); c != float64(0) {
+		t.Fatalf("a new account has %v", c)
+	}
+	path := "/api/admin/users/" + strconv.FormatInt(userID(t, e, "ann-user"), 10) + "/credits"
+	if code, obj, _ := e.json(t, "POST", path, `{"amount":500}`); code != http.StatusOK || obj["aiCredits"] != float64(500) {
+		t.Fatalf("grant = %d %v", code, obj)
+	}
+	if code, _, _ := e.json(t, "POST", path, `{"amount":-501}`); code != http.StatusBadRequest {
+		t.Fatalf("below zero = %d", code)
+	}
+	if code, obj, _ := e.json(t, "POST", path, `{"amount":-200}`); code != http.StatusOK || obj["aiCredits"] != float64(300) {
+		t.Fatalf("take = %d %v", code, obj)
+	}
+	if c := creditsOf(); c != float64(300) {
+		t.Fatalf("listed %v", c)
+	}
+	if code, _, _ := e.json(t, "POST", "/api/admin/users/9999/credits", `{"amount":1}`); code != http.StatusNotFound {
+		t.Errorf("a missing user = %d", code)
+	}
+	// an account cannot grant itself credits through the app's own API
+	if got := status(call(t, e.srv, "POST", path, `{"amount":1}`, &ann)); got == http.StatusOK {
+		t.Fatal("a user granted credits")
+	}
+}

@@ -324,13 +324,22 @@ func (a *app) getChat(w http.ResponseWriter, r *http.Request) {
 		list = append(list, threadJSON(t))
 	}
 	available := a.chat.model != nil
-	// A guest who has just been given their cookie may ask from the next call on.
-	mayUse := c.mayUse || c.person == "a:"
+	// Only an account pays for calls (R-148), so a guest sees the chat but does not ask.
+	var credits any
+	if c.loggedIn {
+		bal, err := a.st.AIBalance(c.user.ID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "Błąd serwera")
+			return
+		}
+		credits = bal / store.MicroPerCredit
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"available": available, "enabled": on, "owner": c.owner,
 		"canEnable": available && c.owner && c.user.Teacher,
-		"canAsk":    available && on && mayUse,
-		"today":     used, "perDay": a.chat.cfg.limits.PerBoardDay,
+		"canAsk":    available && on && c.mayUse && c.loggedIn,
+		"loggedIn":  c.loggedIn, "credits": credits,
+		"today": used, "perDay": a.chat.cfg.limits.PerBoardDay,
 		"threads":    list,
 		"better":     available && a.chat.better != nil,
 		"betterLeft": max(0, a.chat.cfg.limits.BetterPerBoardDay-usedBetter),
@@ -404,9 +413,14 @@ func chatAuthor(c chatCaller, given string) string {
 	return given
 }
 
-// limitMessage tells a person which limit they met and when it opens (R-146).
-func limitMessage(e *store.AILimitError) string {
+// limitMessage tells a person which limit they met and when it opens (R-146, R-148).
+func limitMessage(e *store.AILimitError, better bool) string {
 	switch e.Limit {
+	case "credits":
+		if better {
+			return "Za mało kredytów AI na model Pro. Przełącz na Normal albo poproś administratora o kredyty"
+		}
+		return "Brak kredytów AI. Poproś administratora o kredyty"
 	case "busy":
 		return "Bot właśnie odpowiada na tej tablicy. Poczekaj, aż skończy"
 	case "gap":
@@ -416,7 +430,7 @@ func limitMessage(e *store.AILimitError) string {
 	case "board":
 		return "Ta tablica wykorzystała dzisiejszy limit pytań. Wróci o północy (UTC)"
 	case "better":
-		return "Lepszy model wykorzystał dzisiejszy limit tej tablicy. Przełącz na zwykły"
+		return "Model Pro wykorzystał dzisiejszy limit tej tablicy. Przełącz na Normal"
 	case "server":
 		return "Wyczerpany dzisiejszy limit pytań całej aplikacji. Wróci o północy (UTC)"
 	}
@@ -426,6 +440,10 @@ func limitMessage(e *store.AILimitError) string {
 // reserve books a call against every limit before anything is sent; when a limit refuses it,
 // it has already answered.
 func (a *app) reserve(w http.ResponseWriter, r *http.Request, boardID string, c chatCaller, m chatModel, req llm.Request) (int64, bool) {
+	if !c.loggedIn {
+		writeError(w, http.StatusUnauthorized, "Zaloguj się, żeby pytać AI: pytania są płatne kredytami z konta")
+		return 0, false
+	}
 	in := len(req.System) / 2
 	for _, msg := range req.Messages {
 		in += len(msg.Text) / 2
@@ -434,10 +452,10 @@ func (a *app) reserve(w http.ResponseWriter, r *http.Request, boardID string, c 
 		}
 	}
 	worst := int64(math.Ceil(float64(in)*m.priceIn + float64(req.MaxTokens)*m.priceOut))
-	id, err := a.st.ReserveAICall(store.AICall{Board: boardID, Person: c.person, IP: a.auth.ClientIP(r), Cost: worst, Better: m.better}, a.chat.cfg.limits, time.Now())
+	id, err := a.st.ReserveAICall(store.AICall{Board: boardID, Person: c.person, IP: a.auth.ClientIP(r), Cost: worst, Better: m.better, Payer: c.user.ID}, a.chat.cfg.limits, time.Now())
 	var le *store.AILimitError
 	if errors.As(err, &le) {
-		writeError(w, http.StatusTooManyRequests, limitMessage(le))
+		writeError(w, http.StatusTooManyRequests, limitMessage(le, m.better))
 		return 0, false
 	}
 	if err != nil {
@@ -726,4 +744,19 @@ func (a *app) deleteThread(w http.ResponseWriter, r *http.Request) {
 	}
 	a.chatBroadcast(b.ID, map[string]any{"t": "chat_gone", "threadId": id})
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// getCredits gives an account its AI credits, for the account window (R-148).
+func (a *app) getCredits(w http.ResponseWriter, r *http.Request) {
+	u, ok := a.auth.User(r)
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "Zaloguj się")
+		return
+	}
+	bal, err := a.st.AIBalance(u.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Błąd serwera")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int64{"credits": bal / store.MicroPerCredit})
 }

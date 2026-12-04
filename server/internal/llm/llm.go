@@ -87,6 +87,11 @@ func (o *OpenAI) body(req Request) ([]byte, error) {
 		if o.MaxPriceIn > 0 || o.MaxPriceOut > 0 {
 			body["provider"] = map[string]any{"max_price": map[string]float64{"prompt": o.MaxPriceIn, "completion": o.MaxPriceOut}}
 		}
+		// Claude caches a prompt only when asked; the marker follows the conversation as it grows,
+		// so the next question in a thread reads the picture and the task from the cache (R-148).
+		if strings.HasPrefix(o.Model, "anthropic/") {
+			body["cache_control"] = map[string]string{"type": "ephemeral"}
+		}
 	}
 	return json.Marshal(body)
 }
