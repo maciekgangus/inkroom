@@ -116,6 +116,10 @@ export interface Stroke {
 	cons?: Con[];
 	/** Width of a text area in board units: the text wraps to it (R-044); missing for a text at a point. */
 	width?: number;
+	/** The task the element belongs to (R-150, ADR 0051); missing when it is in none. */
+	task?: string;
+	/** Part of its task's prompt (the question), not of the work on it. */
+	prompt?: boolean;
 	id: string;
 	authorId: string;
 	color: string;

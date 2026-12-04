@@ -28,6 +28,18 @@ import { isBlockKind, isSheetKind, type ShapeChoice } from "./shapes";
 import { DEFAULT_CAM, defaultSolid } from "./space";
 import { applyStyle, type Dash, type StylePatch } from "./style";
 import {
+	carryTasks,
+	forCopy,
+	retask,
+	TASK_REACH_PX,
+	type Task,
+	type TaskActions,
+	taskActions,
+	taskNear,
+	tasksOf,
+	withTask,
+} from "./tasks";
+import {
 	bakeRotation,
 	centerOf,
 	lineEnds,
@@ -305,6 +317,16 @@ export class Controller {
 		draft: Stroke;
 		timer: ReturnType<typeof setTimeout>;
 	} | null = null;
+	/** Called with a task when a new element has joined it by itself (R-150). */
+	onTaskJoin: ((id: string) => void) | null = null;
+	private taskCache: { version: number; list: Task[] } | null = null;
+	/** While elements of tasks are dragged: how the tasks follow them, and how they look now. */
+	private taskDrag: {
+		carry: ReturnType<typeof carryTasks>;
+		now: Task[];
+	} | null = null;
+	/** Called at every step of a drag that takes elements of a task along. */
+	onTasksMoved: (() => void) | null = null;
 	/** Called when the selected image changes, so the UI can show or hide its controls. */
 	onSelectionChange: (() => void) | null = null;
 	/** Called with a text element when it is double-clicked, so the UI can edit its content. */
@@ -640,8 +662,7 @@ export class Controller {
 			this.renderer.drawLive(null);
 			return;
 		}
-		const done = this.current;
-		this.board.addStroke(done);
+		this.addDrawn(this.current);
 		this.current = null;
 		this.renderer.drawLive(null);
 		this.renderer.redraw(this.board.strokes);
@@ -728,8 +749,8 @@ export class Controller {
 		this.snapped = null;
 		this.current = null;
 		if (s && shape) {
-			this.board.addStroke(s.orig);
-			this.board.updateElement(this.authorId, shape);
+			const { task } = this.addDrawn(s.orig);
+			this.board.updateElement(this.authorId, withTask(shape, task));
 		}
 		this.renderer.drawLive(null);
 		this.renderer.redraw(this.board.strokes);
@@ -929,7 +950,7 @@ export class Controller {
 		const settings = this.newLook("text");
 		const opacity =
 			look?.opacity !== undefined ? look.opacity : settings.opacity;
-		this.board.addStroke({
+		this.addDrawn({
 			id: this.newId(),
 			authorId: this.authorId,
 			color: look?.color ?? this.settings.color,
@@ -944,6 +965,97 @@ export class Controller {
 			points: [[x, y, 0.5]],
 		});
 		this.renderer.redraw(this.board.strokes);
+	}
+
+	/** The tasks of the board, by number (R-150), as they look: a drag takes its elements along. */
+	tasks(): Task[] {
+		if (this.taskDrag) return this.taskDrag.now;
+		const c = this.taskCache;
+		if (c && c.version === this.board.version) return c.list;
+		const list = tasksOf(this.board.strokes);
+		this.taskCache = { version: this.board.version, list };
+		return list;
+	}
+
+	/** What may be done with the tasks of the selection. */
+	taskActions(): TaskActions {
+		const sel = this.selection;
+		// Most selections have no task near them: the tasks of the board need not be counted.
+		return taskActions(sel, sel.some((s) => s.task) ? this.tasks() : []);
+	}
+
+	/** Selects every element of a task. */
+	selectTask(id: string): void {
+		const task = this.tasks().find((t) => t.id === id);
+		if (task) this.select(task.ids);
+	}
+
+	/** Makes a new task of the selection; its pictures are the prompt. */
+	newTask(): boolean {
+		const task = this.newTaskId();
+		return this.retag((el) =>
+			withTask(el, task, el.kind === "image" || !!el.prompt),
+		);
+	}
+
+	/** Adds the loose elements of the selection to the task that is in it. */
+	addToTask(): boolean {
+		const task = this.taskActions().addTo?.id;
+		if (!task) return false;
+		return this.retag((el) => (el.task ? el : withTask(el, task)));
+	}
+
+	/** Takes the selection out of its tasks. */
+	leaveTask(): boolean {
+		return this.retag((el) => (el.task ? withTask(el, undefined) : el));
+	}
+
+	/** Marks the selected elements of tasks as part of the prompt, or as the work on it. */
+	setPrompt(on: boolean): boolean {
+		return this.retag((el) =>
+			el.task && !!el.prompt !== on ? withTask(el, el.task, on) : el,
+		);
+	}
+
+	/** Changes what tasks the selection is in, as one undo step; false if nothing changed. */
+	private retag(change: (el: Stroke) => Stroke): boolean {
+		if (this.readOnly) return false;
+		const changed = this.selection.flatMap((el) => {
+			const next = change(el);
+			return next === el ? [] : [next];
+		});
+		if (!this.board.updateMany(this.authorId, changed)) return false;
+		this.showFrame();
+		this.renderer.redraw(this.board.strokes);
+		this.onSelectionChange?.();
+		return true;
+	}
+
+	private newTaskId(): string {
+		return `${this.nextZ().toString(36).padStart(9, "0")}-${this.newId()}`;
+	}
+
+	/**
+	 * Adds an element someone has just drawn or typed: started close to a task, it joins it.
+	 * Returns it as it landed on the board.
+	 */
+	private addDrawn(el: Stroke): Stroke {
+		const [x, y] = el.points[0];
+		const reach = TASK_REACH_PX / this.viewport.scale;
+		const task = taskNear(
+			this.board.queryRect({
+				minX: x - reach,
+				minY: y - reach,
+				maxX: x + reach,
+				maxY: y + reach,
+			}),
+			[x, y],
+			reach,
+		);
+		const done = task ? withTask(el, task) : el;
+		this.board.addStroke(done);
+		if (task) this.onTaskJoin?.(task);
+		return done;
 	}
 
 	/** The box around the selection, in board units; null when nothing is selected. */
@@ -1045,8 +1157,13 @@ export class Controller {
 	copySelected(): boolean {
 		const sel = this.selection;
 		if (sel.length === 0) return false;
-		this.clipboard = sel;
+		this.clipboard = forCopy(sel, this.board.strokes);
 		return true;
+	}
+
+	/** What `copySelected` took, as it will be pasted (for the system clipboard). */
+	get copied(): Stroke[] {
+		return this.clipboard;
 	}
 
 	/**
@@ -1074,7 +1191,9 @@ export class Controller {
 	/** Copies the selection a little below and right of it and selects the copies. */
 	duplicateSelected(): boolean {
 		if (this.readOnly) return false;
-		return this.addCopies(this.selection).length > 0;
+		return (
+			this.addCopies(forCopy(this.selection, this.board.strokes)).length > 0
+		);
 	}
 
 	/** Moves the selection above every other element, keeping its own order. */
@@ -1129,12 +1248,15 @@ export class Controller {
 		const [dx, dy] = at
 			? [at[0] - (minX + maxX) / 2, at[1] - (minY + maxY) / 2]
 			: [20, 20];
-		const copies = source.map((s) => ({
-			...translateEl(s, dx, dy),
-			id: this.newId(),
-			authorId: this.authorId,
-			z: this.nextZ(),
-		}));
+		const copies = retask(
+			source.map((s) => ({
+				...translateEl(s, dx, dy),
+				id: this.newId(),
+				authorId: this.authorId,
+				z: this.nextZ(),
+			})),
+			() => this.newTaskId(),
+		);
 		this.board.addMany(this.authorId, copies);
 		this.renderer.redraw(this.board.strokes);
 		this.select(copies.map((s) => s.id));
@@ -1818,6 +1940,7 @@ export class Controller {
 			for (const d of edit.drafts)
 				this.board.applyRemote({ t: "update", stroke: d });
 		}
+		this.dragTasks(edit.originals, edit.drafts, offset);
 		// Frame and handles are hidden for the whole gesture: only the glow follows (R-057).
 		this.renderer.setHighlight?.(edit.drafts);
 		this.renderer.setSelection?.(null);
@@ -1827,9 +1950,24 @@ export class Controller {
 		if (!this.renderer.setDrag) this.renderer.redraw(this.board.strokes);
 	}
 
+	/** Moves the frames and numbers of tasks along with the elements being dragged (R-150). */
+	private dragTasks(
+		held: Stroke[],
+		drafts: Stroke[],
+		offset?: [number, number],
+	): void {
+		if (!held.some((s) => s.task)) return;
+		const carry =
+			this.taskDrag?.carry ??
+			carryTasks(this.tasks(), this.board.strokes, held);
+		this.taskDrag = { carry, now: carry(drafts, offset) };
+		this.onTasksMoved?.();
+	}
+
 	private finishEdit(): void {
 		const edit = this.edit;
 		this.edit = null;
+		this.taskDrag = null; // from here on the board says where the tasks are
 		if (!edit) return;
 		if ((edit.mode === "marquee" || edit.mode === "lasso") && edit.tap) {
 			const id = edit.tap.id; // a click on a picture selects it (R-128)
@@ -1971,7 +2109,7 @@ export class Controller {
 						[a[0] + half, a[1] + half, a[2]],
 					],
 		};
-		this.board.addStroke(done);
+		this.addDrawn(done);
 		this.current = null;
 		this.renderer.drawLive(null);
 		this.settings.tool = "select";

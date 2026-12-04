@@ -11,6 +11,7 @@ const MAX_POINTS = 200_000;
 /** Longest text one element may carry, and all texts of one clipboard together, in characters. */
 const MAX_TEXT = 20_000;
 const MAX_TEXT_TOTAL = 200_000;
+const MAX_TASK_ID = 64;
 
 /** An element as it travels in the clipboard: without what belongs to a board and an author. */
 export type ClipElement = Omit<Stroke, "id" | "authorId" | "z">;
@@ -188,6 +189,20 @@ function cleanElement(raw: unknown): ClipElement | null {
 		)
 			return null;
 		out.verts = v.map((p) => [p[0], p[1]] as [number, number]);
+	}
+	// The task the element is in (R-150); copying only a part of one leaves it out.
+	if (raw.task !== undefined) {
+		if (
+			typeof raw.task !== "string" ||
+			raw.task.length === 0 ||
+			raw.task.length > MAX_TASK_ID
+		)
+			return null;
+		out.task = raw.task;
+	}
+	if (raw.prompt !== undefined) {
+		if (typeof raw.prompt !== "boolean") return null;
+		if (raw.prompt && out.task) out.prompt = true;
 	}
 	if (raw.width !== undefined) {
 		if (!isNum(raw.width) || raw.width <= 0) return null;

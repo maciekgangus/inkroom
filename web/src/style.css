@@ -7021,3 +7021,86 @@ dialog.shortcuts-dialog::backdrop {
 		transition: none;
 	}
 }
+/* Tasks on the board (R-150): the number of each as a tab above its top left corner, and the
+   dashed frame of the one being looked at. HTML above the canvas, so no picture of the board
+   carries them. */
+.tasks {
+	position: fixed;
+	inset: 0;
+	overflow: hidden;
+	pointer-events: none;
+	z-index: 1;
+}
+.task-frame {
+	position: absolute;
+	box-sizing: border-box;
+	border: 1.5px dashed var(--accent);
+	border-radius: var(--radius);
+}
+/* The button is only a comfortable target round the number: it never shows a fill of its own,
+   also not the one every button gets under the pointer. */
+.tasks .task-chip,
+.tasks .task-chip:hover:not(:disabled) {
+	position: absolute;
+	translate: -50% -50%;
+	min-width: 36px;
+	height: 36px;
+	padding: 0;
+	border: 0;
+	background: transparent;
+}
+.tasks .task-chip {
+	pointer-events: none;
+}
+.tasks .task-chip[data-active="true"] {
+	pointer-events: auto;
+}
+.task-chip span {
+	display: grid;
+	place-items: center;
+	box-sizing: border-box;
+	min-width: 26px;
+	height: 26px;
+	padding: 0 6px;
+	border: 1px solid var(--border);
+	border-radius: 999px;
+	background: var(--surface);
+	box-shadow: 0 1px 2px #10122014;
+	color: var(--text);
+	font-size: 13px;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+.task-chip[data-framed="true"] span {
+	border-color: var(--accent);
+	background: var(--accent);
+	color: var(--surface);
+}
+/* What can be done with the tasks of the selection: floating at the bottom middle. */
+.task-bar {
+	position: fixed;
+	z-index: 30;
+	left: 50%;
+	bottom: calc(16px + env(safe-area-inset-bottom));
+	translate: -50% 0;
+	display: flex;
+	gap: 8px;
+	white-space: nowrap;
+}
+.task-bar button {
+	box-shadow: var(--shadow);
+	font-size: 14px;
+}
+/* Above "Zapytaj AI" when that is there too. */
+body:has(.chat-pill) .task-bar {
+	bottom: calc(64px + env(safe-area-inset-bottom));
+}
+/* On a narrow screen the bottom corners reach the middle: the buttons go above them. */
+@media (max-width: 760px) {
+	.task-bar {
+		bottom: calc(80px + env(safe-area-inset-bottom));
+	}
+	body:has(.chat-pill) .task-bar {
+		bottom: calc(128px + env(safe-area-inset-bottom));
+	}
+}

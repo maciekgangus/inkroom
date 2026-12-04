@@ -470,3 +470,36 @@ describe("a 3D sheet in the clipboard (R-132)", () => {
 		expect(bad({ labels: "no" })).toBeNull();
 	});
 });
+
+describe("tasks in the clipboard (R-150)", () => {
+	const el: Stroke = {
+		id: "s",
+		authorId: "a",
+		z: 1,
+		color: "#111",
+		size: 2,
+		points: [[0, 0, 0.5]],
+		task: "t1",
+		prompt: true,
+	};
+	const read = (extra: Record<string, unknown>) =>
+		parseClipboard(serializeSelection([{ ...el, ...extra } as Stroke], "b"))
+			?.elements[0];
+
+	test("the task and the prompt mark travel with an element", () => {
+		expect(read({})).toMatchObject({ task: "t1", prompt: true });
+	});
+
+	test("a task id that is no short string drops the element", () => {
+		for (const task of [5, "", "x".repeat(65), { a: 1 }])
+			expect(read({ task })).toBeUndefined();
+	});
+
+	test("a prompt mark that is no boolean drops the element", () => {
+		expect(read({ prompt: "yes" })).toBeUndefined();
+	});
+
+	test("a prompt mark without a task is left out", () => {
+		expect(read({ task: undefined })).not.toHaveProperty("prompt");
+	});
+});
