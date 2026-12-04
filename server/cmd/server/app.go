@@ -69,11 +69,14 @@ type app struct {
 	publicURL string
 	// feedLimit keeps one address from guessing feed tokens or flooding the subscribed calendar (R-138).
 	feedLimit *rateLimiter
+	// chat is the AI chat over a board selection (R-145).
+	chat *aiChat
 }
 
 // newApp wires the services together. Call Close before closing the store.
 func newApp(staticDir string, st *store.Store) *app {
 	return &app{
+		chat:              newAIChat(st),
 		st:                st,
 		auth:              auth.New(st),
 		hub:               room.NewHub(st, flushEvery),
@@ -117,7 +120,10 @@ func (a *app) configureGoogle(clientID, secret, publicURL string) {
 }
 
 // Close saves pending board changes and disconnects everyone.
-func (a *app) Close() { a.hub.Close() }
+func (a *app) Close() {
+	a.chat.close()
+	a.hub.Close()
+}
 
 // Handler returns the HTTP handler: health check, accounts, boards, board WebSocket and
 // static files (index.html also serves /b/<id>, the client route), inside the logging and
@@ -171,6 +177,13 @@ func (a *app) Handler() http.Handler {
 	mux.HandleFunc("GET /api/boards/{id}/preview.png", a.boardPreviewPicture)
 	mux.HandleFunc("PUT /api/boards/{id}/preview.png", a.setBoardPreviewPicture)
 	mux.HandleFunc("DELETE /api/boards/{id}", a.deleteBoard)
+	mux.HandleFunc("GET /api/boards/{id}/chat", a.getChat)
+	mux.HandleFunc("PUT /api/boards/{id}/chat", a.setChat)
+	mux.HandleFunc("POST /api/boards/{id}/chat/threads", a.newThread)
+	mux.HandleFunc("PUT /api/boards/{id}/chat/threads/{thread}", a.confirmThread)
+	mux.HandleFunc("DELETE /api/boards/{id}/chat/threads/{thread}", a.deleteThread)
+	mux.HandleFunc("GET /api/boards/{id}/chat/threads/{thread}/image", a.threadImage)
+	mux.HandleFunc("POST /api/boards/{id}/chat/threads/{thread}/messages", a.askThread)
 	mux.HandleFunc("POST /api/boards/{id}/images", a.uploadImage)
 	mux.HandleFunc("GET /api/boards/{id}/images/{image}", a.getImage)
 	mux.HandleFunc("POST /api/boards/{id}/recordings", a.startRecording)

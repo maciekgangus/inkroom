@@ -372,6 +372,13 @@ func (r *Room) SetOwner(person string, owner bool) {
 	}
 }
 
+// Broadcast sends a server message to everyone in the room (the AI chat, R-145).
+func (r *Room) Broadcast(msg []byte) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.broadcastLocked(msg, nil)
+}
+
 // hasUsers reports whether accounts a and b are both connected to this room.
 func (r *Room) hasUsers(a, b int64) bool {
 	r.mu.Lock()

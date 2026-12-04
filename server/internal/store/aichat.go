@@ -148,6 +148,12 @@ func (s *Store) SettleAICall(id, cost int64, in, out int) error {
 	return err
 }
 
+// EndAICall ends a call whose real cost is unknown: the reservation stays.
+func (s *Store) EndAICall(id int64) error {
+	_, err := s.db.Exec("UPDATE ai_calls SET running = 0 WHERE id = ?", id)
+	return err
+}
+
 // ReleaseRunningAICalls ends calls cut off by a restart. Their reserved cost stays: the
 // provider may well have billed them.
 func (s *Store) ReleaseRunningAICalls() error {
