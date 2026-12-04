@@ -160,7 +160,7 @@ func TestAIThreadsAndSpendOutliveNothingAndEverything(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.FinishAIMessage(mid, "odpowiedź", ""); err != nil {
+	if err := s.FinishAIMessage(mid, "", "odpowiedź", ""); err != nil {
 		t.Fatal(err)
 	}
 	th, err := s.AIThread("b1", "t1")

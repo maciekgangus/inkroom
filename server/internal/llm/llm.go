@@ -190,6 +190,10 @@ type Fake struct{ Delay time.Duration }
 // Stream implements Provider.
 func (f Fake) Stream(ctx context.Context, req Request, onDelta func(string)) (Usage, error) {
 	answer := "**Atrapa modelu.** Zacznij od wypisania danych. Dla równania $ax^2+bx+c=0$ policz\n\n$$\\Delta = b^2-4ac$$\n\nCo wychodzi?"
+	// A free question (R-151): the model names the style it picked, as a real one is told to.
+	if n := len(req.Messages); n > 0 && strings.Contains(req.Messages[n-1].Text, "Styl: wybierz sam") {
+		answer = "[styl: teoria]\n**Atrapa modelu, czysta teoria.** Wyróżnik $\\Delta = b^2-4ac$ mówi, ile pierwiastków ma równanie kwadratowe."
+	}
 	if strings.Contains(req.System, "TRANSKRYPCJA") {
 		answer = "## Treść zadania\n(atrapa) Rozwiąż równanie $x^2 - 5x + 6 = 0$.\n\n## Dane\n$a = 1,\\ b = -5,\\ c = 6$\n\n## Szukane\n$x_1, x_2$\n\n## Rozwiązanie z tablicy\n$\\Delta = 25 - 24 = 1$\n\n## Niepewne\nbrak"
 	}
