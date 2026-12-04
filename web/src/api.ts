@@ -172,6 +172,10 @@ export const setLessonMails = (on: boolean) =>
 	request<void>("PUT", "/api/account/lesson-mails", { on });
 
 /** Turns the subscribed calendar on with a new secret link (the old one stops working, R-138). */
+/** What the account has left of its AI credits (R-148). */
+export const aiCredits = () =>
+	request<{ credits: number }>("GET", "/api/ai/credits");
+
 export const newCalendarFeed = () =>
 	request<{ calendarFeed: string }>("POST", "/api/account/calendar-feed", {});
 

@@ -84,10 +84,26 @@
 	background: var(--accent-soft);
 	color: var(--accent-text);
 }
-.chat-usage {
+.chat-usage,
+.chat-credits {
 	color: var(--muted);
 	font-size: 13px;
 	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+/* Why a person cannot ask (a guest, no credits, R-148): a quiet hairline card, never a warning. */
+.chat-notice {
+	margin: 10px 12px 0;
+	padding: 8px 12px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	background: var(--surface-hover);
+	color: var(--muted);
+	font-size: 13px;
+}
+.chat-notice a {
+	color: var(--text);
+	font-weight: 600;
 }
 .chat button.chat-quiet,
 .chat button.chat-close {

@@ -24,6 +24,8 @@ const info = (over: Partial<ChatInfo> = {}): ChatInfo => ({
 	betterLeft: 0,
 	today: 1,
 	perDay: 100,
+	loggedIn: true,
+	credits: 120,
 	threads: [],
 	...over,
 });
@@ -35,6 +37,10 @@ describe("ChatPanel (R-145)", () => {
 	const button = (name: string) =>
 		[...root.querySelectorAll("button")].find((b) =>
 			b.textContent?.includes(name),
+		) as HTMLButtonElement | undefined;
+	const model = (name: string) =>
+		[...root.querySelectorAll(".chat-model button")].find(
+			(b) => b.textContent?.trim() === name,
 		) as HTMLButtonElement | undefined;
 	const click = async (name: string) => {
 		await act(() => button(name)?.click());
@@ -180,7 +186,8 @@ describe("ChatPanel (R-145)", () => {
 		);
 		vi.mocked(api.askThread).mockResolvedValue();
 		await show();
-		await click("Lepszy");
+		await act(() => model("Pro")?.click());
+		await flush();
 		await click("Naprowadź");
 		expect(vi.mocked(api.askThread).mock.calls[0]?.[5]).toBe(true);
 		expect(localStorage.getItem("inkroom.chat.better")).toBe("1");
@@ -189,7 +196,52 @@ describe("ChatPanel (R-145)", () => {
 	test("offers no choice of model where there is only one", async () => {
 		vi.mocked(api.getChat).mockResolvedValue(info());
 		await show();
-		expect(button("Lepszy")).toBeUndefined();
+		expect(model("Pro")).toBeUndefined();
+	});
+
+	test("names the models Normal and Pro (R-147)", async () => {
+		vi.mocked(api.getChat).mockResolvedValue(
+			info({ better: true, betterLeft: 5 }),
+		);
+		await show();
+		expect(model("Normal")?.getAttribute("aria-pressed")).toBe("true");
+		expect(model("Pro")?.getAttribute("aria-pressed")).toBe("false");
+	});
+
+	test("shows the asker's own AI credits (R-148)", async () => {
+		vi.mocked(api.getChat).mockResolvedValue(info({ credits: 122 }));
+		await show();
+		expect(root.querySelector(".chat-credits")?.textContent).toBe(
+			"122 kredyty",
+		);
+	});
+
+	test("a guest sees the chat and is asked to log in to ask (R-148)", async () => {
+		vi.mocked(api.getChat).mockResolvedValue(
+			info({
+				loggedIn: false,
+				credits: null,
+				canAsk: false,
+				better: true,
+				betterLeft: 5,
+				threads: [{ ...draft, status: "ready" }],
+			}),
+		);
+		await show();
+		expect(root.querySelector(".chat-credits")).toBeNull();
+		expect(root.querySelector(".chat-model")).toBeNull();
+		const notice = root.querySelector(".chat-notice");
+		expect(notice?.textContent).toContain("Zaloguj się");
+		expect(notice?.querySelector("a")?.getAttribute("href")).toBe("/");
+		expect(button("Naprowadź")?.disabled ?? true).toBe(true);
+	});
+
+	test("says where to get credits when there are none (R-148)", async () => {
+		vi.mocked(api.getChat).mockResolvedValue(info({ credits: 0 }));
+		await show();
+		expect(root.querySelector(".chat-notice")?.textContent).toContain(
+			"administrator",
+		);
 	});
 
 	test("stays in place but out of reach while hidden", async () => {

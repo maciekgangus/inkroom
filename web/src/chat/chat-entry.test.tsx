@@ -24,6 +24,8 @@ const info: ChatInfo = {
 	betterLeft: 0,
 	today: 0,
 	perDay: 100,
+	loggedIn: true,
+	credits: 100,
 	threads: [],
 };
 

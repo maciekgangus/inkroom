@@ -7,6 +7,7 @@ import {
 	applyChatEvent,
 	type ChatEvent,
 	type ChatInfo,
+	creditsLabel,
 	isBusy,
 	MODES,
 	modeLabel,
@@ -83,12 +84,35 @@ export function ChatPanel(props: ChatPanelProps) {
 		});
 	}, [load, props.subscribe]);
 
+	/** Asks for the counters and credits again; the threads arrive through the room. */
+	const refresh = useCallback(() => {
+		api
+			.getChat(boardId)
+			.then(({ threads: _, ...now }) =>
+				setInfo((was) => was && { ...was, ...now }),
+			)
+			.catch(() => {});
+	}, [boardId]);
+
 	const waiting = threads.some(isBusy);
 	useEffect(() => {
 		if (!waiting) return;
 		const timer = setInterval(load, POLL_MS);
-		return () => clearInterval(timer);
-	}, [waiting, load]);
+		// When the answer is in, its real cost has replaced the reserved one (R-148).
+		return () => {
+			clearInterval(timer);
+			refresh();
+		};
+	}, [waiting, load, refresh]);
+
+	// A guest who logged in in another tab can ask on coming back (R-148).
+	const guest = info?.enabled && !info.loggedIn;
+	useEffect(() => {
+		if (!guest) return;
+		const back = () => void load();
+		addEventListener("focus", back);
+		return () => removeEventListener("focus", back);
+	}, [guest, load]);
 
 	/** Runs a call to the server and shows why it was refused. */
 	const run = async (call: () => Promise<unknown>) => {
@@ -96,13 +120,7 @@ export function ChatPanel(props: ChatPanelProps) {
 		setSending(true);
 		try {
 			await call();
-			// The counters moved; the threads themselves arrive through the room.
-			api
-				.getChat(boardId)
-				.then(({ threads: _, ...now }) =>
-					setInfo((was) => was && { ...was, ...now }),
-				)
-				.catch(() => {});
+			refresh();
 			return true;
 		} catch (e) {
 			setError(errorMessage(e));
@@ -150,7 +168,7 @@ export function ChatPanel(props: ChatPanelProps) {
 		>
 			<header class="chat-head">
 				<h3>Czat AI</h3>
-				{info?.enabled && info.better && (
+				{info?.enabled && info.better && info.loggedIn && (
 					<fieldset class="chat-model" aria-label="Model">
 						<button
 							type="button"
@@ -158,20 +176,25 @@ export function ChatPanel(props: ChatPanelProps) {
 							title="Tańszy i szybki"
 							onClick={() => choose(false)}
 						>
-							Zwykły
+							Normal
 						</button>
 						<button
 							type="button"
 							aria-pressed={better}
 							disabled={info.betterLeft === 0}
-							title={`Dokładniejszy i droższy. Na dziś zostało: ${info.betterLeft}`}
+							title={`Dokładniejszy, kilka razy droższy w kredytach. Na dziś na tej tablicy zostało: ${info.betterLeft}`}
 							onClick={() => choose(true)}
 						>
-							Lepszy
+							Pro
 						</button>
 					</fieldset>
 				)}
-				{info?.enabled && (
+				{info?.enabled && info.credits !== null && (
+					<span class="chat-credits" title="Twoje kredyty AI">
+						{creditsLabel(info.credits)}
+					</span>
+				)}
+				{info?.enabled && info.owner && (
 					<span class="chat-usage" title="Pytania na tej tablicy dzisiaj">
 						{info.today}/{info.perDay}
 					</span>
@@ -234,6 +257,20 @@ export function ChatPanel(props: ChatPanelProps) {
 
 			{info?.enabled && accepted && (
 				<>
+					{guest && (
+						<p class="chat-notice">
+							Pytania do AI są płatne kredytami z konta.{" "}
+							<a href="/" target="_blank" rel="noreferrer">
+								Zaloguj się
+							</a>
+							, żeby pytać.
+						</p>
+					)}
+					{info.credits === 0 && (
+						<p class="chat-notice">
+							Nie masz kredytów AI. Przydziela je administrator.
+						</p>
+					)}
 					<nav class="chat-tabs" aria-label="Zadania">
 						{threads.map((t, i) => (
 							<button

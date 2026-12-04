@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyChatEvent, type Thread } from "./model";
+import { applyChatEvent, creditsLabel, type Thread } from "./model";
 
 const thread = (over: Partial<Thread> = {}): Thread => ({
 	id: "t1",
@@ -55,5 +55,27 @@ describe("chat events", () => {
 			[],
 		);
 		expect(applyChatEvent(list, { t: "chat_settings" })).toBe(list);
+	});
+});
+
+describe("credits in Polish (R-148)", () => {
+	it("takes the right form of the word", () => {
+		const forms = [0, 1, 2, 4, 5, 12, 14, 21, 22, 25, 112, 122].map(
+			creditsLabel,
+		);
+		expect(forms).toEqual([
+			"0 kredytów",
+			"1 kredyt",
+			"2 kredyty",
+			"4 kredyty",
+			"5 kredytów",
+			"12 kredytów",
+			"14 kredytów",
+			"21 kredytów",
+			"22 kredyty",
+			"25 kredytów",
+			"112 kredytów",
+			"122 kredyty",
+		]);
 	});
 });

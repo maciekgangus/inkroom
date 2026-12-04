@@ -6,6 +6,12 @@ import { AccountDialog } from "./account-dialog";
 describe("AccountDialog (R-085)", () => {
 	const root = document.createElement("div");
 	let fetchMock: ReturnType<typeof vi.fn>;
+	// The credits are asked for on opening (R-148); the other calls are what a test looks at.
+	const calls = () =>
+		fetchMock.mock.calls.filter(([url]) => url !== "/api/ai/credits") as [
+			string,
+			RequestInit & { body: string },
+		][];
 	let onClose: ReturnType<typeof vi.fn<() => void>>;
 	let onDeleted: ReturnType<typeof vi.fn<() => void>>;
 	const q = <T extends Element>(s: string) => root.querySelector(s) as T | null;
@@ -55,6 +61,21 @@ describe("AccountDialog (R-085)", () => {
 		expect(q("input[type=password]")).toBeNull();
 	});
 
+	test("shows the account's AI credits (R-148)", async () => {
+		fetchMock.mockImplementation(async (url: string) =>
+			url === "/api/ai/credits"
+				? new Response(JSON.stringify({ credits: 1250 }), {
+						status: 200,
+						headers: { "Content-Type": "application/json" },
+					})
+				: new Response(null, { status: 204 }),
+		);
+		await show();
+		await act(() => new Promise((r) => setTimeout(r, 0)));
+		expect(root.textContent).toContain("Kredyty AI");
+		expect(root.textContent).toContain("1250 kredytów");
+	});
+
 	test("deleting asks for the username and says it cannot be undone", async () => {
 		await show();
 		await act(async () => byText("Usuń konto")?.click());
@@ -69,7 +90,7 @@ describe("AccountDialog (R-085)", () => {
 			(byText("Usuń na zawsze") as HTMLButtonElement).click();
 			await new Promise((r) => setTimeout(r, 10));
 		});
-		const [url, init] = fetchMock.mock.calls[0];
+		const [url, init] = calls()[0];
 		expect(url).toBe("/api/account/delete");
 		expect(JSON.parse(init.body)).toEqual({ confirm: "ann" });
 		expect(onDeleted).toHaveBeenCalled();
@@ -80,7 +101,7 @@ describe("AccountDialog (R-085)", () => {
 		await act(async () => byText("Usuń konto")?.click());
 		await type("input[name=confirm]", "bob");
 		expect((byText("Usuń na zawsze") as HTMLButtonElement).disabled).toBe(true);
-		expect(fetchMock).not.toHaveBeenCalled();
+		expect(calls()).toEqual([]);
 	});
 
 	test("changes the password and says so", async () => {
@@ -93,7 +114,7 @@ describe("AccountDialog (R-085)", () => {
 			);
 			await new Promise((r) => setTimeout(r, 10));
 		});
-		const [url, init] = fetchMock.mock.calls[0];
+		const [url, init] = calls()[0];
 		expect(url).toBe("/api/account/password");
 		expect(JSON.parse(init.body)).toEqual({
 			current: "password1",
@@ -103,10 +124,11 @@ describe("AccountDialog (R-085)", () => {
 	});
 
 	test("shows the server's reason when the password is refused", async () => {
-		fetchMock.mockResolvedValue(
-			new Response('{"error":"Obecne hasło jest nieprawidłowe"}', {
-				status: 403,
-			}),
+		fetchMock.mockImplementation(
+			async () =>
+				new Response('{"error":"Obecne hasło jest nieprawidłowe"}', {
+					status: 403,
+				}),
 		);
 		await show();
 		await type("input[name=current]", "x");
@@ -168,7 +190,7 @@ describe("AccountDialog (R-085)", () => {
 		const fox = q<HTMLButtonElement>(".avatar-grid button[aria-label='Lis']");
 		expect(fox).not.toBeNull();
 		await act(async () => fox?.click());
-		const [url, init] = fetchMock.mock.calls[0];
+		const [url, init] = calls()[0];
 		expect(url).toBe("/api/account/avatar");
 		expect(init.method).toBe("PUT");
 		expect(JSON.parse(init.body)).toEqual({ avatar: "fox" });
@@ -204,7 +226,7 @@ describe("AccountDialog (R-085)", () => {
 				".avatar-grid button[aria-label='Bez awatara']",
 			)?.click(),
 		);
-		expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ avatar: "" });
+		expect(JSON.parse(calls()[0][1].body)).toEqual({ avatar: "" });
 		expect(onAvatar).toHaveBeenCalledWith("");
 	});
 
@@ -274,7 +296,7 @@ describe("AccountDialog (R-085)", () => {
 			box.dispatchEvent(new Event("change", { bubbles: true }));
 			await new Promise((r) => setTimeout(r, 0));
 		});
-		const [url, init] = fetchMock.mock.calls.at(-1) as [string, RequestInit];
+		const [url, init] = calls().at(-1) as [string, RequestInit];
 		expect(url).toBe("/api/account/lesson-mails");
 		expect(init.method).toBe("PUT");
 		expect(JSON.parse(String(init.body))).toEqual({ on: false });
@@ -343,7 +365,7 @@ describe("AccountDialog (R-085)", () => {
 			const onFeed = await showTeacher();
 			expect(root.textContent).toContain("Kalendarz w telefonie");
 			await press("Włącz subskrypcję");
-			const [url, init] = fetchMock.mock.calls.at(-1) as [string, RequestInit];
+			const [url, init] = calls().at(-1) as [string, RequestInit];
 			expect(url).toBe("/api/account/calendar-feed");
 			expect(init.method).toBe("POST");
 			expect(onFeed).toHaveBeenCalledWith("/cal/abc.ics");
@@ -373,7 +395,7 @@ describe("AccountDialog (R-085)", () => {
 				q<HTMLInputElement>('input[name="calendar-feed"]')?.value,
 			).toContain("/cal/new.ics");
 			await press("Wyłącz");
-			const [, init] = fetchMock.mock.calls.at(-1) as [string, RequestInit];
+			const [, init] = calls().at(-1) as [string, RequestInit];
 			expect(init.method).toBe("DELETE");
 			expect(onFeed).toHaveBeenLastCalledWith("");
 			expect(q('input[name="calendar-feed"]')).toBeNull();

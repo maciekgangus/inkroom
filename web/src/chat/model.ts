@@ -33,7 +33,20 @@ export interface ChatInfo {
 	/** Calls made on this board today, and the limit. */
 	today: number;
 	perDay: number;
+	/** Only an account asks, paying with its own AI credits; null for a guest (R-148). */
+	loggedIn: boolean;
+	credits: number | null;
 	threads: Thread[];
+}
+
+/** "1 kredyt", "2 kredyty", "5 kredytów": the Polish forms of the word. */
+export function creditsLabel(n: number): string {
+	const ten = n % 10;
+	const hundred = n % 100;
+	if (n === 1) return "1 kredyt";
+	if (ten >= 2 && ten <= 4 && (hundred < 12 || hundred > 14))
+		return `${n} kredyty`;
+	return `${n} kredytów`;
 }
 
 export type ChatEvent =

@@ -277,7 +277,8 @@ One quiet voice for everything that appears, never on the canvas and never in th
 
 ### AI chat (R-145)
 A container island at the right edge (a sheet from below on a phone), frosted like the tool islands, 400px wide. Inside:
-- **Tasks and ready-made requests** are filter pills (36px, 44px on touch); the chosen task is the indigo tint. The model choice ("Zwykły", "Lepszy") is a segmented control of the same pills.
+- **Tasks and ready-made requests** are filter pills (36px, 44px on touch); the chosen task is the indigo tint. The model choice ("Normal", "Pro") is a segmented control of the same pills; next to it the asker's AI credits ("120 kredytów") in muted tabular figures, like the board's count of today's questions, which only its owner sees.
+- **Why a person cannot ask** (a guest has to log in, no credits left) is a quiet Sheet Hover card with a Hairline border under the header, muted text and a bold ink link; never red, it is not an error.
 - **Questions** are a Sheet Hover card with a Hairline border at the right; **answers** are plain text, with "Na tablicę" and "Kopiuj" as small secondary buttons under a finished one. No indigo bubble: indigo is for what is chosen.
 - **What the model read** is a Sheet Hover card, typeset (formulas by KaTeX, headings as labels), with "Popraw" (secondary) and "Zgadza się" (primary, ink). The source editor and the formula buttons speak in the formula face (Mono Means Maths).
 - **The picture** sent to the model is shown as sent, on white, even at night (dimmed to 88%): it may hold a photo of a textbook, which cannot be swapped like ink. This is the one exception to The Swap, Don't Invert Rule.
