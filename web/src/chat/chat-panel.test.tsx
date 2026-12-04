@@ -44,6 +44,7 @@ describe("ChatPanel (R-145)", () => {
 		root.querySelector<HTMLTextAreaElement>(
 			"textarea[aria-label='Odczytana treść']",
 		);
+	const onCrop = vi.fn();
 	const show = async (
 		capture: () => string | null = () => null,
 		open = true,
@@ -56,6 +57,7 @@ describe("ChatPanel (R-145)", () => {
 					author="Ola"
 					hasSelection
 					capture={capture}
+					onCrop={onCrop}
 					subscribe={(on) => {
 						listener = on;
 						return () => {};
@@ -89,7 +91,7 @@ describe("ChatPanel (R-145)", () => {
 		});
 		vi.mocked(api.confirmThread).mockResolvedValue();
 		await show(() => "data:image/png;base64,AA==");
-		await click("Z zaznaczenia");
+		await click("Zaznaczenie");
 		expect(root.textContent).toContain("Czytam");
 		await act(() => listener({ t: "chat", thread: draft }));
 		// What was read is shown typeset; the source opens only to correct it.
@@ -133,7 +135,7 @@ describe("ChatPanel (R-145)", () => {
 		);
 		vi.mocked(api.setChat).mockResolvedValue();
 		await show();
-		expect(button("Z zaznaczenia")).toBeUndefined();
+		expect(button("Zaznaczenie")).toBeUndefined();
 		await click("Włącz czat");
 		expect(api.setChat).toHaveBeenCalledWith("b", true);
 	});
@@ -143,9 +145,9 @@ describe("ChatPanel (R-145)", () => {
 		vi.mocked(api.getChat).mockResolvedValue(info());
 		await show();
 		expect(root.textContent).toContain("zewnętrznego dostawcy");
-		expect(button("Z zaznaczenia")).toBeUndefined();
+		expect(button("Zaznaczenie")).toBeUndefined();
 		await click("Rozumiem");
-		expect(button("Z zaznaczenia")).toBeDefined();
+		expect(button("Zaznaczenie")).toBeDefined();
 	});
 
 	test("confirms a good reading with one tap", async () => {
@@ -214,5 +216,12 @@ describe("ChatPanel (R-145)", () => {
 		vi.mocked(api.getChat).mockResolvedValue(info({ threads: [pending] }));
 		await show();
 		expect(root.querySelector("[role='status'].chat-skeleton")).not.toBeNull();
+	});
+
+	test("offers to cut a rectangle out of the board", async () => {
+		vi.mocked(api.getChat).mockResolvedValue(info());
+		await show();
+		await click("Prostokąt");
+		expect(onCrop).toHaveBeenCalled();
 	});
 });

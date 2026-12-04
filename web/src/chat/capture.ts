@@ -8,7 +8,21 @@ const MAX_SIDE = 1600;
 const MAX_URL = 5_000_000;
 const PAD = 16;
 
-/** The selected elements as a picture on white, in the order the board draws them. */
+/** Elements within a region as a picture on white, in the order the board draws them. */
+export function captureRegion(
+	strokes: Stroke[],
+	region: Rect,
+	images: ImageCache | null,
+): string {
+	const canvas = renderRegion(strokes, region, "plain", images, {
+		maxSide: MAX_SIDE,
+	});
+	const png = canvas.toDataURL("image/png");
+	// A photo can be too heavy as PNG.
+	return png.length <= MAX_URL ? png : canvas.toDataURL("image/jpeg", 0.85);
+}
+
+/** The selected elements alone. */
 export function captureSelection(
 	all: Stroke[],
 	selected: Stroke[],
@@ -17,7 +31,7 @@ export function captureSelection(
 ): string | null {
 	if (!bounds || selected.length === 0) return null;
 	const ids = new Set(selected.map((s) => s.id));
-	const canvas = renderRegion(
+	return captureRegion(
 		all.filter((s) => ids.has(s.id)),
 		{
 			minX: bounds.minX - PAD,
@@ -25,11 +39,6 @@ export function captureSelection(
 			maxX: bounds.maxX + PAD,
 			maxY: bounds.maxY + PAD,
 		},
-		"plain",
 		images,
-		{ maxSide: MAX_SIDE },
 	);
-	const png = canvas.toDataURL("image/png");
-	// A photo can be too heavy as PNG.
-	return png.length <= MAX_URL ? png : canvas.toDataURL("image/jpeg", 0.85);
 }

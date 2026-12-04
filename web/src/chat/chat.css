@@ -1,5 +1,5 @@
 /* The shared AI chat (R-145): a drawer that slides from the right, from below on a narrow
-   screen. Its tab on the edge (style.css) stays while it is away. */
+   screen. Its button on the top bar stays while it is away. */
 .chat {
 	position: fixed;
 	z-index: 40;

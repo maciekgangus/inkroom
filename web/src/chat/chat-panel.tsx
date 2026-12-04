@@ -29,9 +29,11 @@ export interface ChatPanelProps {
 	capture: () => string | null;
 	subscribe: (on: (e: ChatEvent) => void) => () => void;
 	onClose: () => void;
-	/** Opened with "Zapytaj AI": send the selection as soon as that is allowed. */
-	startNow?: boolean;
-	onStarted?: () => void;
+	/** Hands the board over to cut a rectangle out of it. */
+	onCrop: () => void;
+	/** A picture already taken, to be sent as soon as that is allowed. */
+	send?: string | null;
+	onSent?: () => void;
 }
 
 const stored = (key: string) => {
@@ -110,9 +112,8 @@ export function ChatPanel(props: ChatPanelProps) {
 
 	const thread = threads.find((t) => t.id === active) ?? threads.at(-1);
 
-	const start = () =>
+	const start = (image: string | null) =>
 		run(async () => {
-			const image = props.capture();
 			if (!image) throw new Error("Najpierw zaznacz fragment tablicy");
 			const made = await api.newThread(boardId, image, author, better);
 			// The room may have told us about it already, further along.
@@ -123,10 +124,10 @@ export function ChatPanel(props: ChatPanelProps) {
 		});
 
 	useEffect(() => {
-		if (!props.startNow || !accepted || !info?.canAsk) return;
-		props.onStarted?.();
-		void start();
-	}, [props.startNow, accepted, info?.canAsk]);
+		if (!props.send || !accepted || !info?.canAsk) return;
+		props.onSent?.();
+		void start(props.send);
+	}, [props.send, accepted, info?.canAsk]);
 
 	const turnOff = () =>
 		run(async () => {
@@ -247,15 +248,20 @@ export function ChatPanel(props: ChatPanelProps) {
 							<button
 								type="button"
 								class="chat-new"
-								disabled={sending || !props.hasSelection}
-								title={
-									props.hasSelection
-										? undefined
-										: "Zaznacz fragment narzędziem Zaznacz"
-								}
-								onClick={start}
+								disabled={sending}
+								onClick={props.onCrop}
 							>
-								+ Z zaznaczenia
+								+ Prostokąt
+							</button>
+						)}
+						{info.canAsk && props.hasSelection && (
+							<button
+								type="button"
+								class="chat-new"
+								disabled={sending}
+								onClick={() => start(props.capture())}
+							>
+								+ Zaznaczenie
 							</button>
 						)}
 					</nav>
@@ -275,9 +281,19 @@ export function ChatPanel(props: ChatPanelProps) {
 						<div class="chat-empty">
 							<Icon name="chat" />
 							<p>
-								Zaznacz na tablicy zadanie albo swoje rozwiązanie i kliknij „Z
-								zaznaczenia”.
+								Wytnij z tablicy zadanie albo swoje rozwiązanie. Możesz też
+								zaznaczyć elementy i kliknąć „Zapytaj AI”.
 							</p>
+							{info.canAsk && (
+								<button
+									type="button"
+									class="primary"
+									disabled={sending}
+									onClick={props.onCrop}
+								>
+									Wytnij fragment
+								</button>
+							)}
 							{info.owner && (
 								<button type="button" class="chat-quiet" onClick={turnOff}>
 									Wyłącz czat

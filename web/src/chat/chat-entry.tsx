@@ -4,6 +4,7 @@ import { Icon } from "../icon";
 import { Portal } from "../portal";
 import * as api from "./api";
 import type { ChatPanelProps } from "./chat-panel";
+import { type Box, Crop } from "./crop";
 import { type ChatEvent, isBusy, type Thread } from "./model";
 
 /** Passes the room's chat messages to whoever listens. */
@@ -22,19 +23,23 @@ export function chatBus() {
 
 type Props = Omit<
 	ChatPanelProps,
-	"open" | "onClose" | "startNow" | "onStarted"
->;
+	"open" | "onClose" | "onCrop" | "send" | "onSent"
+> & {
+	/** A rectangle of the screen as a picture of the board under it. */
+	captureRect: (box: Box) => string | null;
+};
 
 /**
- * The way into the AI chat (R-145): a tab on the right edge, shown only where there is a chat
- * to use or turn on, and "Zapytaj AI" while something is selected. The panel and the formula
- * typesetting are fetched when first opened, so a board loads no slower for them; once there
- * it only slides out of sight.
+ * The way into the AI chat (R-145): a button on the top bar, shown only where there is a chat to
+ * use or turn on, and "Zapytaj AI" while something is selected. The panel and the formula
+ * typesetting are fetched when first opened, so a board loads no slower for them; once there it
+ * only slides out of sight.
  */
 export function ChatEntry(props: Props) {
 	const [state, setState] = useState({ shown: false, canAsk: false });
 	const [open, setOpen] = useState(false);
-	const [startNow, setStartNow] = useState(false);
+	const [send, setSend] = useState<string | null>(null);
+	const [cropping, setCropping] = useState(false);
 	const [Panel, setPanel] = useState<FunctionComponent<ChatPanelProps> | null>(
 		null,
 	);
@@ -77,10 +82,10 @@ export function ChatEntry(props: Props) {
 		});
 	}, [look, follow, props.subscribe]);
 
-	const show = (start: boolean) => {
+	const show = (picture: string | null = null) => {
 		setOpen(true);
 		setFresh(false);
-		setStartNow(start);
+		setSend(picture);
 		setFailed(false);
 		if (!Panel)
 			import("./chat-panel")
@@ -91,13 +96,12 @@ export function ChatEntry(props: Props) {
 	if (!state.shown) return null;
 	const mood = working ? "busy" : fresh ? "fresh" : "idle";
 	return (
-		// Outside the top bar, which would move and clip them.
-		<Portal>
+		<>
 			<button
 				type="button"
-				class="chat-dock"
+				class="board-menu chat-button"
 				aria-label="Czat AI"
-				aria-expanded={open}
+				aria-pressed={open}
 				data-state={mood}
 				title={
 					working
@@ -106,37 +110,56 @@ export function ChatEntry(props: Props) {
 							? "Czat AI: nowa odpowiedź"
 							: "Czat AI"
 				}
-				onClick={() => show(false)}
+				onClick={() => (open ? setOpen(false) : show())}
 			>
 				<Icon name="chat" />
-				<span class="chat-dock-mark" />
+				<span class="chat-mark" />
 			</button>
-			{state.canAsk && props.hasSelection && !open && (
-				<button
-					type="button"
-					class="chat-pill primary"
-					onClick={() => show(true)}
-				>
-					<Icon name="chat" /> Zapytaj AI
-				</button>
-			)}
-			{Panel && (
-				<Panel
-					{...props}
-					open={open}
-					startNow={startNow}
-					onStarted={() => setStartNow(false)}
-					onClose={() => {
-						setOpen(false);
-						setFresh(false);
-					}}
-				/>
-			)}
-			{open && failed && (
-				<div class="toast" role="alert">
-					Nie udało się wczytać czatu. Spróbuj ponownie.
-				</div>
-			)}
-		</Portal>
+			{/* Outside the top bar, which would move and clip them. */}
+			<Portal>
+				{state.canAsk && props.hasSelection && !open && !cropping && (
+					<button
+						type="button"
+						class="chat-pill primary"
+						onClick={() => show(props.capture())}
+					>
+						<Icon name="chat" /> Zapytaj AI
+					</button>
+				)}
+				{cropping && (
+					<Crop
+						onCancel={() => {
+							setCropping(false);
+							show();
+						}}
+						onDone={(box) => {
+							setCropping(false);
+							show(props.captureRect(box));
+						}}
+					/>
+				)}
+				{Panel && (
+					<Panel
+						{...props}
+						open={open}
+						send={send}
+						onSent={() => setSend(null)}
+						onCrop={() => {
+							setOpen(false);
+							setCropping(true);
+						}}
+						onClose={() => {
+							setOpen(false);
+							setFresh(false);
+						}}
+					/>
+				)}
+				{open && failed && (
+					<div class="toast" role="alert">
+						Nie udało się wczytać czatu. Spróbuj ponownie.
+					</div>
+				)}
+			</Portal>
+		</>
 	);
 }

@@ -48,7 +48,7 @@ import { BoardMenuButton, boardMenuItems, type MenuAt } from "./board-menu";
 import { BoardOwnersDialog } from "./board-owners-dialog";
 import { BoardTitle } from "./board-title";
 import { BrandLink } from "./brand-link";
-import { captureSelection } from "./chat/capture";
+import { captureRegion, captureSelection } from "./chat/capture";
 import { ChatEntry, chatBus } from "./chat/chat-entry";
 import { ContextMenu, type MenuItem } from "./context-menu";
 import { assignColors } from "./cursor-colors";
@@ -1963,6 +1963,15 @@ export function BoardView({
 								imagesRef.current,
 							)
 						}
+						captureRect={({ x, y, w, h }) => {
+							const [minX, minY] = viewport.toWorld(x, y);
+							const [maxX, maxY] = viewport.toWorld(x + w, y + h);
+							return captureRegion(
+								boardRef.current?.strokes ?? [],
+								{ minX, minY, maxX, maxY },
+								imagesRef.current,
+							);
+						}}
 					/>
 					<RecordingControls
 						boardId={boardId}

@@ -41,6 +41,7 @@ describe("the hidden chat (R-145)", () => {
 					author="Ola"
 					hasSelection={false}
 					capture={() => null}
+					captureRect={() => null}
 					subscribe={bus.subscribe}
 				/>,
 				root,

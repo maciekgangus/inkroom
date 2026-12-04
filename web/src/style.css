@@ -6731,45 +6731,23 @@ dialog.shortcuts-dialog::backdrop {
 	color: var(--muted);
 }
 
-/* The hidden AI chat (R-145): a tab on the right edge. */
-.chat-dock {
-	position: fixed;
-	z-index: 30;
-	right: 0;
-	top: 50%;
-	width: 42px;
-	height: 60px;
-	padding: 0;
-	flex-direction: column;
-	gap: 6px;
-	translate: 0 -50%;
-	border-right: 0;
-	border-radius: 18px 0 0 18px;
-	box-shadow: var(--shadow);
-	transition:
-		translate 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-		width 0.2s ease;
+/* The AI chat's button (R-145) tells what goes on while the chat is away. */
+.chat-button {
+	position: relative;
 }
-.chat-dock:hover {
-	width: 48px;
-}
-.chat-dock[aria-expanded="true"] {
-	translate: 100% -50%;
-	pointer-events: none;
-}
-.chat-dock-mark {
-	width: 6px;
-	height: 6px;
-	border-radius: 50%;
-	background: transparent;
+.chat-mark {
+	position: absolute;
+	right: 50%;
+	bottom: 4px;
+	width: 0;
+	height: 4px;
+	border-radius: 999px;
+	translate: 50% 0;
+	background: var(--accent);
 	transition: width 0.2s ease;
 }
-.chat-dock[data-state="busy"] {
-	color: var(--accent-text);
-}
-.chat-dock[data-state="busy"] .chat-dock-mark {
+.chat-button[data-state="busy"] .chat-mark {
 	width: 18px;
-	border-radius: 999px;
 	background: linear-gradient(
 		90deg,
 		var(--accent-soft),
@@ -6777,48 +6755,96 @@ dialog.shortcuts-dialog::backdrop {
 		var(--accent-soft)
 	);
 	background-size: 200% 100%;
-	animation: chat-dock-run 1s linear infinite;
+	animation: chat-mark-run 1s linear infinite;
 }
-.chat-dock[data-state="fresh"] {
-	animation: chat-dock-nudge 0.5s ease-out 2;
-}
-.chat-dock[data-state="fresh"] .chat-dock-mark {
+.chat-button[data-state="fresh"] .chat-mark {
+	right: 6px;
+	bottom: calc(100% - 14px);
 	width: 8px;
 	height: 8px;
-	background: var(--accent);
+	translate: 0;
+	animation: chat-mark-pop 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
-@keyframes chat-dock-run {
+@keyframes chat-mark-run {
 	to {
 		background-position: -200% 0;
 	}
 }
-@keyframes chat-dock-nudge {
-	50% {
-		width: 54px;
+@keyframes chat-mark-pop {
+	from {
+		scale: 0;
 	}
 }
-/* "Zapytaj AI" while something is selected. */
+/* "Zapytaj AI" while something is selected: at the bottom, in the middle. */
 .chat-pill {
 	position: fixed;
 	z-index: 30;
-	/* Beside the tab, clear of the minimap and the zoom buttons. */
-	right: 56px;
-	top: calc(50% - 22px);
+	left: 50%;
+	bottom: calc(16px + env(safe-area-inset-bottom));
+	translate: -50% 0;
 	gap: 8px;
 	border-radius: 999px;
 	box-shadow: var(--shadow);
+	white-space: nowrap;
 	animation: chat-pill-in 0.28s cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
 @keyframes chat-pill-in {
 	from {
 		opacity: 0;
 		scale: 0.7;
-		translate: 14px 0;
+		translate: -50% 10px;
+	}
+}
+/* Cutting a rectangle out of the board. */
+.chat-crop {
+	position: fixed;
+	z-index: 60;
+	inset: 0;
+	cursor: crosshair;
+	touch-action: none;
+	user-select: none;
+	-webkit-user-select: none;
+	background: rgb(15 17 26 / 0.12);
+}
+.chat-crop:has(.chat-crop-box) {
+	background: transparent;
+}
+.chat-crop-box {
+	position: fixed;
+	border: 2px solid var(--accent);
+	border-radius: 4px;
+	box-shadow: 0 0 0 100vmax rgb(15 17 26 / 0.3);
+	pointer-events: none;
+}
+.chat-crop-hint {
+	position: fixed;
+	z-index: 1;
+	left: 50%;
+	bottom: calc(24px + env(safe-area-inset-bottom));
+	translate: -50% 0;
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 6px 6px 6px 16px;
+	border: 1px solid var(--border);
+	border-radius: 999px;
+	background: var(--surface);
+	color: var(--text);
+	box-shadow: var(--shadow);
+	font-size: 14px;
+	white-space: nowrap;
+}
+.chat-crop-hint button {
+	border-radius: 999px;
+}
+@media (max-width: 420px) {
+	.chat-crop-hint {
+		font-size: 12px;
+		gap: 8px;
 	}
 }
 @media (prefers-reduced-motion: reduce) {
-	.chat-dock,
-	.chat-dock .chat-dock-mark,
+	.chat-button .chat-mark,
 	.chat-pill {
 		animation: none !important;
 		transition: none;
