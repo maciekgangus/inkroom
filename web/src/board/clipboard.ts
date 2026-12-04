@@ -1,4 +1,5 @@
 import type { ElementKind, Point, Stroke } from "./board";
+import { parseCard } from "./card";
 import { sanitizeFns } from "./functions";
 import { VIEW_LIMIT } from "./plane-view";
 import { camOf, sanitizeSolids } from "./space";
@@ -203,6 +204,10 @@ function cleanElement(raw: unknown): ClipElement | null {
 	if (raw.prompt !== undefined) {
 		if (typeof raw.prompt !== "boolean") return null;
 		if (raw.prompt && out.task) out.prompt = true;
+	}
+	if (raw.card !== undefined) {
+		if (!parseCard(raw.card)) return null;
+		if (out.task) out.card = raw.card as string;
 	}
 	if (raw.width !== undefined) {
 		if (!isNum(raw.width) || raw.width <= 0) return null;

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { openBoard, pen } from "./helpers";
 
 /** Tasks on a board (R-150) with the pen and a finger on an iPad. */
@@ -92,4 +92,61 @@ test("the frame and the number go with a task while it is being dragged", async 
 	await expect.poll(() => went(wasChip, chip)).toEqual([60, 200]);
 	await page.mouse.up();
 	await expect.poll(() => went(was, frame)).toEqual([60, 200]);
+});
+
+/** The colour on the layer of cards at a point of the screen, as "r,g,b", or "" where empty. */
+const cardAt = (page: Page, x: number, y: number) =>
+	page.evaluate(
+		([x, y]) => {
+			const c = document.querySelector<HTMLCanvasElement>("canvas#cards");
+			if (!c?.width) return "";
+			const k = c.width / innerWidth;
+			const d = c.getContext("2d")?.getImageData(x * k, y * k, 1, 1).data;
+			return d && d[3] === 255 ? `${d[0]},${d[1]},${d[2]}` : "";
+		},
+		[x, y],
+	);
+
+test("a task gets a card that takes the pen's writing and goes with a drag (R-152)", async ({
+	page,
+}) => {
+	await page.emulateMedia({ colorScheme: "light" });
+	await openBoard(page);
+	await page.locator("[aria-label='pen']").tap();
+	await pen(page, [200, 250], [360, 250]);
+	await pen(page, [200, 500], [360, 500]);
+	await page.locator("[aria-label='select']").tap();
+	await page.mouse.move(150, 200);
+	await page.mouse.down();
+	await page.mouse.move(420, 550, { steps: 4 });
+	await page.mouse.up();
+	await page.getByRole("button", { name: "Nowe zadanie" }).tap();
+	expect(await cardAt(page, 280, 375)).toBe("");
+
+	await page.getByRole("button", { name: "Tło", exact: true }).tap();
+	const panel = page.locator(".task-card-panel");
+	const view = page.viewportSize() ?? { width: 0, height: 0 };
+	const at = await panel.boundingBox();
+	expect(at?.x ?? -1).toBeGreaterThanOrEqual(0);
+	expect((at?.x ?? 0) + (at?.width ?? 999)).toBeLessThanOrEqual(view.width);
+	await panel.getByRole("button", { name: "Żółte tło" }).tap();
+	await expect.poll(() => cardAt(page, 280, 375)).toBe("255,246,204");
+
+	// In the empty middle of the card, far from both lines: it joins all the same.
+	await page.locator("[aria-label='pen']").tap();
+	const frame = page.locator(".task-frame");
+	await expect(frame).toHaveCount(0);
+	await pen(page, [220, 375], [320, 375]);
+	await expect(frame).toBeVisible();
+
+	await page.locator("[aria-label='select']").tap();
+	await page.getByRole("button", { name: "Zadanie 1" }).tap();
+	await page.mouse.move(260, 250);
+	await page.mouse.down();
+	await page.mouse.move(560, 250, { steps: 8 });
+	// Still held: the card has left its old place and come with the hand.
+	await expect.poll(() => cardAt(page, 210, 400)).toBe("");
+	await expect.poll(() => cardAt(page, 580, 400)).toBe("255,246,204");
+	await page.mouse.up();
+	await expect.poll(() => cardAt(page, 580, 400)).toBe("255,246,204");
 });

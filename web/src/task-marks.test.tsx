@@ -81,6 +81,27 @@ describe("TaskMarks", () => {
 		expect(chips()[0].style.cssText).toContain("top: 96px");
 	});
 
+	test("round a task with a card, the frame goes round the card", () => {
+		const viewport = new Viewport();
+		viewport.scale = 2;
+		const [first] = tasks;
+		mount(
+			{
+				flash: "a",
+				tasks: [
+					{
+						...first,
+						card: { color: "yellow", pattern: "plain", anchor: [100, 100] },
+					},
+				],
+			},
+			viewport,
+		);
+		// The card reaches 24 board units beyond the box (48 px here); the frame 4 px beyond that.
+		expect(frames()[0].style.cssText).toContain("left: 148px");
+		expect(frames()[0].style.cssText).toContain("width: 504px");
+	});
+
 	test("a task with a selected element shows its frame", () => {
 		mount({ selected: new Set(["s4"]) });
 		expect(frames()).toHaveLength(1);
@@ -127,6 +148,7 @@ describe("TaskBar", () => {
 		onAdd: vi.fn(),
 		onRelease: vi.fn(),
 		onPrompt: vi.fn(),
+		onCard: vi.fn(),
 	};
 	const mount = (actions: Partial<TaskActions>) =>
 		act(() =>
@@ -173,5 +195,63 @@ describe("TaskBar", () => {
 	test("a whole task is ungrouped", () => {
 		mount({ release: "dissolve" });
 		expect(labels()).toEqual(["Rozgrupuj"]);
+	});
+
+	/** Presses a button by what it is called, whether by its text or its label. */
+	const choose = (name: string) =>
+		act(() => {
+			(
+				[...root.querySelectorAll("button")].find(
+					(b) => (b.getAttribute("aria-label") ?? b.textContent) === name,
+				) as HTMLButtonElement
+			).click();
+		});
+	const pressed = () =>
+		[...root.querySelectorAll('button[aria-pressed="true"]')].map(
+			(b) => b.getAttribute("aria-label") ?? b.textContent,
+		);
+
+	test("a whole task offers a background, behind a button (R-152)", () => {
+		mount({ release: "dissolve", card: null });
+		expect(labels()).toEqual(["Tło", "Rozgrupuj"]);
+		choose("Tło");
+		expect(pressed()).toEqual(["Bez tła"]);
+		choose("Żółte tło");
+		expect(calls.onCard).toHaveBeenLastCalledWith({
+			color: "yellow",
+			pattern: "plain",
+		});
+		// A pattern alone starts on a white sheet.
+		choose("Kratka");
+		expect(calls.onCard).toHaveBeenLastCalledWith({
+			color: "white",
+			pattern: "grid",
+		});
+	});
+
+	test("the background in use is marked, and each choice keeps the other", () => {
+		mount({ release: "dissolve", card: { color: "blue", pattern: "lines" } });
+		choose("Tło");
+		expect(pressed()).toEqual(["Niebieskie tło", "Linie"]);
+		choose("Zielone tło");
+		expect(calls.onCard).toHaveBeenLastCalledWith({
+			color: "green",
+			pattern: "lines",
+		});
+		choose("Kropki");
+		expect(calls.onCard).toHaveBeenLastCalledWith({
+			color: "blue",
+			pattern: "dots",
+		});
+		choose("Bez tła");
+		expect(calls.onCard).toHaveBeenLastCalledWith(null);
+	});
+
+	test("the choices close when the selection is no longer a whole task", () => {
+		mount({ release: "dissolve", card: null });
+		choose("Tło");
+		mount({ create: true });
+		mount({ release: "dissolve", card: null });
+		expect(root.querySelector(".task-card-panel")).toBeNull();
 	});
 });

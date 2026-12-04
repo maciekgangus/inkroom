@@ -177,6 +177,7 @@ export function BoardView({
 }: Props) {
 	const [background, setBackground] = useState<Background>("plain");
 	const bgRef = useRef<HTMLCanvasElement>(null);
+	const cardsRef = useRef<HTMLCanvasElement>(null);
 	const committedRef = useRef<HTMLCanvasElement>(null);
 	const liveRef = useRef<HTMLCanvasElement>(null);
 	const penMarkRef = useRef<HTMLImageElement>(null);
@@ -412,6 +413,7 @@ export function BoardView({
 
 	useEffect(() => {
 		const bg = bgRef.current;
+		const cards = cardsRef.current;
 		const committed = committedRef.current;
 		const live = liveRef.current;
 		const penMark = penMarkRef.current;
@@ -434,6 +436,7 @@ export function BoardView({
 			images,
 			undefined,
 			bg,
+			cards,
 		);
 		canvas.ink = (c) => displayColor(c, currentTheme());
 		rendererRef.current = canvas;
@@ -625,6 +628,7 @@ export function BoardView({
 			setMarquee: (rect) => canvas.setMarquee(rect),
 			setLasso: (path) => canvas.setLasso(path),
 			setHover: (el) => canvas.setHover(el),
+			setCards: (source) => canvas.setCards(source),
 		};
 		const controller = new Controller(
 			board,
@@ -1492,6 +1496,7 @@ export function BoardView({
 		const canvas = rendererRef.current;
 		if (!canvas) return;
 		canvas.background = background;
+		canvas.theme = theme;
 		canvas.gridColor =
 			getComputedStyle(document.documentElement)
 				.getPropertyValue("--grid")
@@ -1793,6 +1798,7 @@ export function BoardView({
 			<div class="board-bg" data-background={background} />
 			<canvas id="bg" ref={bgRef} />
 			<BrandLink />
+			<canvas id="cards" ref={cardsRef} />
 			<canvas id="board" ref={committedRef} />
 			<canvas id="live" ref={liveRef} />
 			{loading && <BoardLoader state={loading} />}
@@ -1967,6 +1973,7 @@ export function BoardView({
 					onAdd={() => ctl.current?.addToTask()}
 					onRelease={() => ctl.current?.leaveTask()}
 					onPrompt={(on) => ctl.current?.setPrompt(on)}
+					onCard={(card) => ctl.current?.setCard(card)}
 				/>
 			)}
 			<img

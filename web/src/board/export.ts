@@ -1,7 +1,9 @@
 import { type Background, drawBackground } from "./background";
 import type { Stroke } from "./board";
 import { paintElements } from "./canvas-renderer";
+import { paintCards } from "./card";
 import type { ImageCache } from "./image-cache";
+import { cardsOf, tasksOf } from "./tasks";
 import { type Rect, Viewport } from "./viewport";
 
 /** The longest side a picture may have, in pixels (bigger canvases fail on tablets). */
@@ -84,6 +86,7 @@ export function renderRegion(
 		-region.minX * scale,
 		-region.minY * scale,
 	);
+	paintCards(ctx, cardsOf(tasksOf(strokes)), region, scale, "light");
 	paintElements(ctx, strokes, region, images, options.placeholders);
 	return canvas;
 }

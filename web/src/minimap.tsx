@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Stroke } from "./board/board";
 import { paintElements } from "./board/canvas-renderer";
+import { paintCards } from "./board/card";
 import {
 	centreOn,
 	contentBounds,
@@ -9,7 +10,9 @@ import {
 	mapFit,
 	toMap,
 } from "./board/minimap";
+import { cardsOf, tasksOf } from "./board/tasks";
 import type { Viewport } from "./board/viewport";
+import { currentTheme } from "./theme";
 
 /** The size of the map in px. */
 const MAP_W = 260;
@@ -130,6 +133,13 @@ export function Minimap({
 				octx.translate(fit.offX, fit.offY);
 				octx.scale(fit.scale, fit.scale);
 				octx.translate(-fit.minX, -fit.minY);
+				paintCards(
+					octx,
+					cardsOf(tasksOf(strokes)),
+					ALL,
+					fit.scale,
+					currentTheme(),
+				);
 				paintElements(octx, sample, ALL, null, true, {
 					ink,
 					minWidth: 1.2 / fit.scale,

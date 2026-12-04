@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { exportSize } from "./export";
+import { describe, expect, it, vi } from "vitest";
+import { exportSize, renderRegion } from "./export";
 
 describe("exportSize", () => {
 	it("doubles a small region for a sharp picture", () => {
@@ -29,5 +29,64 @@ describe("exportSize for a small picture (R-052)", () => {
 		const s = exportSize({ minX: 0, minY: 0, maxX: 100, maxY: 50 }, 320, 1);
 		expect(s.scale).toBe(1);
 		expect(s.width).toBe(100);
+	});
+});
+
+describe("renderRegion", () => {
+	it("paints the card of a task under its elements (R-152)", () => {
+		const fills: unknown[] = [];
+		const state: Record<string | symbol, unknown> = {};
+		const ctx: unknown = new Proxy(state, {
+			get: (t, k) =>
+				k in t
+					? t[k]
+					: k === "fill" || k === "stroke"
+						? () => fills.push(k === "fill" ? t.fillStyle : t.strokeStyle)
+						: () => ctx,
+			set: (t, k, v) => {
+				t[k] = v;
+				return true;
+			},
+		});
+		const spy = vi
+			.spyOn(HTMLCanvasElement.prototype, "getContext")
+			.mockReturnValue(ctx as never);
+		vi.stubGlobal(
+			"Path2D",
+			class {
+				moveTo() {}
+				lineTo() {}
+				quadraticCurveTo() {}
+				bezierCurveTo() {}
+				arc() {}
+				rect() {}
+				closePath() {}
+			},
+		);
+		renderRegion(
+			[
+				{
+					id: "a",
+					authorId: "u",
+					color: "#123456",
+					size: 2,
+					z: 1,
+					task: "t",
+					card: "blue.plain",
+					points: [
+						[10, 10, 0.5],
+						[50, 50, 0.5],
+					],
+				},
+			],
+			{ minX: 0, minY: 0, maxX: 100, maxY: 100 },
+			"plain",
+			null,
+		);
+		const card = fills.indexOf("#e3efff");
+		expect(card).toBeGreaterThanOrEqual(0);
+		expect(card).toBeLessThan(fills.indexOf("#123456"));
+		spy.mockRestore();
+		vi.unstubAllGlobals();
 	});
 });

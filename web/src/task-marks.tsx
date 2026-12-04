@@ -1,9 +1,21 @@
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
+import {
+	CARD_COLORS,
+	CARD_FILL,
+	CARD_PAD,
+	CARD_PATTERNS,
+	type CardColor,
+	type CardLook,
+	type CardPattern,
+} from "./board/card";
 import type { Task, TaskActions } from "./board/tasks";
 import type { Viewport } from "./board/viewport";
+import { useTheme } from "./theme";
 
 /** Room (screen px) between a task and its dashed frame. */
 const FRAME_PAD = 10;
+/** Room (screen px) between the edge of a card and the frame round it. */
+const CARD_GAP = 4;
 /**
  * Where the number sits from the frame's top left corner (screen px): above it like a tab, clear
  * of the handles of a selection.
@@ -50,8 +62,10 @@ export function TaskMarks({
 					y0 > innerHeight + OFFSCREEN
 				)
 					return null;
-				const left = x0 - FRAME_PAD;
-				const top = y0 - FRAME_PAD;
+				// Round a card the frame goes just outside its edge.
+				const pad = t.card ? CARD_PAD * viewport.scale + CARD_GAP : FRAME_PAD;
+				const left = x0 - pad;
+				const top = y0 - pad;
 				const framed =
 					flash === t.id ||
 					(active && hovered === t.id) ||
@@ -65,8 +79,8 @@ export function TaskMarks({
 								style={{
 									left: `${left}px`,
 									top: `${top}px`,
-									width: `${x1 - x0 + 2 * FRAME_PAD}px`,
-									height: `${y1 - y0 + 2 * FRAME_PAD}px`,
+									width: `${x1 - x0 + 2 * pad}px`,
+									height: `${y1 - y0 + 2 * pad}px`,
 								}}
 							/>
 						)}
@@ -96,12 +110,79 @@ export function TaskMarks({
 	);
 }
 
+const COLOR_NAMES: Record<CardColor, string> = {
+	white: "Białe tło",
+	yellow: "Żółte tło",
+	blue: "Niebieskie tło",
+	green: "Zielone tło",
+	pink: "Różowe tło",
+	violet: "Fioletowe tło",
+};
+const PATTERN_NAMES: Record<CardPattern, string> = {
+	plain: "Gładkie",
+	grid: "Kratka",
+	lines: "Linie",
+	dots: "Kropki",
+};
+
+/** The colour and the pattern of a task's card (R-152); picking one keeps the other. */
+function CardChoices({
+	card,
+	onCard,
+}: {
+	card: CardLook | null;
+	onCard: (card: CardLook | null) => void;
+}) {
+	const theme = useTheme();
+	return (
+		<fieldset class="task-card-panel" aria-label="Tło zadania">
+			<div class="task-card-row">
+				<button
+					type="button"
+					class="task-swatch"
+					aria-label="Bez tła"
+					title="Bez tła"
+					aria-pressed={!card}
+					onClick={() => onCard(null)}
+				>
+					∅
+				</button>
+				{CARD_COLORS.map((color) => (
+					<button
+						key={color}
+						type="button"
+						class="task-swatch"
+						aria-label={COLOR_NAMES[color]}
+						title={COLOR_NAMES[color]}
+						aria-pressed={card?.color === color}
+						style={{ "--swatch": CARD_FILL[theme][color] }}
+						onClick={() => onCard({ color, pattern: card?.pattern ?? "plain" })}
+					/>
+				))}
+			</div>
+			<div class="task-card-row">
+				{CARD_PATTERNS.map((pattern) => (
+					<button
+						key={pattern}
+						type="button"
+						aria-pressed={card?.pattern === pattern}
+						onClick={() => onCard({ color: card?.color ?? "white", pattern })}
+					>
+						{PATTERN_NAMES[pattern]}
+					</button>
+				))}
+			</div>
+		</fieldset>
+	);
+}
+
 interface BarProps {
 	actions: TaskActions;
 	onCreate: () => void;
 	onAdd: () => void;
 	onRelease: () => void;
 	onPrompt: (on: boolean) => void;
+	onCard: (card: CardLook | null) => void;
 }
 
 /** What can be done with the tasks of the selection, at the bottom of the screen (R-150). */
@@ -111,8 +192,14 @@ export function TaskBar({
 	onAdd,
 	onRelease,
 	onPrompt,
+	onCard,
 }: BarProps) {
-	const { create, addTo, release, prompt } = actions;
+	const { create, addTo, release, prompt, card } = actions;
+	const [choosing, setChoosing] = useState(false);
+	const whole = card !== undefined;
+	useEffect(() => {
+		if (!whole) setChoosing(false);
+	}, [whole]);
 	if (!create && !addTo && !release) return null;
 	return (
 		<div class="task-bar" role="toolbar" aria-label="Zadanie">
@@ -131,11 +218,21 @@ export function TaskBar({
 					{prompt ? "To polecenie" : "To nie polecenie"}
 				</button>
 			)}
+			{whole && (
+				<button
+					type="button"
+					aria-expanded={choosing}
+					onClick={() => setChoosing(!choosing)}
+				>
+					Tło
+				</button>
+			)}
 			{release && (
 				<button type="button" onClick={onRelease}>
 					{release === "dissolve" ? "Rozgrupuj" : "Wyjmij z zadania"}
 				</button>
 			)}
+			{choosing && whole && <CardChoices card={card} onCard={onCard} />}
 		</div>
 	);
 }

@@ -1,8 +1,10 @@
 import { type Background, drawBackground } from "../board/background";
 import type { Stroke } from "../board/board";
 import { paintElements } from "../board/canvas-renderer";
+import { paintCards } from "../board/card";
 import type { ImageCache } from "../board/image-cache";
 import type { LaserLine } from "../board/laser";
+import { cardsOf, tasksOf } from "../board/tasks";
 import { Viewport } from "../board/viewport";
 import { cursorColor } from "../cursor-colors";
 import { displayColor } from "../theme";
@@ -79,6 +81,7 @@ export function paintFrame(
 		ink: (c: string) => displayColor(c, theme),
 		minWidth: MIN_LINE_PX / scale,
 	};
+	paintCards(ctx, cardsOf(tasksOf(st.strokes)), region, scale, theme);
 	paintElements(ctx, st.strokes, region, images, false, look);
 	paintElements(ctx, st.live, region, images, false, look);
 	paintLasers(ctx, st.lasers, scale);
