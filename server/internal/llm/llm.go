@@ -268,6 +268,16 @@ type StatusError struct {
 
 func (e *StatusError) Error() string { return fmt.Sprintf("provider status %d: %s", e.Code, e.Body) }
 
+const fakeDrawing = "**Atrapa modelu.** Parabola $y = x^2 - 5x + 6$ ma miejsca zerowe $x_1 = 2$ i $x_2 = 3$, a wierzchołek $W(2{,}5;\\ -0{,}25)$.\n\n" +
+	"```inkroom\n" + `{"type": "plot", "x": [-1, 6], "y": [-2, 5], "card": "white.grid", "fns": [{"f": "x^2 - 5x + 6", "label": "f"}], "points": [{"at": [2, 0], "label": "x_1"}, {"at": [3, 0], "label": "x_2"}, {"at": [2.5, -0.25], "label": "W"}], "lines": [{"x": 2.5}]}` + "\n```\n\n" +
+	"Trójkąt prostokątny z wysokością:\n\n```inkroom\n" +
+	`{"type": "figure", "w": 100, "h": 60, "items": [{"poly": [[10, 55], [90, 55], [30, 5]], "labels": ["A", "B", "C"]}, {"seg": [[30, 5], [30, 55]], "dash": true}, {"angle": {"at": [30, 55], "from": [90, 55], "to": [30, 5]}, "right": true}, {"dim": [[10, 55], [90, 55]], "label": "8\\,\\text{cm}"}, {"arrow": [[60, 15], [33, 30]], "color": "red"}, {"label": "h", "at": [33, 30]}]}` +
+	"\n```\n\nSkróć: $\\frac{\\cancel{2}x}{\\cancel{2}} = \\boxed{x}$"
+
+const fakeMarks = "**Atrapa modelu.** Pierwsze kroki są dobre, błąd jest w środku.\n\n```inkroom\n" +
+	`{"type": "marks", "on": "task", "items": [{"check": [900, 150]}, {"circle": [300, 400, 700, 600], "note": "tu błąd"}, {"underline": [100, 800, 900, 850]}]}` +
+	"\n```"
+
 // Fake answers without any model, for local testing: it costs nothing.
 type Fake struct{ Delay time.Duration }
 
@@ -277,6 +287,15 @@ func (f Fake) Stream(ctx context.Context, req Request, onDelta func(string)) (Us
 	// A free question (R-151): the model names the style it picked, as a real one is told to.
 	if n := len(req.Messages); n > 0 && strings.Contains(req.Messages[n-1].Text, "Styl: wybierz sam") {
 		answer = "[styl: teoria]\n**Atrapa modelu, czysta teoria.** Wyróżnik $\\Delta = b^2-4ac$ mówi, ile pierwiastków ma równanie kwadratowe."
+	}
+	// Drawings (R-157), so they can be looked at without a model.
+	if n := len(req.Messages); n > 0 {
+		switch last := req.Messages[n-1].Text; {
+		case strings.Contains(last, "Styl: Rysunek"):
+			answer = fakeDrawing
+		case strings.Contains(last, "Styl: Ocena ostra"):
+			answer = fakeMarks
+		}
 	}
 	// With the calc tool (R-154) it asks for one calculation, then answers from its result.
 	if len(req.Tools) > 0 && !req.NoTools && len(req.Messages) > 0 && req.Messages[len(req.Messages)-1].Role != "tool" {

@@ -194,6 +194,8 @@ var migrations = []migration{
 	stmt(aiSchema),
 	// The calculations behind an AI chat answer, as JSON (R-154, ADR 0053).
 	stmt("ALTER TABLE ai_messages ADD COLUMN calc TEXT NOT NULL DEFAULT ''"),
+	// Where the picture of an AI thread was taken, for marks on the student's work (R-157).
+	stmt("ALTER TABLE ai_threads ADD COLUMN place TEXT NOT NULL DEFAULT ''"),
 }
 
 func addGoogleSub(tx *sql.Tx) error {

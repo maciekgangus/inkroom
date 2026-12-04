@@ -300,9 +300,11 @@ func (s *Store) SetAIEnabled(boardID string, userID int64) error {
 // AIThread is one task discussed with the model. Image is the picture of the selection.
 type AIThread struct {
 	ID, BoardID, Status, Author, Task, Error, Mime string
-	Image                                          []byte
-	CreatedAt                                      time.Time
-	Messages                                       []AIMessage
+	// Place is where the picture was taken on the board, as the client sent it (R-154).
+	Place     string
+	Image     []byte
+	CreatedAt time.Time
+	Messages  []AIMessage
 }
 
 // AIMessage is a question ("user") or an answer ("assistant") in a thread.
@@ -320,8 +322,8 @@ func (s *Store) CreateAIThread(t AIThread, keep int) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec("INSERT INTO ai_threads (id, board_id, status, author, task, mime, image, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-		t.ID, t.BoardID, t.Status, t.Author, t.Task, t.Mime, t.Image, unix(t.CreatedAt)); err != nil {
+	if _, err := tx.Exec("INSERT INTO ai_threads (id, board_id, status, author, task, mime, image, place, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		t.ID, t.BoardID, t.Status, t.Author, t.Task, t.Mime, t.Image, t.Place, unix(t.CreatedAt)); err != nil {
 		return err
 	}
 	if _, err := tx.Exec("DELETE FROM ai_threads WHERE board_id = ?1 AND id NOT IN (SELECT id FROM ai_threads WHERE board_id = ?1 ORDER BY created_at DESC, rowid DESC LIMIT ?2)",
@@ -353,8 +355,8 @@ func (s *Store) DeleteAIThread(boardID, id string) error {
 func (s *Store) AIThread(boardID, id string) (AIThread, error) {
 	t := AIThread{ID: id, BoardID: boardID}
 	var created int64
-	err := s.db.QueryRow("SELECT status, author, task, error, mime, image, created_at FROM ai_threads WHERE board_id = ? AND id = ?", boardID, id).
-		Scan(&t.Status, &t.Author, &t.Task, &t.Error, &t.Mime, &t.Image, &created)
+	err := s.db.QueryRow("SELECT status, author, task, error, mime, image, place, created_at FROM ai_threads WHERE board_id = ? AND id = ?", boardID, id).
+		Scan(&t.Status, &t.Author, &t.Task, &t.Error, &t.Mime, &t.Image, &t.Place, &created)
 	if err != nil {
 		return AIThread{}, notFound(err)
 	}
@@ -365,7 +367,7 @@ func (s *Store) AIThread(boardID, id string) (AIThread, error) {
 
 // AIThreads lists a board's threads, oldest first, with messages and without pictures.
 func (s *Store) AIThreads(boardID string) ([]AIThread, error) {
-	rows, err := s.db.Query("SELECT id, status, author, task, error, created_at FROM ai_threads WHERE board_id = ? ORDER BY created_at, rowid", boardID)
+	rows, err := s.db.Query("SELECT id, status, author, task, error, place, created_at FROM ai_threads WHERE board_id = ? ORDER BY created_at, rowid", boardID)
 	if err != nil {
 		return nil, err
 	}
@@ -373,7 +375,7 @@ func (s *Store) AIThreads(boardID string) ([]AIThread, error) {
 	for rows.Next() {
 		t := AIThread{BoardID: boardID}
 		var created int64
-		if err := rows.Scan(&t.ID, &t.Status, &t.Author, &t.Task, &t.Error, &created); err != nil {
+		if err := rows.Scan(&t.ID, &t.Status, &t.Author, &t.Task, &t.Error, &t.Place, &created); err != nil {
 			rows.Close()
 			return nil, err
 		}

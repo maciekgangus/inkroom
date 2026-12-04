@@ -203,11 +203,15 @@ type chatThreadJSON struct {
 	Author   string            `json:"author"`
 	Task     string            `json:"task"`
 	Error    string            `json:"error,omitempty"`
+	Place    json.RawMessage   `json:"place,omitempty"`
 	Messages []chatMessageJSON `json:"messages"`
 }
 
 func threadJSON(t store.AIThread) chatThreadJSON {
 	out := chatThreadJSON{ID: t.ID, Status: t.Status, Author: t.Author, Task: t.Task, Error: t.Error, Messages: []chatMessageJSON{}}
+	if t.Place != "" {
+		out.Place = json.RawMessage(t.Place)
+	}
 	for _, m := range t.Messages {
 		msg := chatMessageJSON{m.ID, m.Role, m.Mode, m.Author, m.Text, m.Status, m.Err, nil}
 		if m.Calc != "" {
@@ -606,9 +610,10 @@ func (a *app) newThread(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Image  string `json:"image"`
-		Author string `json:"author"`
-		Better bool   `json:"better"`
+		Image  string          `json:"image"`
+		Author string          `json:"author"`
+		Better bool            `json:"better"`
+		Place  json.RawMessage `json:"place"`
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, maxChatImage*4/3+maxBodyBytes)).Decode(&body) != nil {
 		writeError(w, http.StatusBadRequest, "Obraz jest za duży albo żądanie jest nieprawidłowe")
@@ -627,7 +632,7 @@ func (a *app) newThread(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t := store.AIThread{ID: newBoardID(), BoardID: b.ID, Status: store.AIThreadReading,
-		Author: chatAuthor(c, body.Author), Image: img, Mime: mime, CreatedAt: time.Now()}
+		Author: chatAuthor(c, body.Author), Image: img, Mime: mime, Place: cleanPlace(body.Place), CreatedAt: time.Now()}
 	if err := a.st.CreateAIThread(t, maxChatThreads); err != nil {
 		_ = a.st.SettleAICall(callID, 0, 0, 0)
 		writeError(w, http.StatusInternalServerError, "Błąd serwera")

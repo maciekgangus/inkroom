@@ -11,6 +11,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -576,5 +577,67 @@ func TestChatWithoutCalcOffersNoTool(t *testing.T) {
 	}
 	if len(m.calls[0].Tools) != 0 {
 		t.Fatal("reading never calculates")
+	}
+}
+
+func TestChatThreadKeepsWhereItsPictureWas(t *testing.T) {
+	srv, _, _, owner, id := chatBoard(t)
+	base := "/api/boards/" + id + "/chat/threads"
+	place := `{"x":10,"y":-20.5,"w":300,"h":150,"task":"t1","ref":{"id":"e1","x":12,"y":-18}}`
+	r := call(t, srv, "POST", base, `{"image":"`+pngData(t, 4, 2)+`","place":`+place+`}`, &owner)
+	if r.StatusCode != http.StatusAccepted {
+		t.Fatalf("new thread: %d", r.StatusCode)
+	}
+	want := map[string]any{"x": 10.0, "y": -20.5, "w": 300.0, "h": 150.0, "task": "t1",
+		"ref": map[string]any{"id": "e1", "x": 12.0, "y": -18.0}}
+	if got := decode(t, r)["place"]; !reflect.DeepEqual(got, want) {
+		t.Fatalf("place in the answer: %v", got)
+	}
+	th := waitThread(t, srv, id, &owner, isDraft)
+	if !reflect.DeepEqual(th["place"], want) {
+		t.Fatalf("place in the list: %v", th["place"])
+	}
+}
+
+func TestChatThreadWithoutAGoodPlaceHasNone(t *testing.T) {
+	srv, _, _, owner, id := chatBoard(t)
+	base := "/api/boards/" + id + "/chat/threads"
+	for _, place := range []string{
+		`{"x":0,"y":0,"w":-5,"h":10}`,
+		`{"x":0,"y":0,"w":5,"h":10,"task":"` + strings.Repeat("a", 200) + `"}`,
+		`"text"`,
+		`{"x":1e300,"y":0,"w":5,"h":10}`,
+	} {
+		r := call(t, srv, "POST", base, `{"image":"`+pngData(t, 4, 2)+`","place":`+place+`}`, &owner)
+		if r.StatusCode != http.StatusAccepted {
+			t.Fatalf("%s: %d", place, r.StatusCode)
+		}
+		if got, ok := decode(t, r)["place"]; ok {
+			t.Fatalf("%s kept as %v", place, got)
+		}
+	}
+}
+
+func TestChatTellsTheModelHowToDraw(t *testing.T) {
+	srv, _, m, owner, id := chatBoard(t)
+	base := "/api/boards/" + id + "/chat/threads"
+	tid := decode(t, call(t, srv, "POST", base, `{"image":"`+pngData(t, 4, 2)+`"}`, &owner))["id"].(string)
+	waitThread(t, srv, id, &owner, isDraft)
+	if got := status(call(t, srv, "PUT", base+"/"+tid, `{"task":"Narysuj $y=x^2$"}`, &owner)); got != http.StatusNoContent {
+		t.Fatalf("confirm: %d", got)
+	}
+	if got := status(call(t, srv, "POST", base+"/"+tid+"/messages", `{"mode":"draw"}`, &owner)); got != http.StatusAccepted {
+		t.Fatalf("draw: %d", got)
+	}
+	waitThread(t, srv, id, &owner, func(th map[string]any) bool {
+		l, _ := th["messages"].([]any)
+		return len(l) == 2 && l[1].(map[string]any)["status"] == "done"
+	})
+	req := m.calls[1]
+	if !strings.Contains(req.System, "```inkroom") || !strings.Contains(req.System, `"type": "plot"`) {
+		t.Fatalf("no drawing guide in the instructions: %q", req.System)
+	}
+	if last := req.Messages[len(req.Messages)-1].Text; !strings.Contains(last, "Styl: Rysunek") {
+		t.Fatalf("draw request: %q", last)
 	}
 }
