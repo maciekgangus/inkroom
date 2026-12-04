@@ -11,6 +11,7 @@ import type { Stroke } from "./board";
 import { intersects, strokeBounds } from "./bounds";
 import { type Card, cardRect, paintCards } from "./card";
 import type { Renderer } from "./controller";
+import { MARK_PX, layoutOf as marksLayout } from "./fig-marks";
 import { planeFrame, sampleFn } from "./functions";
 import type { ImageCache } from "./image-cache";
 import { imageRect } from "./image-geometry";
@@ -707,6 +708,46 @@ function drawText(
 	}
 }
 
+/** The points, letters and segments of a figure (R-157), in board space: letters stay upright. */
+function drawMarks(
+	ctx: CanvasRenderingContext2D,
+	s: Stroke,
+	color: string,
+): void {
+	if (!s.marks?.length) return;
+	const { points, segments } = marksLayout(s);
+	const width = Math.max(1.5, s.size * 0.75);
+	ctx.save();
+	if (s.opacity !== undefined) ctx.globalAlpha = s.opacity;
+	ctx.lineCap = "round";
+	ctx.lineWidth = width;
+	ctx.font = textFont(MARK_PX);
+	ctx.textAlign = "center";
+	ctx.textBaseline = "middle";
+	for (const g of segments) {
+		ctx.strokeStyle = g.color ?? color;
+		ctx.setLineDash(g.dashed ? [width * 3, width * 2.5] : []);
+		ctx.beginPath();
+		ctx.moveTo(g.a[0], g.a[1]);
+		ctx.lineTo(g.b[0], g.b[1]);
+		ctx.stroke();
+		if (g.label) {
+			ctx.fillStyle = g.color ?? color;
+			ctx.fillText(g.label, g.labelAt[0], g.labelAt[1]);
+		}
+	}
+	for (const q of points) {
+		ctx.fillStyle = q.color ?? color;
+		if (!q.fixed) {
+			ctx.beginPath();
+			ctx.arc(q.pos[0], q.pos[1], Math.max(3, s.size * 0.9), 0, 2 * Math.PI);
+			ctx.fill();
+		}
+		if (q.name) ctx.fillText(q.name, q.labelAt[0], q.labelAt[1]);
+	}
+	ctx.restore();
+}
+
 /** Draws one element in `color` (and `fill`, for shapes); `path` is its (cached) path, unused for text. */
 function drawElement(
 	ctx: CanvasRenderingContext2D,
@@ -772,6 +813,7 @@ function drawElement(
 			}
 		}
 	});
+	drawMarks(ctx, s, color);
 }
 
 interface Cached {

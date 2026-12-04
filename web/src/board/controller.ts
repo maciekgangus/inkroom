@@ -1346,10 +1346,13 @@ export class Controller {
 		return hit?.kind === "space" ? hit.id : null;
 	}
 
-	/** The 3D sheet being turned (R-132): selected alone, it glows without its frame meanwhile. */
+	/**
+	 * The element in a mode of its own, a 3D sheet being turned (R-132) or a figure being drawn on
+	 * (R-157): selected alone, it glows without its frame meanwhile.
+	 */
 	private orbiting: string | null = null;
 
-	/** Tells which 3D sheet is being turned (null when none), so its frame is put away. */
+	/** Tells which element is in such a mode (null when none), so its frame is put away. */
 	setOrbiting(id: string | null): void {
 		this.orbiting = id;
 		this.showFrame();
@@ -1637,12 +1640,12 @@ export class Controller {
 		const lone = els.length === 1 && els[0].kind === "line";
 		this.renderer.setEndpoints?.(lone ? lineEnds(els[0]) : null);
 		this.renderer.setAdjust?.(this.adjustAt(els));
-		this.renderer.setVertices?.(this.vertexDots(els));
 		// A plane in graph mode glows but has no frame: a drag on it moves its graph (R-126); a 3D
-		// sheet being turned glows without its frame too (R-132).
+		// sheet being turned (R-132) and a figure being drawn on (R-157) glow without theirs too.
 		const bare =
 			els.length === 1 &&
 			(els[0].id === this.graph || els[0].id === this.orbiting);
+		this.renderer.setVertices?.(bare ? null : this.vertexDots(els));
 		this.renderer.setSelection?.(bare ? null : this.frameFor(els, rot));
 	}
 

@@ -1,8 +1,8 @@
 import { intersects, strokeBounds } from "./bounds";
+import type { Mark } from "./fig-marks";
 import type { PlaneFn } from "./functions";
 import { packStroke, pointCount } from "./points";
 import type { SpaceCam, SpaceSolid } from "./space";
-import type { Mark } from "./fig-marks";
 import type { Con } from "./space-cons";
 import { cellSpan, SpatialIndex } from "./spatial-index";
 import type { Rect } from "./viewport";

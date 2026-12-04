@@ -225,7 +225,10 @@ describe("marks follow their figure", () => {
 			[1, 1],
 			[0.5, 1],
 		];
-		expect(named({ ...marked, kind: "parallelogram", verts })[0]).toEqual(["M", [280, 280]]);
+		expect(named({ ...marked, kind: "parallelogram", verts })[0]).toEqual([
+			"M",
+			[280, 280],
+		]);
 	});
 
 	test("the box of the element makes room for the letters", () => {
