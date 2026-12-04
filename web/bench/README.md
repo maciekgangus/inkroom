@@ -61,3 +61,18 @@ pamięci kresek**: do porównań służy pamięć prywatna renderera (tabela „
 Kolumna „4 retained beyond the parsed strokes” wychodzi ujemna (surowe punkty zmierzone osobno w pustej
 karcie są zwykłymi tablicami, a w aplikacji ich już nie ma). Wyniki po zmianie:
 `bench/results/memory-2026-11-21-after-3-packed-points.md`.
+
+## Płynność przesuwania oddalonej tablicy (R-043)
+
+`npm run bench:pan` (domyślnie `BENCH_SIZES=5000,20000`, `BENCH_SCALES=0.1,0.25`) zasiewa tablice tak samo jak
+benchmark pamięci, otwiera każdą oddaloną i mierzy czasy klatek narzędziem rączki: jedno długie przeciągnięcie
+(120 klatek) i sześć krótkich (po 20 klatek, 400 ms przerwy, widok zdąży się zatrzymać). `BENCH_OUT=<ścieżka>`
+zapisuje wynik do `<ścieżka>.md` i `.json`. Chromium bez GPU, więc liczby służą do porównań przed i po.
+
+## Pierwsze wczytanie tablicy (R-144)
+
+`npm run bench:load` (domyślnie `BENCH_SIZES=5000,20000`, `BENCH_THROTTLE=1,4`) zasiewa tablice tak samo jak
+benchmark pamięci i otwiera każdą oddaloną (skala 0,1) w świeżym Chromium, także z procesorem spowolnionym
+4× (przybliżenie telefonu). Podaje oś czasu wczytania (połączenie, pierwsza i ostatnia porcja migawki, tablica
+gotowa, pierwszy obraz), rozmiar migawki i funkcje, które zajęły najwięcej CPU. `BENCH_OUT=<ścieżka>` zapisuje
+wynik do `<ścieżka>.md`. Zminifikowane nazwy funkcji tłumaczy sourcemapa (`npx vite build --sourcemap`).

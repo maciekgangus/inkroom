@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openBoard } from "./helpers";
+import { ink, inkIn, openBoard, pen } from "./helpers";
 
 test.beforeEach(async ({ page }) => {
 	await openBoard(page);
@@ -83,4 +83,79 @@ test("1 to 3 pick the quick colours, and 4 the colour kept in the fourth slot (R
 			"aria-pressed",
 			"true",
 		);
+});
+
+test.describe("Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z on the board (R-008, R-030)", () => {
+	test("Ctrl+Y redoes undone strokes alongside Ctrl+Shift+Z", async ({
+		page,
+	}) => {
+		await pen(page, [200, 350], [500, 350]);
+		await pen(page, [200, 500], [500, 500]);
+		await expect.poll(() => inkIn(page, 180, 320, 340, 60)).toBeGreaterThan(0);
+		await expect.poll(() => inkIn(page, 180, 470, 340, 60)).toBeGreaterThan(0);
+
+		await page.keyboard.press("Control+z");
+		await expect.poll(() => inkIn(page, 180, 470, 340, 60)).toBe(0);
+		await expect.poll(() => inkIn(page, 180, 320, 340, 60)).toBeGreaterThan(0);
+
+		await page.keyboard.press("Control+z");
+		await expect.poll(() => ink(page)).toBe(0);
+
+		await page.keyboard.press("Control+y");
+		await expect.poll(() => inkIn(page, 180, 320, 340, 60)).toBeGreaterThan(0);
+		expect(await inkIn(page, 180, 470, 340, 60)).toBe(0);
+
+		await page.keyboard.press("Control+y");
+		await expect.poll(() => inkIn(page, 180, 470, 340, 60)).toBeGreaterThan(0);
+
+		await page.keyboard.press("Control+z");
+		await expect.poll(() => inkIn(page, 180, 470, 340, 60)).toBe(0);
+
+		await page.keyboard.press("Control+Shift+Z");
+		await expect.poll(() => inkIn(page, 180, 470, 340, 60)).toBeGreaterThan(0);
+	});
+
+	test("Ctrl+Y does nothing after a new stroke cleared redo history and keeps the page open", async ({
+		page,
+	}) => {
+		await pen(page, [200, 350], [500, 350]);
+		await expect.poll(() => inkIn(page, 180, 320, 340, 60)).toBeGreaterThan(0);
+
+		await page.keyboard.press("Control+z");
+		await expect.poll(() => ink(page)).toBe(0);
+
+		await pen(page, [200, 500], [500, 500]);
+		await expect.poll(() => inkIn(page, 180, 470, 340, 60)).toBeGreaterThan(0);
+
+		const url = page.url();
+		await page.keyboard.press("Control+y");
+		await page.keyboard.press("Control+y");
+		await page.waitForTimeout(100);
+
+		expect(page.url()).toBe(url);
+		expect(await inkIn(page, 180, 320, 340, 60)).toBe(0);
+		expect(await inkIn(page, 180, 470, 340, 60)).toBeGreaterThan(0);
+	});
+
+	test("Ctrl+Y while typing in a text field does not redo board strokes", async ({
+		page,
+	}) => {
+		await pen(page, [200, 500], [500, 500]);
+		await expect.poll(() => ink(page)).toBeGreaterThan(0);
+
+		await page.keyboard.press("Control+z");
+		await expect.poll(() => ink(page)).toBe(0);
+
+		await page.locator("[aria-label='text']").click();
+		await page.mouse.click(250, 380);
+		const field = page.locator("textarea.text-editor");
+		await expect(field).toBeVisible();
+		await expect(field).toBeFocused();
+
+		await page.keyboard.type("hello");
+		await page.keyboard.press("Control+y");
+		await page.waitForTimeout(100);
+
+		expect(await ink(page)).toBe(0);
+	});
 });

@@ -117,6 +117,21 @@ describe("TextEditor", () => {
 		expect(onCommit).not.toHaveBeenCalled();
 	});
 
+	test("Enter during IME composition does not commit point text", () => {
+		field().value = "nihongo";
+		for (const init of [{ isComposing: true }, { keyCode: 229 }]) {
+			const e = new KeyboardEvent("keydown", {
+				key: "Enter",
+				bubbles: true,
+				cancelable: true,
+				...init,
+			});
+			field().dispatchEvent(e);
+			expect(e.defaultPrevented).toBe(false);
+		}
+		expect(onCommit).not.toHaveBeenCalled();
+	});
+
 	describe("as an area (R-044)", () => {
 		const mountArea = async (props: Record<string, unknown> = {}) => {
 			onCommit = vi.fn();
@@ -279,5 +294,37 @@ describe("TextEditor", () => {
 			});
 			expect(onResize).not.toHaveBeenCalled();
 		});
+	});
+});
+
+describe("TextEditor of a text at a point", () => {
+	test("tells that its field may have changed size when a line is added", async () => {
+		const root = document.createElement("div");
+		document.body.append(root);
+		const onResize = vi.fn();
+		await act(async () => {
+			render(
+				<TextEditor
+					x={0}
+					y={0}
+					fontSize={30}
+					color="#111"
+					initialText="one"
+					onResize={onResize}
+					onCommit={vi.fn()}
+					onCancel={vi.fn()}
+				/>,
+				root,
+			);
+		});
+		const field = root.querySelector("textarea") as HTMLTextAreaElement;
+		field.value = "one\ntwo";
+		await act(async () => {
+			field.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		expect(field.rows).toBe(2);
+		expect(onResize).toHaveBeenCalled();
+		render(null, root);
+		root.remove();
 	});
 });

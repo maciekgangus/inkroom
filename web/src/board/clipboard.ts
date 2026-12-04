@@ -1,11 +1,16 @@
 import type { ElementKind, Point, Stroke } from "./board";
 import { sanitizeFns } from "./functions";
+import { VIEW_LIMIT } from "./plane-view";
+import { camOf, sanitizeSolids } from "./space";
 
 /** The format of the system clipboard text: plain JSON, so other tools can read and write it. */
 const CLIPBOARD_VERSION = 1;
 /** Refuses a clipboard with more elements than this (a mistake or an attack, not a drawing). */
 const MAX_ELEMENTS = 5000;
 const MAX_POINTS = 200_000;
+/** Longest text one element may carry, and all texts of one clipboard together, in characters. */
+const MAX_TEXT = 20_000;
+const MAX_TEXT_TOTAL = 200_000;
 
 /** An element as it travels in the clipboard: without what belongs to a board and an author. */
 export type ClipElement = Omit<Stroke, "id" | "authorId" | "z">;
@@ -54,6 +59,7 @@ const KINDS: ElementKind[] = [
 	"parabola",
 	"axes",
 	"plane",
+	"space",
 	"text",
 	"image",
 ];
@@ -100,7 +106,7 @@ function cleanElement(raw: unknown): ClipElement | null {
 		out.kind = raw.kind as ElementKind;
 	}
 	if (raw.text !== undefined) {
-		if (typeof raw.text !== "string") return null;
+		if (typeof raw.text !== "string" || raw.text.length > MAX_TEXT) return null;
 		out.text = raw.text;
 	}
 	if (raw.src !== undefined) {
@@ -144,6 +150,31 @@ function cleanElement(raw: unknown): ClipElement | null {
 	if (raw.showAxes !== undefined) {
 		if (typeof raw.showAxes !== "boolean") return null;
 		out.showAxes = raw.showAxes;
+	}
+	if (raw.view !== undefined) {
+		const v = raw.view;
+		if (
+			!Array.isArray(v) ||
+			v.length !== 2 ||
+			!v.every((n) => isNum(n) && Math.abs(n) <= VIEW_LIMIT)
+		)
+			return null;
+		out.view = [v[0], v[1]];
+	}
+	// A 3D sheet's own settings (R-132): its view, its solids and its switches.
+	if (raw.cam !== undefined) {
+		if (!isObject(raw.cam)) return null;
+		out.cam = camOf(raw.cam);
+	}
+	if (raw.solids !== undefined) {
+		const solids = sanitizeSolids(raw.solids);
+		if (!solids) return null;
+		out.solids = solids;
+	}
+	for (const key of ["labels", "hidden", "faces"] as const) {
+		if (raw[key] === undefined) continue;
+		if (typeof raw[key] !== "boolean") return null;
+		if (raw[key] === false) out[key] = false;
 	}
 	if (raw.verts !== undefined) {
 		const v = raw.verts;
@@ -193,11 +224,14 @@ export function parseClipboard(text: string): ParsedClip | null {
 	if (json.elements.length > MAX_ELEMENTS) return null;
 	const elements: ClipElement[] = [];
 	let points = 0;
+	let chars = 0;
 	for (const raw of json.elements) {
 		const el = cleanElement(raw);
 		if (!el) continue;
 		points += el.points.length;
 		if (points > MAX_POINTS) return null;
+		chars += el.text?.length ?? 0;
+		if (chars > MAX_TEXT_TOTAL) return null;
 		elements.push(el);
 	}
 	return elements.length > 0 ? { board: json.board, elements } : null;

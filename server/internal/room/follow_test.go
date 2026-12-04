@@ -149,7 +149,7 @@ func TestInvalidFollowAndViewAreRejected(t *testing.T) {
 func last(t *testing.T, c *Client, kind string) map[string]any {
 	t.Helper()
 	var got map[string]any
-	for len(c.Send) > 0 {
+	for len(c.send) > 0 {
 		if m := recv(t, c); m["t"] == kind {
 			got = m
 		}
@@ -291,7 +291,7 @@ func TestViewsAreLimitedToAboutTwentyPerSecond(t *testing.T) {
 	_ = r.Handle(b, []byte(v)) // too soon
 	now = now.Add(60 * time.Millisecond)
 	_ = r.Handle(b, []byte(v))
-	if n := len(a.Send); n != 2 {
+	if n := len(a.send); n != 2 {
 		t.Fatalf("%d views reached the follower, want 2", n)
 	}
 }

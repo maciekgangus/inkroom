@@ -171,14 +171,18 @@ export interface Frame {
 	uy: number;
 }
 
-/** The frame of a plane's sheet (its origin is the middle) for a cell of `cell` board units. */
+/**
+ * The frame of a plane's sheet for a cell of `cell` board units; its origin is the middle, or
+ * away from it when the view shows another point of the plane there (R-126).
+ */
 export function planeFrame(
 	look: { x0: number; y0: number; w: number; h: number },
 	cell: number,
+	view: [number, number] = [0, 0],
 ): Frame {
 	return {
-		cx: look.x0 + look.w / 2,
-		cy: look.y0 + look.h / 2,
+		cx: look.x0 + look.w / 2 - view[0] * cell,
+		cy: look.y0 + look.h / 2 + view[1] * cell,
 		x0: look.x0,
 		y0: look.y0,
 		x1: look.x0 + look.w,
@@ -236,78 +240,6 @@ const MINUS = "−";
 function num(n: number): string {
 	const s = String(Math.round(n * 1e6) / 1e6);
 	return s.startsWith("-") ? MINUS + s.slice(1) : s;
-}
-
-/** A sum of terms `[coefficient, what it multiplies]`, without the zero ones: "2x − 1". */
-function sum(terms: [number, string][]): string {
-	let out = "";
-	for (const [c, what] of terms) {
-		if (c === 0) continue;
-		const abs = Math.abs(c);
-		const body = what && abs === 1 ? what : num(abs) + what;
-		if (!out) out = (c < 0 ? MINUS : "") + body;
-		else out += ` ${c < 0 ? MINUS : "+"} ${body}`;
-	}
-	return out || "0";
-}
-
-/** The formula of a function with its coefficients, as "y = 2x − 1". */
-export function fnLabel(f: PlaneFn): string {
-	const [a, b, c, d] = f.c;
-	const lead = (k: number): string =>
-		k === 1 ? "" : k === -1 ? MINUS : num(k);
-	const shift = (x: string, p: number): string =>
-		p === 0 ? x : `(${x} ${p < 0 ? "+" : MINUS} ${num(Math.abs(p))})`;
-	const plus = (q: number): string =>
-		q === 0 ? "" : ` ${q < 0 ? MINUS : "+"} ${num(Math.abs(q))}`;
-	switch (f.k) {
-		case "linear":
-			return `y = ${sum([
-				[a, "x"],
-				[b, ""],
-			])}`;
-		case "quad":
-			return f.canon
-				? `y = ${lead(a)}${shift("x", b)}²${plus(c)}`
-				: `y = ${sum([
-						[a, "x²"],
-						[b, "x"],
-						[c, ""],
-					])}`;
-		case "cubic":
-			return `y = ${sum([
-				[a, "x³"],
-				[b, "x²"],
-				[c, "x"],
-				[d, ""],
-			])}`;
-		case "abs":
-			return `y = ${lead(a)}|${sum([
-				[1, "x"],
-				[-b, ""],
-			])}|${plus(c)}`;
-		case "exp":
-			return `y = ${a === 1 ? "" : `${num(a)}·`}${num(b)}ˣ`;
-		case "log":
-			return `y = ${a === 1 ? "" : `${num(a)}·`}log_${num(b)}(x)`;
-		case "sqrt":
-			return `y = ${lead(a)}√(${sum([
-				[1, "x"],
-				[-b, ""],
-			])})${plus(c)}`;
-		case "hom":
-			return `y = ${num(a)}/(${sum([
-				[1, "x"],
-				[-b, ""],
-			])})${plus(c)}`;
-		default: {
-			const name = f.k === "tan" ? "tg" : f.k;
-			return `y = ${lead(a)}${name}(${sum([
-				[b, "x"],
-				[c, ""],
-			])})${plus(d)}`;
-		}
-	}
 }
 
 /**

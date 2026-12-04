@@ -92,6 +92,7 @@ var adminRoutes = []struct{ method, path string }{
 	{"GET", "/api/admin/feedback"},
 	{"POST", "/api/admin/feedback/1/read"},
 	{"DELETE", "/api/admin/feedback/1"},
+	{"POST", "/api/admin/users/1/teacher"},
 }
 
 func TestAdminIsHiddenUntilConfigured(t *testing.T) {
@@ -208,6 +209,14 @@ func TestAdminChangesNeedTheRequestHeader(t *testing.T) {
 	}
 	if all, _ := e.app.st.ListFeedback(1); len(all) != 1 || all[0].Read {
 		t.Fatal("the note was changed")
+	}
+	register(t, e.srv, "ann@example.com")
+	uid := userID(t, e, "ann-user")
+	if resp, _ := e.do(t, "POST", "/api/admin/users/"+strconv.FormatInt(uid, 10)+"/teacher", tok, false, `{"teacher":true}`); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("set teacher without the header = %d, want 403", resp.StatusCode)
+	}
+	if u, err := e.app.st.UserByID(uid); err != nil || u.Teacher {
+		t.Fatalf("teacher changed without the header: %+v, %v", u, err)
 	}
 }
 

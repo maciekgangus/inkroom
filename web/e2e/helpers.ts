@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 /** The account the e2e server is started with (SEED_USER_EMAIL and SEED_USER_PASSWORD). */
 export const E2E_LOGIN = {
@@ -67,7 +67,7 @@ const isChromium = (page: Page) =>
 
 /**
  * Chromium takes real input events through the DevTools protocol; WebKit has no such thing for
- * pens and several fingers, so there the same pointer events are dispatched on the board itself
+ * pens and several fingers, so there (and for a flick) the same pointer events are dispatched on the board itself
  * (with pointer capture, which only a real pointer can take, switched off).
  */
 async function pointers(
@@ -75,8 +75,13 @@ async function pointers(
 	pointerType: "pen" | "touch",
 	from: Pt[],
 	to: Pt[],
+	flick = false,
 ): Promise<void> {
-	if (isChromium(page)) {
+	// Unless it is a flick, the hand stops before it lets go, so the view does not glide (R-143).
+	const rest = flick ? 0 : 100;
+	// A flick is timed in the page itself: through DevTools a busy machine can hold the lift back
+	// long enough to read as a hand that stopped.
+	if (isChromium(page) && !flick) {
 		const cdp = await page.context().newCDPSession(page);
 		const at = (t: number) =>
 			from.map((f, id) => {
@@ -93,6 +98,7 @@ async function pointers(
 					type: "touchMove",
 					touchPoints: at(i / STEPS),
 				});
+			if (rest) await page.waitForTimeout(rest);
 			await cdp.send("Input.dispatchTouchEvent", {
 				type: "touchEnd",
 				touchPoints: [],
@@ -118,7 +124,7 @@ async function pointers(
 		return;
 	}
 	await page.evaluate(
-		async ({ pointerType, from, to, steps }) => {
+		async ({ pointerType, from, to, steps, rest }) => {
 			const live = document.querySelector("canvas#live") as HTMLCanvasElement;
 			live.setPointerCapture = () => {};
 			const fire = (
@@ -158,11 +164,12 @@ async function pointers(
 				});
 				await frame();
 			}
+			await new Promise((r) => setTimeout(r, rest));
 			from.forEach((_, id) => {
 				fire("pointerup", id, ...at(id, 1), false);
 			});
 		},
-		{ pointerType, from, to, steps: STEPS },
+		{ pointerType, from, to, steps: STEPS, rest },
 	);
 }
 
@@ -170,9 +177,12 @@ async function pointers(
 export const pen = (page: Page, from: Pt, to: Pt) =>
 	pointers(page, "pen", [from], [to]);
 
-/** One or more fingers moving together from `from` to `to` (one point per finger). */
-export const fingers = (page: Page, from: Pt[], to: Pt[]) =>
-	pointers(page, "touch", from, to);
+/**
+ * One or more fingers moving together from `from` to `to` (one point per finger). They stop
+ * before lifting, unless `flick`: then they lift in motion and the view glides on (R-143).
+ */
+export const fingers = (page: Page, from: Pt[], to: Pt[], flick = false) =>
+	pointers(page, "touch", from, to, flick);
 
 /**
  * How many dark pixels the board canvas has: a coordinate plane is an opaque sheet, so painted
@@ -190,3 +200,51 @@ export const darkInk = (page: Page) =>
 				dark++;
 		return dark;
 	});
+
+/** Count painted pixels on `canvas#bg` inside a CSS pixel rectangle. */
+export const bgInkIn = (
+	page: Page,
+	x: number,
+	y: number,
+	w: number,
+	h: number,
+) =>
+	page.evaluate(
+		([x, y, w, h]) => {
+			const c = document.querySelector<HTMLCanvasElement>("canvas#bg");
+			const ctx = c?.getContext("2d");
+			if (!c || !ctx || c.width === 0 || c.height === 0) return 0;
+			const r = c.getBoundingClientRect();
+			if (r.width === 0 || r.height === 0) return 0;
+			const kx = c.width / r.width;
+			const ky = c.height / r.height;
+			const d = ctx.getImageData(
+				Math.max(0, Math.floor((x - r.left) * kx)),
+				Math.max(0, Math.floor((y - r.top) * ky)),
+				Math.max(1, Math.floor(w * kx)),
+				Math.max(1, Math.floor(h * ky)),
+			).data;
+			let painted = 0;
+			for (let i = 3; i < d.length; i += 4) if (d[i]) painted++;
+			return painted;
+		},
+		[x, y, w, h],
+	);
+
+/** Assert all 4 corners of the viewport on `canvas#bg` contain painted pattern pixels. */
+export async function expectFullScreenBg(page: Page): Promise<void> {
+	const { w, h } = await page.evaluate(() => ({
+		w: window.innerWidth,
+		h: window.innerHeight,
+	}));
+	const box = 96;
+	const corners: [number, number][] = [
+		[4, 4],
+		[w - box - 4, 4],
+		[4, h - box - 4],
+		[w - box - 4, h - box - 4],
+	];
+	for (const [cx, cy] of corners) {
+		await expect.poll(() => bgInkIn(page, cx, cy, box, box)).toBeGreaterThan(0);
+	}
+}

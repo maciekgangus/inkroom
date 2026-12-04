@@ -4,6 +4,7 @@ import type { BoardFolder, BoardMarker, BoardSummary, OrgColor } from "./api";
 import * as api from "./api";
 import { ORG_COLORS } from "./board-organize";
 import { Icon } from "./icon";
+import { plural } from "./plural";
 
 const FOCUSABLE =
 	'button:not(:disabled), input:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])';
@@ -291,17 +292,6 @@ export function FolderDialog({
 	);
 }
 
-function boardsCountText(n: number): string {
-	if (n === 0) return "0 tablic";
-	if (n === 1) return "1 tablica";
-	const mod10 = n % 10;
-	const mod100 = n % 100;
-	if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
-		return `${n} tablice`;
-	}
-	return `${n} tablic`;
-}
-
 /** Dialog for creating, renaming, recoloring, and safely deleting labels (R-121). */
 export function MarkersDialog({
 	markers,
@@ -480,6 +470,7 @@ export function MarkersDialog({
 														maxLength={48}
 														onInput={(e) => setEditName(e.currentTarget.value)}
 														onKeyDown={(e) => {
+															if (e.isComposing || e.keyCode === 229) return;
 															if (e.key === "Enter") {
 																e.preventDefault();
 																void saveEdit(m.id);
@@ -512,7 +503,7 @@ export function MarkersDialog({
 												<span class="org-hint muted">
 													Usunąć „{m.name}”?{" "}
 													{count > 0
-														? `Zdejmie etykietę z ${boardsCountText(count)}.`
+														? `Zdejmie etykietę z ${plural(count, "tablica", "tablice", "tablic")}.`
 														: ""}
 												</span>
 												<div class="row">
@@ -826,6 +817,7 @@ export function BoardOrganizeDialog({
 									value={newFolderName}
 									onInput={(e) => setNewFolderName(e.currentTarget.value)}
 									onKeyDown={(e) => {
+										if (e.isComposing || e.keyCode === 229) return;
 										if (e.key === "Enter") {
 											e.preventDefault();
 											void quickCreateFolder();
@@ -902,6 +894,7 @@ export function BoardOrganizeDialog({
 									value={newMarkerName}
 									onInput={(e) => setNewMarkerName(e.currentTarget.value)}
 									onKeyDown={(e) => {
+										if (e.isComposing || e.keyCode === 229) return;
 										if (e.key === "Enter") {
 											e.preventDefault();
 											void quickCreateMarker();
@@ -976,6 +969,7 @@ export function BoardOrganizeDialog({
 
 				<div class="org-dialog-foot">
 					<span class="muted org-privacy-inline">
+						<Icon name="lock" />
 						Widoczne tylko dla Ciebie
 					</span>
 					<span class="org-spacer" />

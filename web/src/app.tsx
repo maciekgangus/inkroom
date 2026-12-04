@@ -2,10 +2,11 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import { syncAccountShortcuts } from "./account-shortcuts";
 import * as api from "./api";
 import { AuthForms, RegisterPage } from "./auth-forms";
-import { BoardView, newId } from "./board-view";
-import { CalendarPage } from "./calendar-page";
+import { BoardView } from "./board-view";
+import { CalendarApp } from "./calendar/calendar-app";
 import { FeedbackButton } from "./feedback-button";
 import { ADMIN_NAME, isReservedName } from "./names";
+import { newId } from "./new-id";
 import { Panel } from "./panel";
 import { RenderPage } from "./replay/render-page";
 import { ReplayView } from "./replay/replay-view";
@@ -87,7 +88,7 @@ export function App({
 			) : path === REGISTER_PATH ? (
 				<RegisterPage navigate={navigate} />
 			) : path === CALENDAR_PATH ? (
-				<CalendarPage navigate={navigate} />
+				<Calendar navigate={navigate} />
 			) : (
 				<Home navigate={navigate} search={search} />
 			)}
@@ -122,6 +123,19 @@ function useAccount(key?: string) {
 	return [account, setAccount] as const;
 }
 
+/** The calendar is for teachers only (R-135): anyone else is sent home. */
+function Calendar({ navigate }: { navigate: (to: string) => void }) {
+	const [account] = useAccount();
+	const denied = account !== undefined && !account?.teacher;
+
+	useEffect(() => {
+		if (denied) navigate("/");
+	}, [denied]);
+
+	if (!account?.teacher) return null;
+	return <CalendarApp navigate={navigate} />;
+}
+
 function Home({
 	navigate,
 	search,
@@ -148,6 +162,7 @@ function Home({
 			navigate={navigate}
 			onLogout={() => setAccount(null)}
 			onAccount={setAccount}
+			openAccount={new URLSearchParams(search).has("konto")}
 		/>
 	);
 }
@@ -185,7 +200,7 @@ function BoardPage({
 	const name = ticket ? ADMIN_NAME : account ? account.username : guestName;
 	const connect = useMemo(() => {
 		const scheme = location.protocol === "https:" ? "wss" : "ws";
-		const url = `${scheme}://${location.host}/ws/${id}?name=${encodeURIComponent(name ?? "")}&id=${encodeURIComponent(authorId)}${ticket ? `&admin=${encodeURIComponent(ticket)}` : ""}`;
+		const url = `${scheme}://${location.host}/ws/${id}?name=${encodeURIComponent(name ?? "")}&id=${encodeURIComponent(authorId)}${ticket ? `&admin=${encodeURIComponent(ticket)}` : ""}&chunks=1`;
 		return () => createSocket(url);
 	}, [id, name, authorId, ticket, createSocket]);
 
@@ -193,13 +208,15 @@ function BoardPage({
 	if (!info) {
 		return (
 			<main class="center">
-				<h1>Nie ma takiej tablicy</h1>
-				<p class="muted">
-					Link jest nieprawidłowy albo tablica została usunięta.
-				</p>
-				<a class="nav-link" href="/">
-					Przejdź do strony głównej
-				</a>
+				<div class="center-card">
+					<h1>Nie ma takiej tablicy</h1>
+					<p class="muted">
+						Link jest nieprawidłowy albo tablica została usunięta.
+					</p>
+					<a class="nav-link" href="/">
+						Przejdź do strony głównej
+					</a>
+				</div>
 			</main>
 		);
 	}
@@ -225,6 +242,9 @@ function BoardPage({
 			owner={info.owner}
 			onOwnershipLost={() =>
 				setInfo((cur) => (cur ? { ...cur, owner: false } : cur))
+			}
+			onOwnerChange={(owner) =>
+				setInfo((cur) => (cur ? { ...cur, owner } : cur))
 			}
 			onCopy={info.owner ? () => api.copyBoard(id) : undefined}
 			onSetBackground={info.owner ? (b) => api.setBackground(id, b) : undefined}
@@ -252,7 +272,17 @@ function NamePrompt({ onSubmit }: { onSubmit: (name: string) => void }) {
 				}}
 			>
 				<h1>Jak masz na imię?</h1>
-				<input name="name" placeholder="Imię" maxLength={40} />
+				<label class="visually-hidden" htmlFor="guest-name">
+					Imię
+				</label>
+				<input
+					id="guest-name"
+					name="name"
+					placeholder="Imię"
+					maxLength={40}
+					autoComplete="name"
+					required
+				/>
 				{refused && (
 					<p class="error" role="alert">
 						To imię jest zarezerwowane, wybierz inne.

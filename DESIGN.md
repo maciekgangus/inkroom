@@ -141,7 +141,7 @@ components:
 
 Inkroom is a desk with a sheet of paper and one pen of indigo ink. A tutor on a PC and a student on an iPad draw on the same sheet in real time, and everything around the sheet steps back so the drawing stays in front. The paper is cool, never cream. Instruments float above the sheet as small frosted islands. Colour is mostly absent: the one indigo of the brand's pen nib marks what is active, chosen or focused, and nothing else.
 
-This is an Operate surface: people come to teach and learn, not to admire the interface. Ambition shows as precision and restraint. Controls are generous targets for a finger or a stylus (40px tools, 36px on a touch screen so the rail fits; 44px fields on touch), labels are short Polish words in sentence case, and the layout changes its shape to fit the device: a wide bar on a PC, a compact bar on a smaller window, a rail down the left edge on a tablet held upright.
+This is an Operate surface: people come to teach and learn, not to admire the interface. Ambition shows as precision and restraint. Controls are comfortable targets for a finger or a stylus (36px tools on a touch screen, 32px in the tool bar under a mouse, in islands 40px thick; 44px fields on touch), labels are short Polish words in sentence case, and the layout changes its shape to fit the device: a wide bar on a PC, a compact bar on a smaller window, a rail down the left edge on a tablet held upright.
 
 Dark mode is a night desk, not an inverted page. The board turns a deep blue-black, default black ink is painted in the light violet of the logo, white ink is painted black, and the indigo lifts to a lighter tone so it still reads as the same pen.
 
@@ -238,7 +238,7 @@ Spoken in one voice: calm, precise, and easy to hit with a stylus.
 - **Shape:** gently rounded (12px), 40px tall (44px for full-width form actions).
 - **Primary:** Ink Text fill, Sheet White label, 0 14px. One per view, for the main action ("Utwórz tablicę", "Zaloguj").
 - **Secondary:** Sheet White with a Hairline border and Ink Text label; Sheet Hover on hover.
-- **Tool:** a 40px square (36px with an 18px icon on a touch screen), transparent, Icon Graphite line icon; active is Nib Indigo Soft with a Nib Indigo icon. A small corner triangle marks a tool with a list behind it.
+- **Tool:** a 40px square (36px with an 18px icon on a touch screen; in the tool bar 32px under a mouse, so the bar is 40px thick), transparent, Icon Graphite line icon; active is Nib Indigo Soft with a Nib Indigo icon. A small corner triangle marks a tool with a list behind it.
 - **Danger:** outlined in Signal Red with a red label and a red 10% tint on hover; filled red only for "Usuń na zawsze".
 - **Hover / Focus:** 120ms background change on hover; a 2px Nib Indigo outline with 2px offset on keyboard focus. Disabled is 45% opacity.
 
@@ -271,8 +271,22 @@ One quiet voice for everything that appears, never on the canvas and never in th
 - **The auth card** is the single page entrance: rise and fade, 220ms.
 - **A pressed button** gives a little (scale 0.96, 80ms), so a tap with a finger or stylus feels answered.
 - **A person joining** the board: their chip pops in once, 200ms, easing out without a bounce.
+- **The AI chat** slides 16px in from its edge while fading, 200ms (out in 160ms); what appears inside it rises 6px like a toast. Waiting is shown by opacity alone: a veil breathing over the picture being read, three grey lines pulsing in turn, the indigo caret blinking at the end of words still coming.
 - **Theme switch:** a 220ms cross-fade of the whole page (View Transitions), after the canvas has repainted.
 - Only opacity and scale move (the individual `scale` and `translate` properties), and everything is off under `prefers-reduced-motion: reduce`.
+
+### AI chat (R-145)
+A container island at the right edge (a sheet from below on a phone), frosted like the tool islands, 400px wide. Inside:
+- **Tasks and ready-made requests** are filter pills (36px, 44px on touch); the chosen task is the indigo tint. The model choice ("Normal", "Pro") is a segmented control of the same pills; next to it the asker's AI credits ("120 kredytów") in muted tabular figures, like the board's count of today's questions, which only its owner sees.
+- **Why a person cannot ask** (a guest has to log in, no credits left) is a quiet Sheet Hover card with a Hairline border under the header, muted text and a bold ink link; never red, it is not an error.
+- **Questions** are a Sheet Hover card with a Hairline border at the right; **answers** are plain text, with "Na tablicę" and "Kopiuj" as small secondary buttons under a finished one. No indigo bubble: indigo is for what is chosen.
+- **What the model read** is a Sheet Hover card, typeset (formulas by KaTeX, headings as labels), with "Popraw" (secondary) and "Zgadza się" (primary, ink). The source editor and the formula buttons speak in the formula face (Mono Means Maths).
+- **The picture** sent to the model is shown as sent, on white, even at night (dimmed to 88%): it may hold a photo of a textbook, which cannot be swapped like ink. This is the one exception to The Swap, Don't Invert Rule.
+- **Its button** on the top bar is a tool button: pressed while the chat is open, a breathing graphite bar under the icon while the model works, an ink dot when an answer waits unseen.
+- **Cutting a rectangle** for the chat dims the board outside the frame as under a dialog (40% black), the frame in indigo (it is the chosen area), with a frosted hint island and "Anuluj" at the bottom.
+
+### Formula preview (R-103)
+While the caret stands in a formula of a board text, a small island under the field shows it set as the board will draw it, in the ink of the text: frosted like the text toolbar, 12px corners, one Island shadow, rising 6px in 180ms (no motion under reduced motion). It never takes the pointer. A formula that cannot be set shows a muted line saying why ("Brakuje nawiasu }"), never red.
 
 ### Minimap
 An island with a Sheet Hover canvas inside (14px corners) showing all strokes in miniature and the visible area as a Nib Indigo frame with a soft indigo fill.

@@ -19,6 +19,53 @@ test.describe("Ctrl+C and Ctrl+V on the board (R-030, R-035)", () => {
 		await expect.poll(() => inkIn(page, 150, 200, 400, 100)).toBeGreaterThan(0);
 	});
 
+	test("the copy lands centred under the pointer, with the select tool, ready to drag (R-127)", async ({
+		page,
+	}) => {
+		await pen(page, [200, 500], [500, 500]); // 300 wide: its middle is (350, 500)
+		await page.keyboard.press("Escape"); // the select tool
+		await page.mouse.click(350, 500);
+		await page.keyboard.press("Control+c");
+		await page.keyboard.press("f"); // the pen again: the paste must hand back the select tool
+		await page.mouse.move(600, 300);
+		await page.keyboard.press("Control+v");
+		// Centred on the pointer: from 450 to 750, not starting at it (from 600 to 900).
+		await expect.poll(() => inkIn(page, 460, 290, 40, 20)).toBeGreaterThan(0);
+		// Grabbed right where it was pasted and moved down: with the pen this would draw instead.
+		await page.mouse.down();
+		await page.mouse.move(600, 350, { steps: 5 });
+		await page.mouse.move(600, 400, { steps: 5 });
+		await page.mouse.up();
+		await expect.poll(() => inkIn(page, 460, 390, 40, 20)).toBeGreaterThan(0);
+		expect(await inkIn(page, 460, 290, 40, 20)).toBe(0);
+	});
+
+	test("a picture pasted with Ctrl+V lands centred under the pointer (R-127)", async ({
+		page,
+	}) => {
+		await page.mouse.move(300, 200);
+		await page.evaluate(async () => {
+			const c = document.createElement("canvas");
+			c.width = 100;
+			c.height = 60;
+			const ctx = c.getContext("2d") as CanvasRenderingContext2D;
+			ctx.fillStyle = "#e00000";
+			ctx.fillRect(0, 0, 100, 60);
+			const blob = await new Promise<Blob>((done) =>
+				c.toBlob((b) => done(b as Blob), "image/png"),
+			);
+			const data = new DataTransfer();
+			data.items.add(new File([blob], "task.png", { type: "image/png" }));
+			document.body.dispatchEvent(
+				new ClipboardEvent("paste", { clipboardData: data, bubbles: true }),
+			);
+		});
+		await expect.poll(() => inkIn(page, 290, 190, 20, 20)).toBeGreaterThan(0);
+		// Not in the middle of the screen, where pictures used to go.
+		const mid = await page.evaluate(() => [innerWidth / 2, innerHeight / 2]);
+		expect(await inkIn(page, mid[0] - 10, mid[1] - 10, 20, 20)).toBe(0);
+	});
+
 	test("puts the board JSON on the system clipboard", async ({ page }) => {
 		await pen(page, [200, 500], [500, 500]);
 		await page.keyboard.press("Escape");

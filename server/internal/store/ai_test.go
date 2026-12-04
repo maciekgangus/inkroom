@@ -24,7 +24,7 @@ func TestAIJobLifecycle(t *testing.T) {
 		t.Fatalf("second job while running: got %v", err)
 	}
 	j, err := s.LatestAIJob("b1")
-	if err != nil || j.ID != id || j.Status != AIRunning || !j.CreatedAt.Equal(t0) {
+	if err != nil || j.ID != id || j.Status != AIJobRunning || !j.CreatedAt.Equal(t0) {
 		t.Fatalf("running job: %+v %v", j, err)
 	}
 	segs := []AISegment{
@@ -36,7 +36,7 @@ func TestAIJobLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	j, err = s.LatestAIJob("b1")
-	if err != nil || j.Status != AIDone || j.Model != "uni-mumer" || !j.FinishedAt.Equal(t0.Add(time.Minute)) {
+	if err != nil || j.Status != AIJobDone || j.Model != "uni-mumer" || !j.FinishedAt.Equal(t0.Add(time.Minute)) {
 		t.Fatalf("done job: %+v %v", j, err)
 	}
 	if len(j.Segments) != 3 || j.Segments[0].ID != "s1" || j.Segments[0].ElementIDs[1] != "e2" ||
@@ -54,7 +54,7 @@ func TestAIJobLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	j, err = s.LatestAIJob("b1")
-	if err != nil || j.ID != id2 || j.Status != AIFailed || j.Error != "segmentsvc down" || len(j.Segments) != 0 {
+	if err != nil || j.ID != id2 || j.Status != AIJobFailed || j.Error != "segmentsvc down" || len(j.Segments) != 0 {
 		t.Fatalf("failed job: %+v %v", j, err)
 	}
 	var n int
@@ -76,7 +76,7 @@ func TestFailRunningAIJobs(t *testing.T) {
 		t.Fatal(err)
 	}
 	j, err := s.LatestAIJob("b1")
-	if err != nil || j.Status != AIFailed || j.Error != "interrupted" {
+	if err != nil || j.Status != AIJobFailed || j.Error != "interrupted" {
 		t.Fatalf("got %+v %v", j, err)
 	}
 	if _, err := s.StartAIJob("b1", time.Now()); err != nil {

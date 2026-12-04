@@ -99,7 +99,7 @@ func (s *Service) Start(w http.ResponseWriter, r *http.Request) {
 		defer s.wg.Done()
 		s.run(id, b)
 	}()
-	writeJSON(w, http.StatusAccepted, map[string]any{"id": id, "status": store.AIRunning})
+	writeJSON(w, http.StatusAccepted, map[string]any{"id": id, "status": store.AIJobRunning})
 }
 
 // run analyzes the board and records the outcome of job id.

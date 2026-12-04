@@ -4,7 +4,7 @@ Własna, tania tablica interaktywna do prowadzenia korepetycji online (zamiennik
 Źródło prawdy o wymaganiach: @SPEC.md. Decyzje architektoniczne: `docs/decisions/`.
 
 ## Stan projektu
-Tablica działa na homelabie (https://inkroom.lesniakmaciek.dev, obraz z GHCR, tunel Cloudflare, kopie Litestream do R2). Stan wymagań jest w `SPEC.md` (tylko tam, nie tutaj), decyzje w `docs/decisions/`, wydania w `docs/wydawanie-wersji.md`. W toku: kalendarz zajęć (R-104 do R-109, ADR 0025, backend zmergowany, klient tymczasowy), wydajność dużych tablic (R-043), logowanie Google (R-063, czeka na test).
+Tablica działa na homelabie (https://inkroom.lesniakmaciek.dev, obraz z GHCR, tunel Cloudflare, kopie Litestream do R2). Stan wymagań jest w `SPEC.md` (tylko tam, nie tutaj), decyzje w `docs/decisions/`, wydania w `docs/wydawanie-wersji.md`. W toku: kalendarz zajęć (R-104 do R-109, ADR 0025, backend zmergowany, klient `web/src/calendar/`), wydajność dużych tablic (R-043), logowanie Google (R-063, czeka na test).
 
 ## Priorytety (w tej kolejności)
 1. Responsywność: kreska pojawia się natychmiast lokalnie, u drugiej osoby bez zauważalnego opóźnienia. Wygoda użytkownika ponad wszystko.
@@ -53,13 +53,19 @@ Praca idzie przez subagentów z `.claude/agents/`: `backend` (`server/`), `front
 - Inni agenci (Mistral Vibe, Codex, Gemini CLI) wchodzą przez `AGENTS.md` (oraz `server/AGENTS.md` i `web/AGENTS.md`), skille dostają przez dowiązania w `.agents/skills/`, a Vibe te same hooki przez `.vibe/hooks.toml`. Nowy skill, rola albo hook dopisujesz też tam.
 
 ## Kalendarz zajęć (R-104 do R-109, ADR 0025)
-Kalendarz jest w tej samej bazie SQLite i na tym samym koncie co tablice. Nie ma ról na koncie: prowadzącym jest ten, kto tworzy zajęcie. Moduły są rozdzielone w kodzie, nie w sieci.
+Kalendarz jest w tej samej bazie SQLite i na tym samym koncie co tablice. Widzi go tylko konto z rolą „Nauczyciel” (R-135, ADR 0041; rolę nadaje panel administratora). W obrębie zajęcia prowadzącym jest ten, kto je tworzy. Moduły są rozdzielone w kodzie, nie w sieci.
 - `server/internal/calendar/series.go`: rozwija regułę serii na zajęcia (strefa IANA, godzina trzyma się po zmianie czasu, najwyżej 200).
 - `server/internal/store/calendar.go`: tabele `lessons`, `lesson_series`, `unavailability`, `lesson_requests`. Konflikt terminu (`ErrConflict`) sprawdza się w tej samej transakcji co zapis; zajęcia odwołane nie blokują terminu.
 - `server/cmd/server/lessons.go`: API (`/api/calendar`, `/api/lessons`, `/api/series`, `/api/unavailability`, `/api/requests`). Zmienia i usuwa tylko prowadzący, prośbę o zmianę terminu składa każda strona.
-- Klient: `web/src/calendar-page.tsx` (trasa `/calendar`) to tymczasowa, goła strona, żeby backend dało się obejrzeć. Klient kalendarza będzie pisany od nowa po projekcie graficznym, więc **nie piszemy do niego testów** do tego czasu; testy Go backendu kalendarza są obowiązkowe (zasada 4).
+- Klient: moduł `web/src/calendar/` (trasa `/calendar`, R-136, ADR 0042): widoki miesiąc, tydzień, dzień i lista; logika dat i siatki w `grid.ts`. Ma testy vitest i e2e jak reszta klienta.
+- `server/internal/mail` i `server/cmd/server/lessonmail.go`: e-maile o zajęciach przez Resend, przypomnienia na dobę przed, wyłączanie w oknie „Konto” (R-137, ADR 0043).
+- `server/internal/ical` i `server/cmd/server/feed.go`: subskrypcja kalendarza w telefonie, tajny link `/cal/<token>.ics` z okna „Konto” (R-138, ADR 0044).
 - Migracje dopisuje się wyłącznie na końcu listy `migrations` w `store.go`.
-- Ekorepetycje (stary projekt w Pythonie) są poza repozytorium, w `~/ekorepetycje-wzor`, tylko jako wzór funkcji. Strona główna, kontakt, czat AI, AWS i Terraform są poza zakresem (R-109).
+- Ekorepetycje (stary projekt w Pythonie) są poza repozytorium, w `~/ekorepetycje-wzor`, tylko jako wzór funkcji. Strona główna, kontakt, AWS i Terraform są poza zakresem (R-109).
+
+## Czat AI nad fragmentem tablicy (R-145, R-146, ADR 0049)
+- Serwer: `server/internal/llm` (dostawca zgodny z API OpenAI, atrapa `AI_PROVIDER=fake`), `server/cmd/server/aichat.go`, `server/internal/store/aichat.go` (wątki i twarde limity: koszt rezerwowany przed każdym wywołaniem). Bez `AI_API_KEY` czat jest wyłączony.
+- Klient: moduł `web/src/chat/` (panel ładowany leniwie, wzory KaTeX).
 
 ## graphify
 

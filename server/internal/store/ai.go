@@ -7,9 +7,9 @@ import (
 
 // Status of an AI analysis job (R-124, ADR 0034).
 const (
-	AIRunning = "running"
-	AIDone    = "done"
-	AIFailed  = "failed"
+	AIJobRunning = "running"
+	AIJobDone    = "done"
+	AIJobFailed  = "failed"
 )
 
 const aiSchema = `
@@ -70,7 +70,7 @@ func (s *Store) StartAIJob(boardID string, at time.Time) (int64, error) {
 	}
 	defer tx.Rollback()
 	var running int
-	if err := tx.QueryRow("SELECT COUNT(*) FROM ai_jobs WHERE board_id = ? AND status = ?", boardID, AIRunning).Scan(&running); err != nil {
+	if err := tx.QueryRow("SELECT COUNT(*) FROM ai_jobs WHERE board_id = ? AND status = ?", boardID, AIJobRunning).Scan(&running); err != nil {
 		return 0, err
 	}
 	if running > 0 {
@@ -79,7 +79,7 @@ func (s *Store) StartAIJob(boardID string, at time.Time) (int64, error) {
 	if _, err := tx.Exec("DELETE FROM ai_jobs WHERE board_id = ?", boardID); err != nil {
 		return 0, err
 	}
-	res, err := tx.Exec("INSERT INTO ai_jobs (board_id, status, created_at) VALUES (?, ?, ?)", boardID, AIRunning, unix(at))
+	res, err := tx.Exec("INSERT INTO ai_jobs (board_id, status, created_at) VALUES (?, ?, ?)", boardID, AIJobRunning, unix(at))
 	if err != nil {
 		return 0, err
 	}
@@ -108,7 +108,7 @@ func (s *Store) FinishAIJob(id int64, model string, segs []AISegment, at time.Ti
 			return err
 		}
 	}
-	res, err := tx.Exec("UPDATE ai_jobs SET status = ?, model = ?, finished_at = ? WHERE id = ?", AIDone, model, unix(at), id)
+	res, err := tx.Exec("UPDATE ai_jobs SET status = ?, model = ?, finished_at = ? WHERE id = ?", AIJobDone, model, unix(at), id)
 	if err != nil {
 		return err
 	}
@@ -120,13 +120,13 @@ func (s *Store) FinishAIJob(id int64, model string, segs []AISegment, at time.Ti
 
 // FailAIJob marks a job failed with a message for the user.
 func (s *Store) FailAIJob(id int64, msg string, at time.Time) error {
-	_, err := s.db.Exec("UPDATE ai_jobs SET status = ?, error = ?, finished_at = ? WHERE id = ?", AIFailed, msg, unix(at), id)
+	_, err := s.db.Exec("UPDATE ai_jobs SET status = ?, error = ?, finished_at = ? WHERE id = ?", AIJobFailed, msg, unix(at), id)
 	return err
 }
 
 // FailRunningAIJobs marks every running job failed; a job cannot outlive the server process.
 func (s *Store) FailRunningAIJobs(msg string, at time.Time) error {
-	_, err := s.db.Exec("UPDATE ai_jobs SET status = ?, error = ?, finished_at = ? WHERE status = ?", AIFailed, msg, unix(at), AIRunning)
+	_, err := s.db.Exec("UPDATE ai_jobs SET status = ?, error = ?, finished_at = ? WHERE status = ?", AIJobFailed, msg, unix(at), AIJobRunning)
 	return err
 }
 

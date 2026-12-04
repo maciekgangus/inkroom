@@ -24,6 +24,8 @@ const users = [
 		visited: 0,
 		lastActive: "2026-11-01T10:00:00Z",
 		bytes: 2048,
+		teacher: false,
+		aiCredits: 0,
 	},
 	{
 		id: 2,
@@ -34,6 +36,8 @@ const users = [
 		visited: 3,
 		lastActive: "2026-10-01T10:00:00Z",
 		bytes: 5 * 1024 * 1024,
+		teacher: true,
+		aiCredits: 1500,
 	},
 	{
 		id: 3,
@@ -44,6 +48,8 @@ const users = [
 		visited: 1,
 		lastActive: "2026-11-10T10:00:00Z",
 		bytes: 0,
+		teacher: false,
+		aiCredits: 20,
 	},
 ];
 const boards = [
@@ -118,6 +124,8 @@ const header = (view: string, label: string) =>
 	all<HTMLElement>(`#view-${view} th`).find(
 		(th) => th.textContent?.replace(/[▲▼]/g, "").trim() === label,
 	) as HTMLElement;
+const sortBtn = (view: string, label: string) =>
+	header(view, label).querySelector("button") as HTMLButtonElement;
 const names = (view: string, col = 0) => rows(view).map((r) => cells(r)[col]);
 const type = async (el: HTMLInputElement, value: string) => {
 	el.value = value;
@@ -164,6 +172,46 @@ describe("tabs", () => {
 		expect(q("#view-feedback").hasAttribute("hidden")).toBe(true);
 		expect(rows("users")).toHaveLength(3);
 	});
+
+	test("supports Arrow/Home/End keyboard navigation and proper tabpanel ARIA wiring", async () => {
+		await flush();
+		const tablist = q('[role="tablist"]');
+		const feedbackTab = tab("feedback");
+		const usersTab = tab("users");
+		const boardsTab = tab("boards");
+		expect(q("#view-feedback").getAttribute("role")).toBe("tabpanel");
+		expect(q("#view-feedback").getAttribute("aria-labelledby")).toBe(
+			feedbackTab.id,
+		);
+		expect(feedbackTab.getAttribute("aria-controls")).toBe("view-feedback");
+		expect(feedbackTab.getAttribute("tabindex")).toBe("0");
+		expect(usersTab.getAttribute("tabindex")).toBe("-1");
+
+		feedbackTab.focus();
+		const press = async (key: string) => {
+			tablist.dispatchEvent(
+				new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+			);
+			await flush();
+		};
+		await press("ArrowRight");
+		expect(usersTab.getAttribute("aria-selected")).toBe("true");
+		expect(usersTab.getAttribute("tabindex")).toBe("0");
+		expect(feedbackTab.getAttribute("tabindex")).toBe("-1");
+		expect(document.activeElement).toBe(usersTab);
+
+		await press("End");
+		expect(boardsTab.getAttribute("aria-selected")).toBe("true");
+		expect(document.activeElement).toBe(boardsTab);
+
+		await press("Home");
+		expect(feedbackTab.getAttribute("aria-selected")).toBe("true");
+		expect(document.activeElement).toBe(feedbackTab);
+
+		await press("ArrowLeft");
+		expect(boardsTab.getAttribute("aria-selected")).toBe("true");
+		expect(document.activeElement).toBe(boardsTab);
+	});
 });
 
 describe("users", () => {
@@ -188,29 +236,48 @@ describe("users", () => {
 	});
 
 	test("is sorted by a click on a column, and back by a second click", async () => {
-		await click(header("users", "Nazwa"));
+		const btn = sortBtn("users", "Nazwa");
+		expect(btn).not.toBeNull();
+		expect(btn.type).toBe("button");
+		expect(header("users", "Nazwa").onclick).toBeNull();
+		expect(header("users", "Nazwa").getAttribute("scope")).toBe("col");
+		expect(header("users", "Nazwa").getAttribute("aria-sort")).toBeNull();
+
+		await click(btn);
 		expect(names("users")).toEqual(["ann", "bob", "cleo"]);
 		expect(header("users", "Nazwa").getAttribute("aria-sort")).toBe(
 			"ascending",
 		);
-		await click(header("users", "Nazwa"));
+		expect(header("users", "E-mail").getAttribute("aria-sort")).toBeNull();
+		expect(
+			header("users", "Nazwa")
+				.querySelector(".arrow")
+				?.getAttribute("aria-hidden"),
+		).toBe("true");
+
+		await click(sortBtn("users", "Nazwa"));
 		expect(names("users")).toEqual(["cleo", "bob", "ann"]);
 		expect(header("users", "Nazwa").getAttribute("aria-sort")).toBe(
 			"descending",
 		);
+		expect(q("#view-users .wrap").getAttribute("tabindex")).toBe("0");
+		expect(q("#view-users .wrap").getAttribute("role")).toBe("region");
 	});
 
 	test("numbers are sorted as numbers and dates as dates", async () => {
-		await click(header("users", "Tablice"));
+		await click(sortBtn("users", "Tablice"));
 		expect(names("users")).toEqual(["cleo", "ann", "bob"]); // 2, 5, 12, not "12", "2", "5"
-		await click(header("users", "Ostatnia aktywność"));
+		await click(sortBtn("users", "Ostatnia aktywność"));
 		expect(names("users")).toEqual(["bob", "ann", "cleo"]);
-		await click(header("users", "Rozmiar"));
+		await click(sortBtn("users", "Rozmiar"));
 		expect(names("users")).toEqual(["cleo", "ann", "bob"]);
 	});
 
 	test("is searched by name and by e-mail, in any letter case", async () => {
 		const search = q<HTMLInputElement>("#view-users input[type=search]");
+		expect(search.getAttribute("autocorrect")).toBe("off");
+		expect(search.getAttribute("autocapitalize")).toBe("none");
+		expect(search.getAttribute("spellcheck")).toBe("false");
 		await type(search, "CLE");
 		expect(names("users")).toEqual(["cleo"]);
 		await type(search, "bob@exa");
@@ -283,6 +350,89 @@ describe("users", () => {
 			"ann",
 		);
 	});
+
+	test("toggles the teacher role, sorts by Nauczyciel, and keeps state on error (R-130)", async () => {
+		expect(header("users", "Nauczyciel")).toBeDefined();
+		await click(sortBtn("users", "Nauczyciel"));
+		expect(names("users")[2]).toBe("bob");
+		await click(sortBtn("users", "Nauczyciel"));
+		expect(names("users")[0]).toBe("bob");
+
+		const ann = rows("users").find((r) => r.textContent?.includes("ann@"));
+		if (!ann) throw new Error("missing ann row");
+		const toggle = ann.querySelector('[role="switch"]') as HTMLButtonElement;
+		expect(toggle).not.toBeNull();
+		expect(toggle.getAttribute("aria-checked")).toBe("false");
+		expect(toggle.getAttribute("aria-label")).toBe("Rola nauczyciela dla ann");
+		expect(toggle.textContent?.trim()).toBe("Nie");
+
+		await click(toggle);
+		const grant = calls.find(
+			(c) => c.method === "POST" && c.path === "/api/admin/users/1/teacher",
+		);
+		expect(grant?.headers["X-Admin-Request"]).toBe("1");
+		expect(grant?.body).toEqual({ teacher: true });
+		expect(toggle.getAttribute("aria-checked")).toBe("true");
+		expect(toggle.textContent?.trim()).toBe("Tak");
+
+		await click(toggle);
+		const revoke = calls
+			.filter(
+				(c) => c.method === "POST" && c.path === "/api/admin/users/1/teacher",
+			)
+			.pop();
+		expect(revoke?.body).toEqual({ teacher: false });
+		expect(toggle.getAttribute("aria-checked")).toBe("false");
+		expect(toggle.textContent?.trim()).toBe("Nie");
+
+		answers["POST /api/admin/users/1/teacher"] = () => ({
+			status: 500,
+			body: { error: "Błąd serwera" },
+		});
+		await click(toggle);
+		expect(q("#error").hasAttribute("hidden")).toBe(false);
+		expect(q("#error").textContent).toContain("Błąd serwera");
+		expect(toggle.getAttribute("aria-checked")).toBe("false");
+		expect(toggle.textContent?.trim()).toBe("Nie");
+		expect(toggle.disabled).toBe(false);
+	});
+
+	test("gives and takes AI credits, and keeps the balance on error (R-148)", async () => {
+		const ann = rows("users").find((r) => r.textContent?.includes("ann@"));
+		if (!ann) throw new Error("missing ann row");
+		const col = all("#view-users th").findIndex((th) =>
+			th.textContent?.includes("Kredyty AI"),
+		);
+		const td = () => ann.querySelectorAll("td")[col] as HTMLElement;
+		expect(td().textContent).toContain("0");
+		answers["POST /api/admin/users/1/credits"] = () => ({
+			status: 200,
+			body: { aiCredits: 1000 },
+		});
+		await click(button(td(), "Dodaj / odejmij"));
+		const input = td().querySelector("input") as HTMLInputElement;
+		expect(input.getAttribute("aria-label")).toContain("ann");
+		input.value = "1000";
+		await click(button(td(), "Zapisz"));
+		const grant = calls.find(
+			(c) => c.method === "POST" && c.path === "/api/admin/users/1/credits",
+		);
+		expect(grant?.headers["X-Admin-Request"]).toBe("1");
+		expect(grant?.body).toEqual({ amount: 1000 });
+		expect(td().textContent).toContain("1000");
+		expect(td().querySelector("input")).toBeNull();
+
+		answers["POST /api/admin/users/1/credits"] = () => ({
+			status: 400,
+			body: { error: "Saldo nie może spaść poniżej zera" },
+		});
+		await click(button(td(), "Dodaj / odejmij"));
+		(td().querySelector("input") as HTMLInputElement).value = "-5000";
+		await click(button(td(), "Zapisz"));
+		expect(q("#error").textContent).toContain("poniżej zera");
+		await click(button(td(), "Anuluj"));
+		expect(td().textContent).toContain("1000");
+	});
 });
 
 describe("boards", () => {
@@ -312,9 +462,9 @@ describe("boards", () => {
 	});
 
 	test("are sorted and searched like the users", async () => {
-		await click(header("boards", "Nazwa"));
+		await click(sortBtn("boards", "Nazwa"));
 		expect(names("boards")[0]).toBe("<img src=x onerror=window.__pwned=1>");
-		await click(header("boards", "Elementy"));
+		await click(sortBtn("boards", "Elementy"));
 		expect(names("boards")).toEqual([
 			"<img src=x onerror=window.__pwned=1>",
 			"Matma",

@@ -1,34 +1,19 @@
 import type { MenuItem } from "./context-menu";
 import { Icon } from "./icon";
 
-/** What the board menu can ask for. */
-export type BoardAction = "png-view" | "png-board" | "pdf-board";
-
 /** Where the menu should open (client pixels), taken from the button that was pressed. */
 export interface MenuAt {
 	x: number;
 	y: number;
 }
 
-/** The entries of the board menu: export (R-014) and, for the owner, a copy of the board (R-020). */
+/** The entries of the board menu: for the owner, a copy of the board (R-020) and its owners. */
 export function boardMenuItems(
-	onPick: (a: BoardAction) => void,
 	onCopy?: () => void,
 	onShortcuts?: () => void,
 	onOwners?: () => void,
 ): MenuItem[] {
 	return [
-		{ label: "PNG: widok", icon: "image", onSelect: () => onPick("png-view") },
-		{
-			label: "PNG: cała tablica",
-			icon: "image",
-			onSelect: () => onPick("png-board"),
-		},
-		{
-			label: "PDF: cała tablica",
-			icon: "download",
-			onSelect: () => onPick("pdf-board"),
-		},
 		...(onCopy
 			? [{ label: "Utwórz kopię", icon: "copy" as const, onSelect: onCopy }]
 			: []),
@@ -63,13 +48,18 @@ export function BoardMenuButton({ onOpen }: { onOpen: (at: MenuAt) => void }) {
 			type="button"
 			class="board-menu"
 			aria-label="board menu"
-			title="Pobierz tablicę"
+			title="Menu tablicy"
 			onClick={(e) => {
 				const r = e.currentTarget.getBoundingClientRect();
-				onOpen({ x: r.right - 220, y: r.bottom + 8 });
+				// In the column of a tablet held across (R-110) the menu opens beside the button.
+				onOpen(
+					e.currentTarget.closest(".l-column")
+						? { x: r.right + 8, y: r.top }
+						: { x: r.right - 220, y: r.bottom + 8 },
+				);
 			}}
 		>
-			<Icon name="download" />
+			<Icon name="more" />
 		</button>
 	);
 }

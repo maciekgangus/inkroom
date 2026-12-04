@@ -22,8 +22,28 @@ export function currentTheme(): Theme {
 	return stored() ?? system;
 }
 
+const THEME_COLORS: Record<Theme, string> = {
+	light: "#f7f7f9",
+	dark: "#0e0f13",
+};
+
+function syncThemeColorMeta(theme: Theme): void {
+	const metas = [...document.querySelectorAll('meta[name="theme-color"]')];
+	let primary = metas[0] as HTMLMetaElement | undefined;
+	if (!primary) {
+		primary = document.createElement("meta");
+		primary.name = "theme-color";
+		document.head?.append(primary);
+	}
+	for (const extra of metas.slice(1)) extra.remove();
+	primary.removeAttribute("media");
+	primary.setAttribute("content", THEME_COLORS[theme]);
+}
+
 function apply(): void {
-	document.documentElement.dataset.theme = currentTheme();
+	const theme = currentTheme();
+	document.documentElement.dataset.theme = theme;
+	syncThemeColorMeta(theme);
 	for (const fn of listeners) fn();
 }
 
@@ -56,7 +76,7 @@ export function useTheme(): Theme {
 	return currentTheme();
 }
 
-const BLACK = "#111111";
+export const BLACK = "#111111";
 const WHITE = "#ffffff";
 /** The light violet of the logo: seen on the dark board and on white pages and images alike. */
 const DARK_INK = "#8f8fff";
@@ -75,15 +95,16 @@ export function displayColor(color: string, theme: Theme): string {
 }
 
 type WithTransition = Document & {
-	startViewTransition?: (update: () => Promise<void>) => unknown;
+	startViewTransition?: (update: () => void) => unknown;
 };
 
 /**
  * Switches the theme with a short cross-fade where the browser can (View Transitions), and at
  * once where it cannot, the user asked for less motion, or the board page is shown: there the
  * transition would snapshot the two full-screen canvases, which is the lag felt on a tablet,
- * and the canvas is repainted in the new colours at once anyway. The fade waits two frames, so
- * the canvas is already painted when it starts.
+ * and the canvas is repainted in the new colours at once anyway. The update must not wait for
+ * animation frames: rendering is paused while it runs, so they never come and the browser
+ * aborts the transition only after its 4 s timeout, with the page frozen until then.
  */
 function switchTheme(theme: Theme): void {
 	const doc = document as WithTransition;
@@ -95,13 +116,7 @@ function switchTheme(theme: Theme): void {
 		setTheme(theme);
 		return;
 	}
-	doc.startViewTransition(
-		() =>
-			new Promise<void>((done) => {
-				setTheme(theme);
-				requestAnimationFrame(() => requestAnimationFrame(() => done()));
-			}),
-	);
+	doc.startViewTransition(() => setTheme(theme));
 }
 
 /** A button that switches between the light and the dark theme. */

@@ -34,6 +34,11 @@ type User struct {
 	Username string // the public name, as typed (R-053)
 	Hash     string // argon2id hash
 	Avatar   string // the picture chosen for the account (R-111); "" for the first letter
+	Teacher  bool   // records lessons and uses the calendar; set in the admin panel (R-130, R-135)
+	// NoLessonMails: the account turned the lesson notification e-mails off (R-137).
+	NoLessonMails bool
+	// CalendarFeed is the secret token of the teacher's subscribed calendar ("": off, R-138).
+	CalendarFeed string
 }
 
 // Board is a saved board.
@@ -170,6 +175,21 @@ var migrations = []migration{
 	stmt(ownersSchema),
 	// Saved contacts ("Znajomi") for user suggestions (R-123).
 	stmt(contactsSchema),
+	// The teacher role: only a teacher starts lesson recordings (R-130). Nobody has it at first.
+	stmt("ALTER TABLE users ADD COLUMN teacher INTEGER NOT NULL DEFAULT 0"),
+	// Lesson notification e-mails (R-137): an account can turn them off, and a lesson keeps the
+	// start its reminder was sent for, so moving it arms the reminder again.
+	stmt("ALTER TABLE users ADD COLUMN no_lesson_mails INTEGER NOT NULL DEFAULT 0"),
+	stmt("ALTER TABLE lessons ADD COLUMN reminded_start INTEGER NOT NULL DEFAULT 0"),
+	// The subscribed calendar feed (R-138): the secret token in its link, "" while it is off.
+	stmt("ALTER TABLE users ADD COLUMN calendar_feed TEXT NOT NULL DEFAULT ''"),
+	stmt("CREATE UNIQUE INDEX users_calendar_feed ON users(calendar_feed) WHERE calendar_feed != ''"),
+	// The 2K video of a recording, rendered when its owner asks (R-142, ADR 0046).
+	addRecordingVideo2K,
+	// The reminder sweep (every 5 min) looks only at scheduled lessons by start (R-137).
+	stmt("CREATE INDEX IF NOT EXISTS lessons_start ON lessons(start_at) WHERE status = 'scheduled'"),
+	// The AI chat over a board selection and the log of its calls (R-145, R-146, ADR 0049).
+	stmt(aiChatSchema),
 	// AI analysis of a board: the latest job and its recognized segments (R-124, ADR 0034).
 	stmt(aiSchema),
 }
@@ -285,7 +305,15 @@ func ValidBackground(v string) bool {
 
 // Open opens (creating if needed) the database at path and applies migrations.
 func Open(path string) (*Store, error) {
-	return openMigrated(path, len(migrations))
+	s, err := openMigrated(path, len(migrations))
+	if err != nil {
+		return nil, err
+	}
+	if err := s.addMissingOwners(); err != nil {
+		s.Close()
+		return nil, err
+	}
+	return s, nil
 }
 
 // openMigrated opens the database and applies the first `upTo` migrations (tests open an old one).
@@ -426,11 +454,11 @@ func (s *Store) CreateAccount(email, username, hash string) (User, error) {
 	return User{ID: id, Email: email, Username: username, Hash: hash}, nil
 }
 
-const userCols = "id, email, username, hash, avatar"
+const userCols = "id, email, username, hash, avatar, teacher, no_lesson_mails, calendar_feed"
 
 func scanUser(sc interface{ Scan(...any) error }) (User, error) {
 	var u User
-	err := sc.Scan(&u.ID, &u.Email, &u.Username, &u.Hash, &u.Avatar)
+	err := sc.Scan(&u.ID, &u.Email, &u.Username, &u.Hash, &u.Avatar, &u.Teacher, &u.NoLessonMails, &u.CalendarFeed)
 	return u, notFound(err)
 }
 
@@ -462,7 +490,7 @@ func (s *Store) CreateSession(tokenHash string, userID int64, expires time.Time)
 
 // SessionUser returns the user of a live session, or ErrNotFound if missing or expired.
 func (s *Store) SessionUser(tokenHash string, now time.Time) (User, error) {
-	return scanUser(s.db.QueryRow(`SELECT u.id, u.email, u.username, u.hash, u.avatar FROM sessions s JOIN users u ON u.id = s.user_id
+	return scanUser(s.db.QueryRow(`SELECT u.id, u.email, u.username, u.hash, u.avatar, u.teacher, u.no_lesson_mails, u.calendar_feed FROM sessions s JOIN users u ON u.id = s.user_id
 		WHERE s.token_hash = ? AND s.expires_at > ?`, tokenHash, unix(now)))
 }
 
@@ -485,11 +513,24 @@ func (s *Store) DeleteOtherSessions(userID int64, keepHash string) error {
 	return err
 }
 
+// queryRower is a database or a transaction.
+type queryRower interface {
+	QueryRow(query string, args ...any) *sql.Row
+}
+
 // boardBytes returns what a board's strokes and images take together.
-func (s *Store) boardBytes(boardID string) (int64, error) {
+func (s *Store) boardBytes(q queryRower, boardID string) (int64, error) {
 	var n int64
-	err := s.db.QueryRow(`SELECT (SELECT COALESCE(SUM(LENGTH(data)), 0) FROM strokes WHERE board_id = ?)
+	err := q.QueryRow(`SELECT (SELECT COALESCE(SUM(LENGTH(data)), 0) FROM strokes WHERE board_id = ?)
 		+ (SELECT COALESCE(SUM(LENGTH(data)), 0) FROM images WHERE board_id = ?)`, boardID, boardID).Scan(&n)
+	return n, err
+}
+
+// ImageBytes returns what a board's images take; the room adds it to its strokes so it refuses
+// strokes exactly where Apply would.
+func (s *Store) ImageBytes(boardID string) (int64, error) {
+	var n int64
+	err := s.db.QueryRow("SELECT COALESCE(SUM(LENGTH(data)), 0) FROM images WHERE board_id = ?", boardID).Scan(&n)
 	return n, err
 }
 
@@ -566,6 +607,13 @@ func (s *Store) BoardsOwnedBy(userID int64) ([]Board, error) {
 		WHERE bo.user_id = ? ORDER BY b.updated_at DESC, b.id`, userID)
 }
 
+// CountBoardsOwnedBy counts the boards a user owns (co-owned ones included).
+func (s *Store) CountBoardsOwnedBy(userID int64) (int, error) {
+	var n int
+	err := s.db.QueryRow("SELECT COUNT(*) FROM board_owners WHERE user_id = ?", userID).Scan(&n)
+	return n, err
+}
+
 // BoardsVisitedBy lists other people's boards the user opened, most recently opened first.
 func (s *Store) BoardsVisitedBy(userID int64) ([]Board, error) {
 	return s.listBoards("SELECT "+boardCols+", "+sizeCol+`, o.username FROM visits v
@@ -614,38 +662,49 @@ func (s *Store) RecordVisit(userID int64, boardID string, at time.Time) error {
 }
 
 // Apply writes a batch of stroke changes in one transaction and bumps the board's updated_at.
-// It refuses batches that would push the board past MaxBoardBytes (ErrQuota).
+// It refuses a batch that grows the board past MaxBoardBytes (ErrQuota); what the batch replaces
+// or removes is subtracted, so a batch that does not grow the board always fits.
 func (s *Store) Apply(boardID string, ops []Op, at time.Time) error {
-	var incoming int64
-	for _, op := range ops {
-		if op.Add || op.Replace {
-			incoming += int64(len(op.Data))
-		}
-	}
-	if incoming > 0 {
-		used, err := s.boardBytes(boardID)
-		if err != nil {
-			return err
-		}
-		if used+incoming > MaxBoardBytes {
-			return ErrQuota
-		}
-	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	var growth int64
 	for _, op := range ops {
-		if op.Add {
+		var had int64 // what the element takes now (0 if it is not there)
+		exists := true
+		if err := tx.QueryRow("SELECT LENGTH(data) FROM strokes WHERE board_id = ? AND id = ?", boardID, op.ID).Scan(&had); errors.Is(err, sql.ErrNoRows) {
+			exists = false
+		} else if err != nil {
+			return err
+		}
+		switch {
+		case op.Add:
+			if !exists {
+				growth += int64(len(op.Data))
+			}
 			_, err = tx.Exec("INSERT OR IGNORE INTO strokes (board_id, id, data) VALUES (?, ?, ?)", boardID, op.ID, op.Data)
-		} else if op.Replace {
+		case op.Replace:
+			if exists {
+				growth += int64(len(op.Data)) - had
+			}
 			_, err = tx.Exec("UPDATE strokes SET data = ? WHERE board_id = ? AND id = ?", op.Data, boardID, op.ID)
-		} else {
+		default:
+			growth -= had
 			_, err = tx.Exec("DELETE FROM strokes WHERE board_id = ? AND id = ?", boardID, op.ID)
 		}
 		if err != nil {
 			return err
+		}
+	}
+	if growth > 0 {
+		used, err := s.boardBytes(tx, boardID) // already with the batch
+		if err != nil {
+			return err
+		}
+		if used > MaxBoardBytes {
+			return ErrQuota
 		}
 	}
 	if _, err := tx.Exec("UPDATE boards SET updated_at = ? WHERE id = ?", unix(at), boardID); err != nil {
@@ -675,7 +734,7 @@ func (s *Store) LoadStrokes(boardID string) ([][]byte, error) {
 // SaveImage stores an image's bytes under a board. The board must exist, and the board's quota
 // must have room for the image (ErrQuota).
 func (s *Store) SaveImage(id, boardID, mime string, data []byte) error {
-	used, err := s.boardBytes(boardID)
+	used, err := s.boardBytes(s.db, boardID)
 	if err != nil {
 		return err
 	}

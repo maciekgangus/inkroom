@@ -2,20 +2,15 @@ const KEY = "inkroom.snapShapes";
 
 /**
  * Whether holding the pen straightens a stroke into a shape (R-095): what was chosen on this
- * device, else on where a stylus is the natural tool (a touch screen) and off on a computer, so
- * handwriting is not spoiled.
+ * device, else on, for everyone.
  */
 export function loadSnapShapes(): boolean {
 	try {
-		const saved = localStorage.getItem(KEY);
-		if (saved === "1") return true;
-		if (saved === "0") return false;
+		if (localStorage.getItem(KEY) === "0") return false;
 	} catch {
 		// nothing stored: the default below
 	}
-	return typeof matchMedia === "function"
-		? matchMedia("(pointer: coarse)").matches
-		: false;
+	return true;
 }
 
 /** Remembers the choice on this device. */

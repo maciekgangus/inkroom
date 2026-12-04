@@ -37,14 +37,32 @@ describe("StrokeControls (R-038)", () => {
 	describe("quick settings: the three ready widths", () => {
 		test("show the current width and set another with one click", () => {
 			expect(el("size 2")?.classList.contains("active")).toBe(true);
-			press("size 4");
-			expect(onChange).toHaveBeenCalledWith({ size: 4 });
+			press("size 8");
+			expect(onChange).toHaveBeenCalledWith({ size: 8 });
+		});
+
+		test("the pen dots stay small, so the thick one does not read as a highlighter", () => {
+			const dots = (sizes: number[]) =>
+				sizes.map((s) => {
+					const dot = el(`size ${s}`)?.querySelector(".dot") as HTMLElement;
+					expect(dot.style.height).toBe(dot.style.width);
+					return Number.parseFloat(dot.style.width);
+				});
+			const pen = dots([1, 2, 8]);
+			expect(pen).toEqual([4, 6, 10]);
+			settings.tool = "highlighter";
+			settings.size = 25;
+			mount();
+			const highlighter = dots([15, 25, 45]);
+			for (const [i, d] of pen.entries())
+				expect(d).toBeLessThan(highlighter[i]);
+			expect(pen[2]).toBeLessThanOrEqual(highlighter[0]);
 		});
 
 		test("a width set with the sliders that is not a preset marks none", () => {
 			settings.size = 17;
 			mount();
-			for (const s of [1, 2, 4])
+			for (const s of [1, 2, 8])
 				expect(el(`size ${s}`)?.classList.contains("active")).toBe(false);
 		});
 	});
@@ -63,10 +81,55 @@ describe("StrokeControls (R-038)", () => {
 			press("stroke settings");
 			expect((el("stroke width") as HTMLInputElement).value).toBe("34");
 			expect((el("stroke opacity") as HTMLInputElement).value).toBe("60");
+			expect((el("stroke width value") as HTMLInputElement).value).toBe("34");
 			const values = [...root.querySelectorAll(".stroke-popover .value")].map(
 				(v) => v.textContent,
 			);
-			expect(values).toEqual(["34 px", "60%"]);
+			expect(values).toEqual([" px", "60%"]);
+		});
+
+		test("the width can be typed: Enter sets it, in the pixels shown", () => {
+			press("stroke settings");
+			const field = el("stroke width value") as HTMLInputElement;
+			act(() => {
+				field.focus();
+				field.value = "16";
+				field.dispatchEvent(new Event("input", { bubbles: true }));
+			});
+			act(() => {
+				field.dispatchEvent(
+					new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+				);
+			});
+			expect(onChange).toHaveBeenLastCalledWith({ size: 8 });
+		});
+
+		test("typing a fractional width snaps to tenths (0.1 px) while the slider steps by 0.5 px", () => {
+			press("stroke settings");
+			expect((el("stroke width") as HTMLInputElement).step).toBe("0.5");
+			const field = el("stroke width value") as HTMLInputElement;
+			act(() => {
+				field.focus();
+				field.value = "12,34";
+				field.dispatchEvent(new Event("input", { bubbles: true }));
+			});
+			act(() => {
+				field.dispatchEvent(
+					new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+				);
+			});
+			expect(onChange).toHaveBeenLastCalledWith({ size: 6.15 });
+			expect(field.value).toBe("12.3");
+		});
+
+		test("the width can be typed in the list of the narrow bar too (R-082)", () => {
+			act(() =>
+				render(
+					<StrokeControls settings={settings} onChange={onChange} inline />,
+					root,
+				),
+			);
+			expect((el("stroke width value") as HTMLInputElement).value).toBe("4");
 		});
 
 		test("opacity is 100% when none was set", () => {
@@ -175,6 +238,42 @@ describe("StrokeControls (R-038)", () => {
 			mount();
 			press("stroke settings");
 			expect(el("snap shapes")).toBeNull();
+		});
+
+		test("the highlighter offers the switch too", () => {
+			settings.tool = "highlighter";
+			settings.size = 12;
+			mount();
+			press("stroke settings");
+			expect(el("snap shapes")).not.toBeNull();
+		});
+	});
+
+	describe("highlighter widths (R-131)", () => {
+		test("shows ready highlighter widths 15, 25 and 45 with bounded dots", () => {
+			settings.tool = "highlighter";
+			settings.size = 25;
+			mount();
+			for (const s of [1, 2, 8]) expect(el(`size ${s}`)).toBeNull();
+			expect(el("size 15")).not.toBeNull();
+			expect(el("size 25")?.classList.contains("active")).toBe(true);
+			expect(el("size 45")).not.toBeNull();
+			const dotWidth = (s: number) =>
+				(el(`size ${s}`)?.querySelector(".dot") as HTMLElement | null)?.style
+					.width;
+			expect(dotWidth(15)).toBe("10px");
+			expect(dotWidth(25)).toBe("15px");
+			expect(dotWidth(45)).toBe("20px");
+			press("size 45");
+			expect(onChange).toHaveBeenCalledWith({ size: 45 });
+		});
+
+		test("pen keeps standard widths 1, 2 and 8", () => {
+			settings.tool = "pen";
+			settings.size = 2;
+			mount();
+			for (const s of [1, 2, 8]) expect(el(`size ${s}`)).not.toBeNull();
+			for (const s of [15, 25, 45]) expect(el(`size ${s}`)).toBeNull();
 		});
 	});
 });

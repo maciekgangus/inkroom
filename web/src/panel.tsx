@@ -48,8 +48,11 @@ import { Icon, type IconName } from "./icon";
 import { Logo } from "./logo";
 import { PanelSidebar } from "./panel-sidebar";
 import { PersonPopover, type PersonPopoverAction } from "./person-popover";
+import { plural } from "./plural";
+import { forgetPreviews } from "./preview-cache";
 import { Segmented } from "./segmented";
 import { ThemeToggle } from "./theme";
+import { UpcomingLessons } from "./upcoming-lessons";
 import { versionWatch } from "./version";
 
 const VIEW_KEY = "inkroom.boardView";
@@ -153,14 +156,22 @@ interface Props {
 	onLogout: () => void;
 	/** The account changed in the account window (its picture, R-111). */
 	onAccount?: (account: Account) => void;
+	/** Open the account window at once: the "?konto" link of the lesson e-mails (R-137). */
+	openAccount?: boolean;
 }
 
 /**
  * The logged-in user's Quiet Desk home: left folder/label navigation, always-visible search,
  * folded filters/sort/grouping, calm cards with double-click rename and overflow menu, and toasts.
  */
-export function Panel({ account, navigate, onLogout, onAccount }: Props) {
-	const [accountOpen, setAccountOpen] = useState(false);
+export function Panel({
+	account,
+	navigate,
+	onLogout,
+	onAccount,
+	openAccount = false,
+}: Props) {
+	const [accountOpen, setAccountOpen] = useState(openAccount);
 	const [owned, setOwned] = useState<BoardSummary[] | null>(null);
 	const [visited, setVisited] = useState<BoardSummary[]>([]);
 	const [folders, setFolders] = useState<BoardFolder[]>([]);
@@ -374,6 +385,7 @@ export function Panel({ account, navigate, onLogout, onAccount }: Props) {
 
 	const logout = async () => {
 		await api.logout().catch(() => {});
+		forgetPreviews();
 		onLogout();
 	};
 
@@ -992,7 +1004,8 @@ export function Panel({ account, navigate, onLogout, onAccount }: Props) {
 			showToast({
 				message: `Usunięto „${contact.username}” ze znajomych`,
 				onUndo: async () => {
-					const restored = await api.addContact(contact.id);
+					// By id only people still connected qualify; the username always works.
+					const restored = await api.addContact(contact.username);
 					setContacts(restored.contacts);
 				},
 			});
@@ -1186,14 +1199,16 @@ export function Panel({ account, navigate, onLogout, onAccount }: Props) {
 				</h1>
 				<span class="row panel-header-right">
 					<span class="panel-tools">
-						<a
-							class="panel-icon-btn"
-							href="/calendar"
-							aria-label="Kalendarz"
-							title="Kalendarz"
-						>
-							<Icon name="calendar" />
-						</a>
+						{account.teacher && (
+							<a
+								class="panel-icon-btn"
+								href="/calendar"
+								aria-label="Kalendarz"
+								title="Kalendarz"
+							>
+								<Icon name="calendar" />
+							</a>
+						)}
 						<FeedbackButton />
 						<ThemeToggle />
 					</span>
@@ -1232,9 +1247,14 @@ export function Panel({ account, navigate, onLogout, onAccount }: Props) {
 			{accountOpen && (
 				<AccountDialog
 					account={account}
-					onClose={() => setAccountOpen(false)}
+					onClose={() => {
+						setAccountOpen(false);
+						// Drop "?konto" so a refresh does not open the window again.
+						if (openAccount) history.replaceState(null, "", location.pathname);
+					}}
 					onDeleted={onLogout}
 					onAvatar={(avatar) => onAccount?.({ ...account, avatar })}
+					onFeed={(calendarFeed) => onAccount?.({ ...account, calendarFeed })}
 				/>
 			)}
 			{folderDialog.open && (
@@ -1415,15 +1435,7 @@ export function Panel({ account, navigate, onLogout, onAccount }: Props) {
 						subtitleParts.push("Właściciel tablicy");
 					}
 					if (count > 0) {
-						subtitleParts.push(
-							count === 1
-								? "1 tablica"
-								: count % 10 >= 2 &&
-										count % 10 <= 4 &&
-										(count % 100 < 12 || count % 100 > 14)
-									? `${count} tablice`
-									: `${count} tablic`,
-						);
+						subtitleParts.push(plural(count, "tablica", "tablice", "tablic"));
 					}
 					const actions: PersonPopoverAction[] = [];
 					if (isFriend && existing) {
@@ -1510,11 +1522,10 @@ export function Panel({ account, navigate, onLogout, onAccount }: Props) {
 			)}
 
 			<div class="panel-shell">
-				{owned !== null && (
-					<aside class="panel-sidebar" aria-label="Foldery i etykiety">
-						<PanelSidebar {...sidebarProps} />
-					</aside>
-				)}
+				{/* The column stays while boards load, so the layout does not jump. */}
+				<aside class="panel-sidebar" aria-label="Foldery i etykiety">
+					{owned !== null && <PanelSidebar {...sidebarProps} />}
+				</aside>
 
 				<div class="panel-main">
 					<form
@@ -1540,6 +1551,8 @@ export function Panel({ account, navigate, onLogout, onAccount }: Props) {
 							{creating ? "Tworzenie…" : "Utwórz tablicę"}
 						</button>
 					</form>
+
+					{account.teacher && <UpcomingLessons navigate={navigate} />}
 
 					{/* Always-visible search + compact view/filter controls */}
 					<div class="workspace-bar">
@@ -1572,6 +1585,9 @@ export function Panel({ account, navigate, onLogout, onAccount }: Props) {
 								type="search"
 								aria-label="Szukaj tablic"
 								autoComplete="off"
+								autoCorrect="off"
+								autoCapitalize="none"
+								spellcheck={false}
 								placeholder="Szukaj tablic…"
 								value={filter.query}
 								onInput={(e) => patch({ query: e.currentTarget.value })}
@@ -1629,6 +1645,7 @@ export function Panel({ account, navigate, onLogout, onAccount }: Props) {
 								class="view-switch view-switch-segmented"
 								aria-label="Widok listy tablic"
 							>
+								<legend class="visually-hidden">Widok listy tablic</legend>
 								<button
 									type="button"
 									class="icon-btn"
@@ -1686,7 +1703,7 @@ export function Panel({ account, navigate, onLogout, onAccount }: Props) {
 
 					{/* Folded filter, sort & grouping panel */}
 					{filterOpen && (
-						<div class="filter-menu">
+						<search class="filter-menu">
 							<Segmented
 								label="Czyje"
 								value={filter.scope}
@@ -1761,7 +1778,7 @@ export function Panel({ account, navigate, onLogout, onAccount }: Props) {
 									)}
 								</div>
 							)}
-						</div>
+						</search>
 					)}
 
 					{/* Quiet, collapsed-by-default Smart Suggestions strip */}
@@ -2309,6 +2326,18 @@ function BoardRow({
 		return () => document.removeEventListener("keydown", onKey);
 	}, [renaming, board.name]);
 
+	// A menu with no room below its button (the last tile on a phone) opens upwards instead.
+	useLayoutEffect(() => {
+		const pop =
+			menuWrapRef.current?.querySelector<HTMLElement>(".card-popover");
+		if (!menuOpen || !pop) return;
+		pop.classList.remove("popover-up");
+		const r = pop.getBoundingClientRect();
+		const btn = pop.parentElement?.getBoundingClientRect();
+		if (btn && r.bottom > innerHeight - 8 && btn.top - r.height - 4 >= 8)
+			pop.classList.add("popover-up");
+	}, [menuOpen, confirming]);
+
 	useEffect(() => {
 		if (!menuOpen) return;
 		const onDown = (e: MouseEvent) => {
@@ -2397,7 +2426,8 @@ function BoardRow({
 	const copyLink = async () => {
 		setMenuOpen(false);
 		try {
-			await navigator.clipboard?.writeText(link);
+			if (!navigator.clipboard?.writeText) throw new Error("unavailable");
+			await navigator.clipboard.writeText(link);
 			onNotify?.("Skopiowano link tablicy");
 		} catch {
 			onNotify?.("Nie udało się skopiować linku");

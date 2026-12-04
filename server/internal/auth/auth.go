@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"net/mail"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -259,6 +260,7 @@ func (s *Service) Logout(w http.ResponseWriter, r *http.Request) {
 		_ = s.store.DeleteSession(hashToken(c.Value))
 	}
 	s.ClearCookie(w, r)
+	w.Header().Set("Clear-Site-Data", `"cookies", "storage"`)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -330,6 +332,39 @@ func (s *Service) recordFail(key string) {
 	s.failMu.Lock()
 	defer s.failMu.Unlock()
 	s.fails[key] = append(s.recentLocked(key), s.Now())
+	if len(s.fails) > maxFailKeys {
+		s.evictFailsLocked()
+	}
+}
+
+// maxFailKeys bounds the failed-login map: a flood of attempts for made-up names must not grow it
+// without limit (security audit 2026-12).
+const maxFailKeys = 10_000
+
+// evictFailsLocked drops the keys whose attempts have all left the window, then, if the map is
+// still over the limit, the ones silent the longest, down to 90% of it so the work is not
+// repeated on every attempt.
+func (s *Service) evictFailsLocked() {
+	cutoff := s.Now().Add(-loginWindow)
+	type last struct {
+		key string
+		at  time.Time
+	}
+	var live []last
+	for k, ts := range s.fails {
+		if at := ts[len(ts)-1]; at.After(cutoff) {
+			live = append(live, last{k, at})
+		} else {
+			delete(s.fails, k)
+		}
+	}
+	if len(s.fails) <= maxFailKeys {
+		return
+	}
+	sort.Slice(live, func(i, j int) bool { return live[i].at.Before(live[j].at) })
+	for _, l := range live[:len(live)-maxFailKeys*9/10] {
+		delete(s.fails, l.key)
+	}
 }
 
 func (s *Service) clearFails(key string) {
@@ -371,6 +406,10 @@ func normalizeEmail(raw string) (string, error) {
 	}
 	return strings.ToLower(raw), nil
 }
+
+// IsSecure says the request came over HTTPS, directly or (when proxy headers are trusted) through
+// the proxy.
+func (s *Service) IsSecure(r *http.Request) bool { return s.isSecure(r) }
 
 func (s *Service) isSecure(r *http.Request) bool {
 	return r.TLS != nil || (s.TrustProxyHeaders && strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https"))
@@ -431,7 +470,16 @@ func readCredentials(w http.ResponseWriter, r *http.Request) (credentials, bool)
 func respondUser(w http.ResponseWriter, status int, u store.User) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{"email": u.Email, "username": u.Username, "hasPassword": u.Hash != "", "avatar": u.Avatar})
+	_ = json.NewEncoder(w).Encode(map[string]any{"email": u.Email, "username": u.Username, "hasPassword": u.Hash != "", "avatar": u.Avatar, "teacher": u.Teacher, "lessonMails": !u.NoLessonMails, "calendarFeed": FeedPath(u)})
+}
+
+// FeedPath is the path of the account's subscribed calendar (R-138): "" while it is off or the
+// account is not a teacher (R-135).
+func FeedPath(u store.User) string {
+	if !u.Teacher || u.CalendarFeed == "" {
+		return ""
+	}
+	return "/cal/" + u.CalendarFeed + ".ics"
 }
 
 func fail(w http.ResponseWriter, status int, msg string) {

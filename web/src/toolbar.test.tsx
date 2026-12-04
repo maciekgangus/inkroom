@@ -4,7 +4,16 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Settings } from "./board/controller";
 import { resetExtraColor } from "./extra-color";
 import { setTheme } from "./theme";
-import { colorFor, resetToolStyles, restoreStart, sizeFor } from "./tool-style";
+import {
+	colorFor,
+	HIGHLIGHTER_DEFAULT_OPACITY,
+	HIGHLIGHTER_MORE_COLORS,
+	HIGHLIGHTER_QUICK_COLORS,
+	HIGHLIGHTER_SIZES,
+	resetToolStyles,
+	restoreStart,
+	sizeFor,
+} from "./tool-style";
 import { COLORS, MORE_COLORS, SIZES, Toolbar } from "./toolbar";
 
 describe("Toolbar", () => {
@@ -36,8 +45,8 @@ describe("Toolbar", () => {
 		expect(SIZES).toHaveLength(3);
 	});
 
-	test("the ready widths: 1, 2 and 4 px drawn, shown as 2, 4 and 8", () => {
-		expect(SIZES).toEqual([1, 2, 4]); // shown as 2, 4 and 8 px
+	test("the ready widths: 1, 2 and 8 px drawn, shown as 2, 4 and 16", () => {
+		expect(SIZES).toEqual([1, 2, 8]); // shown as 2, 4 and 16 px
 	});
 
 	test("tool buttons show an icon and a Polish tooltip instead of a text label", () => {
@@ -60,6 +69,26 @@ describe("Toolbar", () => {
 		]);
 		act(() => click("eraser"));
 		expect(pressed()).toEqual(["eraser", `size ${SIZES[1]}`]);
+	});
+
+	test("lists tools with Gumka third and Ręka fourth", () => {
+		const group = root.querySelector(".toolbar > .group");
+		const tools = group
+			? [...group.querySelectorAll("button[aria-pressed]")].map((b) =>
+					b.getAttribute("aria-label"),
+				)
+			: [];
+		expect(tools).toEqual([
+			"select",
+			"pen",
+			"eraser",
+			"pan",
+			"line",
+			"shape",
+			"plane",
+			"space",
+			"text",
+		]);
 	});
 
 	describe("extended palette", () => {
@@ -249,12 +278,15 @@ describe("Toolbar", () => {
 		expect(settings.tool).toBe("pen");
 	});
 
-	test("the hand button switches to panning", () => {
-		click("pan");
+	test("the hand and laser buttons switch tools, and picking a color returns to pen", () => {
+		act(() => click("pan"));
 		expect(settings.tool).toBe("pan");
-		click("laser");
+		act(() => click("pen")); // back to pen without opening menu
+		expect(settings.tool).toBe("pen");
+		act(() => click("pen")); // opens pen menu
+		act(() => click("pen mode laser"));
 		expect(settings.tool).toBe("laser");
-		click(`color ${COLORS[1]}`);
+		act(() => click(`color ${COLORS[1]}`));
 		expect(settings.tool).toBe("pen");
 	});
 
@@ -353,8 +385,15 @@ describe("Toolbar", () => {
 		expect(onRedo).toHaveBeenCalledOnce();
 	});
 
+	test("undo and redo buttons show their shortcuts in tooltips", () => {
+		const title = (label: string) =>
+			(root.querySelector(`[aria-label="${label}"]`) as HTMLElement).title;
+		expect(title("undo")).toBe("Cofnij (Ctrl+Z)");
+		expect(title("redo")).toBe("Ponów (Ctrl+Y / Ctrl+Shift+Z)");
+	});
+
 	test("keeps colour and size in place, dimmed, while something is selected (the panel owns them then)", () => {
-		expect(root.querySelector('[aria-label="size 4"]')).not.toBeNull();
+		expect(root.querySelector('[aria-label="size 8"]')).not.toBeNull();
 		act(() =>
 			render(
 				<Toolbar
@@ -367,7 +406,7 @@ describe("Toolbar", () => {
 			),
 		);
 		expect(root.querySelector('[aria-label^="color "]')).not.toBeNull();
-		expect(root.querySelector('[aria-label="size 4"]')).not.toBeNull();
+		expect(root.querySelector('[aria-label="size 8"]')).not.toBeNull();
 		expect(root.querySelectorAll(".group.dimmed").length).toBe(2);
 		expect(root.querySelector('[aria-label="select"]')).not.toBeNull();
 		expect(root.querySelector('[aria-label="undo"]')).not.toBeNull();
@@ -404,12 +443,17 @@ describe("Toolbar", () => {
 		const title = (tool: string) =>
 			(root.querySelector(`[aria-label="${tool}"]`) as HTMLElement).title;
 		expect(title("select")).toBe("Zaznacz (Q)");
+		expect(title("pen")).toBe("Pióro (F)");
 		expect(title("pan")).toBe("Ręka (M)");
-		expect(title("laser")).toBe("Wskaźnik (P)");
 		expect(title("eraser")).toBe("Gumka (E)");
 		expect(title("line")).toBe("Linia (L)");
 		expect(title("shape")).toBe("Kształty (K)");
 		expect(title("text")).toBe("Tekst (T)");
+		act(() => click("pen"));
+		expect(title("pen mode laser")).toBe("Wskaźnik (P)");
+		expect(title("pen mode highlighter")).toBe("Zakreślacz (H)");
+		act(() => click("pen mode laser"));
+		expect(title("laser")).toBe("Wskaźnik (P)");
 	});
 
 	describe("the shape list (R-033)", () => {
@@ -486,7 +530,7 @@ describe("Toolbar", () => {
 		for (const label of [
 			"size 1",
 			"size 2",
-			"size 4",
+			"size 8",
 			"stroke settings",
 			"line style",
 		])
@@ -506,7 +550,7 @@ describe("Toolbar", () => {
 				root,
 			),
 		);
-		expect(root.querySelector('[aria-label="size 4"]')).not.toBeNull();
+		expect(root.querySelector('[aria-label="size 8"]')).not.toBeNull();
 		expect(root.querySelector(".group.dimmed")).not.toBeNull();
 	});
 
@@ -588,6 +632,7 @@ describe("Toolbar on a narrow screen: one button for colour, width and style (R-
 
 	beforeEach(() => {
 		resetExtraColor();
+		resetToolStyles();
 		root = document.createElement("div");
 		settings = { tool: "pen", color: COLORS[0], size: SIZES[1] };
 	});
@@ -683,5 +728,153 @@ describe("Toolbar on a narrow screen: one button for colour, width and style (R-
 		expect(q(`color ${COLORS[1]}`)).not.toBeNull();
 		expect(q(`size ${SIZES[0]}`)).not.toBeNull();
 		expect(root.querySelector(".toolbar.rail")).toBeNull();
+	});
+
+	test("narrow settings list shows highlighter palette and widths when highlighter is active", () => {
+		screen("compact");
+		settings = {
+			tool: "highlighter",
+			color: HIGHLIGHTER_QUICK_COLORS[0],
+			size: HIGHLIGHTER_SIZES[1],
+			opacity: HIGHLIGHTER_DEFAULT_OPACITY,
+			lineStyle: "solid",
+		};
+		show();
+		act(() => (q("pen settings") as HTMLElement).click());
+		for (const c of [...HIGHLIGHTER_QUICK_COLORS, ...HIGHLIGHTER_MORE_COLORS]) {
+			expect(q(`color ${c}`)).not.toBeNull();
+		}
+		expect(q(`color ${COLORS[0]}`)).toBeNull();
+		for (const s of HIGHLIGHTER_SIZES) expect(q(`size ${s}`)).not.toBeNull();
+		expect(q("custom color")).not.toBeNull();
+	});
+});
+
+describe("the pen tool list and highlighter (R-131)", () => {
+	let root: HTMLElement;
+	let settings: Settings;
+	let onToolChange: ReturnType<typeof vi.fn<() => void>>;
+	const q = (label: string) =>
+		root.querySelector(`[aria-label="${label}"]`) as HTMLElement | null;
+	const press = (label: string) => act(() => q(label)?.click());
+	const list = () => root.querySelector(".pen-list");
+
+	beforeEach(() => {
+		resetExtraColor();
+		resetToolStyles();
+		root = document.createElement("div");
+		settings = {
+			tool: "pen",
+			color: COLORS[0],
+			size: SIZES[1],
+			lineStyle: "natural",
+		};
+		onToolChange = vi.fn();
+		act(() =>
+			render(
+				<Toolbar
+					settings={settings}
+					onToolChange={onToolChange}
+					onUndo={() => {}}
+					onRedo={() => {}}
+				/>,
+				root,
+			),
+		);
+	});
+
+	test("the main bar drops standalone laser and marks pen with has-list", () => {
+		expect(q("laser")).toBeNull();
+		const penBtn = q("pen") as HTMLElement;
+		expect(penBtn.classList.contains("has-list")).toBe(true);
+		expect(penBtn.getAttribute("aria-expanded")).toBe("false");
+		expect(penBtn.getAttribute("aria-haspopup")).toBe("menu");
+		expect(penBtn.title).toBe("Pióro (F)");
+		expect(list()).toBeNull();
+	});
+
+	test("clicking active pen opens menu with Pióro, Zakreślacz and Wskaźnik; Escape and outside press close it", () => {
+		press("pen");
+		expect(list()).not.toBeNull();
+		expect(q("pen")?.getAttribute("aria-expanded")).toBe("true");
+		const items = [...root.querySelectorAll(".pen-list [role='menuitem']")];
+		expect(items).toHaveLength(3);
+		expect(q("pen mode pen")?.textContent).toContain("Pióro");
+		expect(q("pen mode pen")?.textContent).toContain("F");
+		expect(q("pen mode highlighter")?.textContent).toContain("Zakreślacz");
+		expect(q("pen mode highlighter")?.textContent).toContain("H");
+		expect(q("pen mode laser")?.textContent).toContain("Wskaźnik");
+		expect(q("pen mode laser")?.textContent).toContain("P");
+
+		act(() => {
+			dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+		});
+		expect(list()).toBeNull();
+
+		press("pen");
+		expect(list()).not.toBeNull();
+		act(() => {
+			document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+		});
+		expect(list()).toBeNull();
+	});
+
+	test("picking Zakreślacz switches defaults, swatches, 14-color palette, extra slot and widths", () => {
+		press("pen");
+		press("pen mode highlighter");
+		expect(list()).toBeNull();
+		expect(settings.tool).toBe("highlighter");
+		expect(settings.color).toBe(HIGHLIGHTER_QUICK_COLORS[0]);
+		expect(settings.size).toBe(HIGHLIGHTER_SIZES[1]);
+		expect(settings.opacity).toBe(HIGHLIGHTER_DEFAULT_OPACITY);
+		expect(settings.lineStyle).toBe("solid");
+		expect(onToolChange).toHaveBeenCalled();
+
+		const hlBtn = q("highlighter") as HTMLElement;
+		expect(hlBtn.getAttribute("aria-pressed")).toBe("true");
+		expect(hlBtn.title).toBe("Zakreślacz (H)");
+		for (const c of HIGHLIGHTER_QUICK_COLORS)
+			expect(q(`color ${c}`)).not.toBeNull();
+		expect(q(`color ${COLORS[0]}`)).toBeNull();
+		for (const s of HIGHLIGHTER_SIZES) expect(q(`size ${s}`)).not.toBeNull();
+
+		// Palette behind 4th slot shows the 14 highlighter colors + custom color, kept separately from pen.
+		press("more colors");
+		for (const c of HIGHLIGHTER_MORE_COLORS)
+			expect(q(`color ${c}`)).not.toBeNull();
+		press(`color ${HIGHLIGHTER_MORE_COLORS[0]}`);
+		expect(settings.color).toBe(HIGHLIGHTER_MORE_COLORS[0]);
+
+		// Switching back to pen restores pen settings, swatches, sizes and its own 4th color slot.
+		press("highlighter");
+		press("pen mode pen");
+		expect(settings.tool).toBe("pen");
+		expect(settings.color).toBe(COLORS[0]);
+		expect(settings.size).toBe(SIZES[1]);
+		expect(settings.opacity).toBe(1);
+		expect(settings.lineStyle).toBe("natural");
+		expect(q("pen")?.getAttribute("aria-pressed")).toBe("true");
+		for (const c of COLORS.slice(0, 3)) expect(q(`color ${c}`)).not.toBeNull();
+		expect(q(`color ${HIGHLIGHTER_QUICK_COLORS[0]}`)).toBeNull();
+		expect(
+			(q("more colors") as HTMLElement).style.getPropertyValue("--well"),
+		).toBe("");
+	});
+
+	test("leaving highlighter for eraser keeps the button on highlighter and clicking returns without opening the list", () => {
+		press("pen");
+		press("pen mode highlighter");
+		press("eraser");
+		expect(settings.tool).toBe("eraser");
+		const hlBtn = q("highlighter") as HTMLElement;
+		expect(hlBtn).not.toBeNull();
+		expect(hlBtn.getAttribute("aria-pressed")).toBe("false");
+
+		press("highlighter");
+		expect(settings.tool).toBe("highlighter");
+		expect(list()).toBeNull();
+
+		press("highlighter");
+		expect(list()).not.toBeNull();
 	});
 });

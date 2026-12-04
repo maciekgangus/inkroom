@@ -17,10 +17,11 @@ type fakeStore struct {
 	loads       map[string]int
 	backgrounds map[string]string
 	revoked     map[string]map[string]bool
+	images      map[string]int64
 }
 
 func newFake() *fakeStore {
-	return &fakeStore{strokes: map[string][][]byte{}, applied: map[string][]store.Op{}, loads: map[string]int{}, backgrounds: map[string]string{}, revoked: map[string]map[string]bool{}}
+	return &fakeStore{strokes: map[string][][]byte{}, applied: map[string][]store.Op{}, loads: map[string]int{}, backgrounds: map[string]string{}, revoked: map[string]map[string]bool{}, images: map[string]int64{}}
 }
 
 func (f *fakeStore) LoadStrokes(id string) ([][]byte, error) {
@@ -28,6 +29,12 @@ func (f *fakeStore) LoadStrokes(id string) ([][]byte, error) {
 	defer f.mu.Unlock()
 	f.loads[id]++
 	return f.strokes[id], nil
+}
+
+func (f *fakeStore) ImageBytes(id string) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.images[id], nil
 }
 
 func (f *fakeStore) LoadBackground(id string) (string, error) {
@@ -301,11 +308,11 @@ func TestHubSavesAndRestoresRevokedDrawing(t *testing.T) {
 	ann2.SetPerson("g:ann", false)
 	r2, _ := h.Join("b1", owner2)
 	_, _ = h.Join("b1", ann2)
-	for len(owner2.Send) > 0 {
-		<-owner2.Send
+	for len(owner2.send) > 0 {
+		<-owner2.send
 	}
 	_ = r2.Handle(ann2, []byte(`{"t":"add","stroke":{"id":"s1","authorId":"x","color":"#111","size":4,"points":[[1,1,0.5]]}}`))
-	if len(owner2.Send) != 0 {
+	if len(owner2.send) != 0 {
 		t.Fatal("the saved revocation was not applied after a reload")
 	}
 }
@@ -349,5 +356,64 @@ func TestAPanicWhileSavingIsRecoveredAndTheBatchIsKeptForARetry(t *testing.T) {
 	}
 	if got := metrics.Panics.Value() - before; got < 2 {
 		t.Fatalf("panics = %d, want the batch to be retried after the first panic", got)
+	}
+}
+
+// flakyStore fails the first `fail` saves, then behaves like the fake.
+type flakyStore struct {
+	*fakeStore
+	fail  int
+	calls int
+}
+
+func (s *flakyStore) Apply(id string, ops []store.Op, at time.Time) error {
+	s.calls++
+	if s.calls <= s.fail {
+		return errors.New("database is locked")
+	}
+	return s.fakeStore.Apply(id, ops, at)
+}
+
+func TestFailedSaveOnLastLeaveIsRetriedByTheNextFlush(t *testing.T) {
+	f := &flakyStore{fakeStore: newFake(), fail: 1}
+	h := hubFor(t, f.fakeStore)
+	h.p = f
+	r, c := joinHub(t, h, "b1")
+	recv(t, c)
+	_ = r.Handle(c, []byte(add1))
+
+	h.Leave("b1", r, c) // the save fails: the change must not be thrown away
+	if len(f.ops("b1")) != 0 {
+		t.Fatal("first save was supposed to fail")
+	}
+	h.Flush()
+	if len(f.ops("b1")) != 1 {
+		t.Fatalf("change lost: store has %+v", f.ops("b1"))
+	}
+	h.Flush() // a settled empty room is dropped; a later visitor reloads from the store
+	h.mu.Lock()
+	left := len(h.rooms)
+	h.mu.Unlock()
+	if left != 0 {
+		t.Fatalf("%d rooms still in memory after everything was saved", left)
+	}
+}
+
+func TestRoomThatCannotBeSavedIsDroppedAfterSomeAttempts(t *testing.T) {
+	f := &flakyStore{fakeStore: newFake(), fail: 1 << 30}
+	h := hubFor(t, f.fakeStore)
+	h.p = f
+	r, c := joinHub(t, h, "b1")
+	recv(t, c)
+	_ = r.Handle(c, []byte(add1))
+	h.Leave("b1", r, c)
+	for i := 0; i < maxFlushFailures+1; i++ {
+		h.Flush()
+	}
+	h.mu.Lock()
+	left := len(h.rooms)
+	h.mu.Unlock()
+	if left != 0 {
+		t.Fatal("a room that never saves must not stay in memory forever")
 	}
 }

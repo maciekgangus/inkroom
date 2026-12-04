@@ -1,6 +1,10 @@
 import { type Background, isBackground } from "../board/background";
 import type { Board, BoardOp, Point, Stroke } from "../board/board";
+import { packStroke } from "../board/points";
+import { onlyViewChanged } from "../board/space";
 import type { Rect } from "../board/viewport";
+import type { ChatEvent } from "../chat/model";
+import { cleanPoints, isSaneStroke, MAX_LIVE_POINTS } from "./validate";
 
 /** The subset of WebSocket the client uses (lets tests supply a fake). */
 export interface SocketLike {
@@ -45,6 +49,8 @@ interface Options {
 	onCursors?: () => void;
 	/** Called with the board's shared background, on joining and whenever the owner changes it. */
 	onBackground?: (background: Background) => void;
+	/** A message of the board's AI chat (R-145). */
+	onChat?: (event: ChatEvent) => void;
 	/** Called with who is on the board whenever that changes (and with nobody when we lose the connection). */
 	onPeers?: (peers: Peer[]) => void;
 	/** Called with the board's name whenever the owner renames it (R-045). */
@@ -57,8 +63,22 @@ interface Options {
 	onUpdate: () => void;
 	/** Called with another person's laser pointer points (R-068); `start` begins a new line. */
 	onLaser?: (id: string, points: [number, number][], start: boolean) => void;
+	/**
+	 * Called with a 3D sheet when only how it is looked at changed (another person turning it,
+	 * R-132): it glides on the live layer, the board is not painted again. Without it `onUpdate`
+	 * is called.
+	 */
+	onView?: (sheet: Stroke) => void;
 	/** Called when only other people's unfinished strokes changed; without it `onUpdate` is called. */
 	onLive?: () => void;
+	/** Called when the server refused one of our changes because the board is full. */
+	onFull?: () => void;
+	/** Called as a chunked snapshot arrives: how many elements came of `total` (R-144). */
+	onLoading?: (got: number, total: number) => void;
+	/** Called when a snapshot (whole or chunked) has been put on the board (R-144). */
+	onLoaded?: () => void;
+	/** Called when the connection drops (it is opened again by itself). */
+	onDropped?: () => void;
 	/** Runs `fn` on the next frame; used to send live strokes at most once per frame. */
 	schedule?: (fn: () => void) => void;
 }
@@ -79,7 +99,22 @@ export interface FollowHandlers {
 
 interface LiveOut {
 	stroke: Stroke;
+	/** How many points of a freehand stroke went out. */
 	sent: number;
+	/** The shape preview that went out last (R-141): a new object means it changed. */
+	shape?: Stroke;
+}
+
+/** A change of the board as the server sends it. */
+type ServerOp = { t: string; stroke?: Stroke; id?: string };
+
+/** A snapshot arriving in chunks (R-120): its elements, packed, and the changes that came meanwhile. */
+interface IncomingSnapshot {
+	background: unknown;
+	strokes: Stroke[];
+	ops: ServerOp[];
+	/** How many elements the server said it would send (R-144). */
+	total: number;
 }
 
 const CURSOR_INTERVAL_MS = 33; // about 30 updates per second
@@ -93,6 +128,20 @@ const BEAT_MS = 5000; // how often the connection is looked at
 const PING_AFTER_MS = 20_000; // quiet for this long: ask the server
 const DEAD_AFTER_MS = 35_000; // quiet for this long: the connection is given up and opened again
 const PROBE_MS = 4000; // after coming back to the page, this long is allowed for an answer
+
+/**
+ * Whether two views look the same: every edge within half a board unit, and zoomed far in, where
+ * that is several pixels, within a two thousandth of the view's width (about a pixel).
+ */
+function sameView(a: Rect, b: Rect): boolean {
+	const tol = Math.min(0.5, (b.maxX - b.minX) / 2000);
+	return (
+		Math.abs(a.minX - b.minX) < tol &&
+		Math.abs(a.minY - b.minY) < tol &&
+		Math.abs(a.maxX - b.maxX) < tol &&
+		Math.abs(a.maxY - b.maxY) < tol
+	);
+}
 
 /**
  * Connects a Board to the server (ADR 0004): sends local operations, applies server
@@ -115,6 +164,8 @@ export class SyncClient {
 	 * already carries a later edit (so a re-send creates the element with its latest content).
 	 */
 	private pending = new Map<string, { op: BoardOp; merged: boolean }>();
+	/** The snapshot being received in chunks; null outside one (R-120). */
+	private snapshotIn: IncomingSnapshot | null = null;
 	private liveOut = new Map<string, LiveOut>();
 	private liveIn = new Map<string, Stroke>();
 	private flushScheduled = false;
@@ -409,16 +460,7 @@ export class SyncClient {
 		this.viewTimer = null;
 		const r = this.viewOut;
 		this.viewOut = null;
-		const s = this.viewSent;
-		if (
-			!r ||
-			!this.isOpen ||
-			(s &&
-				Math.abs(s.minX - r.minX) < 0.5 &&
-				Math.abs(s.minY - r.minY) < 0.5 &&
-				Math.abs(s.maxX - r.maxX) < 0.5 &&
-				Math.abs(s.maxY - r.maxY) < 0.5)
-		)
+		if (!r || !this.isOpen || (this.viewSent && sameView(this.viewSent, r)))
 			return;
 		this.viewSent = r;
 		this.viewLastSent = this.now();
@@ -447,10 +489,14 @@ export class SyncClient {
 		return [...this.liveIn.values()];
 	}
 
-	/** Reports progress of our own unfinished stroke; new points go out at most once per frame. */
+	/**
+	 * Reports progress of our own unfinished element, at most once per frame: a freehand stroke
+	 * sends its new points, a shape (an element with a kind) itself whole (R-141, ADR 0047).
+	 */
 	liveUpdate(stroke: Stroke): void {
-		if (!this.liveOut.has(stroke.id))
-			this.liveOut.set(stroke.id, { stroke, sent: 0 });
+		const entry = this.liveOut.get(stroke.id);
+		if (entry) entry.stroke = stroke;
+		else this.liveOut.set(stroke.id, { stroke, sent: 0 });
 		if (this.flushScheduled) return;
 		this.flushScheduled = true;
 		this.schedule(() => this.flushLive());
@@ -460,6 +506,12 @@ export class SyncClient {
 		this.flushScheduled = false;
 		for (const entry of this.liveOut.values()) {
 			const { stroke } = entry;
+			if (stroke.kind) {
+				if (entry.shape === stroke) continue;
+				this.send({ t: "live", id: stroke.id, stroke });
+				entry.shape = stroke;
+				continue;
+			}
 			if (stroke.points.length <= entry.sent) continue;
 			// Style fields go with the first chunk only; the receiver keeps them (R-089).
 			const style =
@@ -483,6 +535,16 @@ export class SyncClient {
 			});
 			entry.sent = stroke.points.length;
 		}
+	}
+
+	/**
+	 * Our unfinished element is gone without being added (a shape too small to keep): the others
+	 * drop what they were shown of it (R-141). One that was added is dropped by its add.
+	 */
+	liveEnd(): void {
+		for (const [id, entry] of this.liveOut)
+			if (entry.sent > 0 || entry.shape) this.send({ t: "live_end", id });
+		this.liveOut.clear();
 	}
 
 	private local(op: BoardOp): void {
@@ -529,7 +591,22 @@ export class SyncClient {
 			return;
 		}
 		this.lastIn = this.now();
-		this.tap?.(m as unknown as { t: string } & Record<string, unknown>, false);
+		// The AI chat (R-145) is not part of the board: it goes to its panel only.
+		if (typeof m.t === "string" && m.t.startsWith("chat")) {
+			this.opts.onChat?.(m as unknown as ChatEvent);
+			return;
+		}
+		// A chunked snapshot and the changes that arrive during it reach the tap when it is complete.
+		const held =
+			typeof m.t === "string" &&
+			(m.t.startsWith("snapshot_") ||
+				(this.snapshotIn !== null &&
+					(m.t === "add" || m.t === "update" || m.t === "remove")));
+		if (!held)
+			this.tap?.(
+				m as unknown as { t: string } & Record<string, unknown>,
+				false,
+			);
 		switch (m.t) {
 			case "background":
 				if (isBackground(m.value)) this.opts.onBackground?.(m.value);
@@ -543,34 +620,63 @@ export class SyncClient {
 				if (typeof m.value === "string" && m.value) this.opts.onName?.(m.value);
 				return;
 			case "snapshot":
-				if (isBackground(m.background)) this.opts.onBackground?.(m.background);
-				this.board.setStrokes(m.strokes ?? []);
-				if (this.following) this.send({ t: "follow", id: this.following });
-				if (this.recording) this.send({ t: "recording", on: true });
-				for (const { op, merged } of this.pending.values()) {
-					this.board.applyRemote(op);
-					if (merged && op.t === "add")
-						this.board.applyRemote({ t: "update", stroke: op.stroke });
-					this.send(op);
-				}
+				this.snapshotIn = null; // the whole board in one message (older servers)
+				this.finishSnapshot(m.background, m.strokes ?? [], []);
 				break;
-			case "add": {
-				if (!m.stroke) return;
-				const added = this.board.applyRemote({ t: "add", stroke: m.stroke });
-				this.liveIn.delete(m.stroke.id);
-				this.acknowledge("add", m.stroke.id);
-				if (!added) return; // the echo of our own: it is on the board already, nothing to draw
+			case "snapshot_start": {
+				// A start while another snapshot is incomplete begins it again.
+				const total = (m as { total?: unknown }).total;
+				this.snapshotIn = {
+					background: m.background,
+					strokes: [],
+					ops: [],
+					total: typeof total === "number" ? total : 0,
+				};
+				this.opts.onLoading?.(0, this.snapshotIn.total);
+				return;
+			}
+			case "snapshot_chunk": {
+				const s = this.snapshotIn;
+				if (!s || !Array.isArray(m.strokes)) return;
+				// Packed at once, so the point lists of a big board never sit on the heap together.
+				for (const stroke of m.strokes) {
+					packStroke(stroke);
+					s.strokes.push(stroke);
+				}
+				this.opts.onLoading?.(s.strokes.length, s.total);
+				return;
+			}
+			case "snapshot_end": {
+				const s = this.snapshotIn;
+				if (!s) return;
+				this.snapshotIn = null;
+				this.tap?.(
+					{ t: "snapshot", strokes: s.strokes, background: s.background },
+					false,
+				);
+				this.finishSnapshot(s.background, s.strokes, s.ops);
 				break;
 			}
+			case "add":
 			case "update":
-				if (!m.stroke) return;
-				this.board.applyRemote({ t: "update", stroke: m.stroke });
-				this.acknowledge("update", m.stroke.id, m.stroke);
-				break;
 			case "remove":
+				if (this.snapshotIn) {
+					this.snapshotIn.ops.push(m); // applied on top of the snapshot when it is complete
+					return;
+				}
+				if (!this.applyServerOp(m)) return;
+				break;
+			case "full":
+				// The board has no room for our change: it is taken back and never sent again
+				// (re-sending it after a reconnect would only be refused again).
 				if (!m.id) return;
-				this.board.applyRemote({ t: "remove", id: m.id });
-				this.acknowledge("remove", m.id);
+				this.pending.delete(m.id);
+				this.board.applyRemote(
+					m.stroke
+						? { t: "update", stroke: m.stroke }
+						: { t: "remove", id: m.id },
+				);
+				this.opts.onFull?.();
 				break;
 			case "live":
 				this.addLive(m);
@@ -653,11 +759,97 @@ export class SyncClient {
 		this.opts.onUpdate();
 	}
 
-	private addLive(m: Partial<Stroke> & { points?: Point[] }): void {
-		if (!m.id || !m.points) return;
+	/**
+	 * Puts a complete snapshot on the board at once, then the changes that came during it, and
+	 * sends again what the server has not confirmed. The caller repaints.
+	 */
+	private finishSnapshot(
+		background: unknown,
+		strokes: Stroke[],
+		ops: ServerOp[],
+	): void {
+		if (isBackground(background)) this.opts.onBackground?.(background);
+		this.board.setStrokes(strokes);
+		for (const op of ops) {
+			this.tap?.(op as { t: string } & Record<string, unknown>, false);
+			this.applyServerOp(op);
+		}
+		if (this.following) this.send({ t: "follow", id: this.following });
+		if (this.recording) this.send({ t: "recording", on: true });
+		for (const { op, merged } of this.pending.values()) {
+			this.board.applyRemote(op);
+			if (merged && op.t === "add")
+				this.board.applyRemote({ t: "update", stroke: op.stroke });
+			this.send(op);
+		}
+		this.opts.onLoaded?.();
+	}
+
+	/** Applies an add, update or remove from the server; true when the board needs repainting. */
+	private applyServerOp(m: ServerOp): boolean {
+		switch (m.t) {
+			case "add": {
+				if (!isSaneStroke(m.stroke)) return false;
+				const added = this.board.applyRemote({ t: "add", stroke: m.stroke });
+				this.liveIn.delete(m.stroke.id);
+				this.acknowledge("add", m.stroke.id);
+				return added; // the echo of our own is on the board already, nothing to draw
+			}
+			case "update": {
+				if (!isSaneStroke(m.stroke)) return false;
+				const before = this.board.get(m.stroke.id);
+				if (this.opts.onView && before && onlyViewChanged(before, m.stroke))
+					return this.applyView(before, m.stroke);
+				this.board.applyRemote({ t: "update", stroke: m.stroke });
+				this.acknowledge("update", m.stroke.id, m.stroke);
+				return true;
+			}
+			case "remove":
+				if (!m.id) return false;
+				this.board.applyRemote({ t: "remove", id: m.id });
+				this.acknowledge("remove", m.id);
+				return true;
+			default:
+				return false;
+		}
+	}
+
+	/**
+	 * A change of how a 3D sheet is looked at (ADR 0036): the echo of an older view of ours is
+	 * skipped (the newer one is on its way, and showing the old one would turn the sheet back for
+	 * a moment); another view is put on the board and told through `onView`. Never a repaint.
+	 */
+	private applyView(before: Stroke, after: Stroke): false {
+		const mine = this.pending.get(after.id);
+		const older =
+			mine?.op.t === "update" &&
+			JSON.stringify(mine.op.stroke) !== JSON.stringify(after);
+		this.acknowledge("update", after.id, after);
+		if (older || JSON.stringify(before.cam) === JSON.stringify(after.cam))
+			return false;
+		this.board.applyRemote({ t: "update", stroke: after });
+		this.opts.onView?.(this.board.get(after.id) ?? after);
+		return false;
+	}
+
+	private addLive(
+		m: Partial<Stroke> & { points?: Point[]; stroke?: unknown },
+	): void {
+		if (typeof m.id !== "string" || !m.id || m.id.length > 64) return;
+		if (m.stroke !== undefined) {
+			// A shape being dragged comes whole and replaces what was shown of it (R-141).
+			if (isSaneStroke(m.stroke) && m.stroke.id === m.id)
+				this.liveIn.set(m.id, m.stroke);
+			return;
+		}
+		const points = cleanPoints(m.points);
+		if (points.length === 0) return;
 		const existing = this.liveIn.get(m.id);
+		if (existing?.kind) return; // points never go into a shape (R-141)
 		if (existing) {
-			existing.points.push(...m.points);
+			const room = MAX_LIVE_POINTS - existing.points.length;
+			for (const p of points.slice(0, Math.max(0, room)))
+				existing.points.push(p); // not push(...points): a long list overflows the stack
 		} else {
 			this.liveIn.set(m.id, {
 				id: m.id,
@@ -667,7 +859,7 @@ export class SyncClient {
 				z: m.z ?? 0,
 				...(m.dash ? { dash: m.dash } : {}),
 				...(m.opacity !== undefined ? { opacity: m.opacity } : {}),
-				points: [...m.points],
+				points,
 			});
 		}
 	}
@@ -694,6 +886,8 @@ export class SyncClient {
 
 	private dropped(): void {
 		this.isOpen = false;
+		this.snapshotIn = null; // a snapshot cut off halfway is thrown away; the next one is whole
+
 		this.stopBeat();
 		this.viewSent = null; // after a reconnect the followers need our view again
 		this.setPeers([]); // the server lists everyone again when we are back
@@ -703,6 +897,7 @@ export class SyncClient {
 		this.liveIn.clear();
 		this.liveOut.clear();
 		this.opts.onUpdate();
+		this.opts.onDropped?.();
 		if (this.closed) return;
 		const delay = Math.min(BASE_DELAY_MS * 2 ** this.attempts, MAX_DELAY_MS);
 		this.attempts++;

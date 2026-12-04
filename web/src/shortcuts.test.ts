@@ -4,6 +4,7 @@ import {
 	applyToolShortcut,
 	colorForKey,
 	dropsSelection,
+	historyAction,
 	resetShortcuts,
 	setShortcut,
 	toolKey,
@@ -31,6 +32,7 @@ const key = (code: string, extra: Partial<KeyboardEvent> = {}) =>
 describe("tool shortcuts (R-030)", () => {
 	test.each([
 		["KeyF", "pen"],
+		["KeyH", "highlighter"],
 		["KeyT", "text"],
 		["KeyM", "pan"],
 		["KeyQ", "select"],
@@ -72,6 +74,7 @@ describe("tool shortcuts (R-030)", () => {
 
 	test("the tools have labelled keys", () => {
 		expect(toolKey("pen")?.label).toBe("F");
+		expect(toolKey("highlighter")?.label).toBe("H");
 		expect(toolKey("select")?.label).toBe("Q"); // Esc still cancels, but Q is the key of the tool
 		expect(toolKey("shape")?.label).toBe("K");
 	});
@@ -86,7 +89,7 @@ describe("tool shortcuts (R-030)", () => {
 		});
 
 		test("picking a drawing tool drops the selection, so a new drawing starts clean", () => {
-			for (const code of ["KeyF", "KeyT", "KeyL", "KeyK"]) {
+			for (const code of ["KeyF", "KeyH", "KeyT", "KeyL", "KeyK"]) {
 				const drop = vi.fn();
 				applyToolShortcut(key(code), fresh("select"), drop);
 				expect(drop).toHaveBeenCalledOnce();
@@ -102,7 +105,7 @@ describe("tool shortcuts (R-030)", () => {
 		});
 
 		test("dropsSelection tells which tools start a new drawing", () => {
-			for (const t of ["pen", "line", "shape", "text"] as const)
+			for (const t of ["pen", "highlighter", "line", "shape", "text"] as const)
 				expect(dropsSelection(t)).toBe(true);
 			for (const t of ["select", "eraser", "pan", "laser"] as const)
 				expect(dropsSelection(t)).toBe(false);
@@ -128,7 +131,19 @@ describe("own shortcuts", () => {
 
 	test("a key of another tool is refused and says whose it is", () => {
 		expect(setShortcut("pen", "KeyE")).toEqual({ ok: false, taken: "eraser" });
+		expect(setShortcut("pen", "KeyH")).toEqual({
+			ok: false,
+			taken: "highlighter",
+		});
 		expect(toolKey("pen")?.label).toBe("F");
+	});
+
+	test("highlighter shortcut can be rebound independently", () => {
+		expect(setShortcut("highlighter", "KeyZ")).toEqual({ ok: true });
+		expect(toolKey("highlighter")?.label).toBe("Z");
+		const s = fresh("pen");
+		expect(applyToolShortcut(key("KeyZ"), s)).toBe(true);
+		expect(s.tool).toBe("highlighter");
 	});
 
 	test("the keys that do something else are not offered", () => {
@@ -227,13 +242,13 @@ describe("shortcuts kept on the account (R-086)", () => {
 		const { setShortcutSync } = await import("./shortcuts");
 		const seen: Record<string, string>[] = [];
 		setShortcutSync((m) => seen.push(m));
-		setShortcut("pen", "KeyB");
+		setShortcut("pen", "KeyJ");
 		setShortcut("eraser", "KeyX");
 		resetShortcuts();
 		setShortcutSync(null);
 		expect(seen).toEqual([
-			{ pen: "KeyB" },
-			{ pen: "KeyB", eraser: "KeyX" },
+			{ pen: "KeyJ" },
+			{ pen: "KeyJ", eraser: "KeyX" },
 			{},
 		]);
 	});
@@ -244,7 +259,7 @@ describe("shortcuts kept on the account (R-086)", () => {
 		);
 		const seen: unknown[] = [];
 		setShortcutSync((m) => seen.push(m));
-		setShortcut("pen", "KeyB");
+		setShortcut("pen", "KeyJ");
 		seen.length = 0;
 		importShortcuts({ eraser: "KeyX", pen: "Escape", nonsense: "KeyZ" });
 		setShortcutSync(null);
@@ -257,5 +272,108 @@ describe("shortcuts kept on the account (R-086)", () => {
 		).toEqual({
 			eraser: "KeyX",
 		});
+	});
+});
+
+describe("undo and redo shortcuts (R-008, R-030)", () => {
+	test.each([
+		["Ctrl+z", "KeyZ", { key: "z", ctrlKey: true, shiftKey: false }, "undo"],
+		["Cmd+z", "KeyZ", { key: "z", metaKey: true, shiftKey: false }, "undo"],
+		[
+			"Ctrl+Z (CapsLock)",
+			"KeyZ",
+			{ key: "Z", ctrlKey: true, shiftKey: false },
+			"undo",
+		],
+		[
+			"Ctrl+Shift+Z",
+			"KeyZ",
+			{ key: "Z", ctrlKey: true, shiftKey: true },
+			"redo",
+		],
+		[
+			"Cmd+Shift+Z",
+			"KeyZ",
+			{ key: "Z", metaKey: true, shiftKey: true },
+			"redo",
+		],
+		["Ctrl+y", "KeyY", { key: "y", ctrlKey: true, shiftKey: false }, "redo"],
+		["Cmd+y", "KeyY", { key: "y", metaKey: true, shiftKey: false }, "redo"],
+		[
+			"Ctrl+Y (CapsLock)",
+			"KeyY",
+			{ key: "Y", ctrlKey: true, shiftKey: false },
+			"redo",
+		],
+		[
+			"repeated Ctrl+z",
+			"KeyZ",
+			{ key: "z", ctrlKey: true, shiftKey: false, repeat: true },
+			"undo",
+		],
+		[
+			"repeated Ctrl+Shift+Z",
+			"KeyZ",
+			{ key: "Z", ctrlKey: true, shiftKey: true, repeat: true },
+			"redo",
+		],
+		[
+			"repeated Ctrl+y",
+			"KeyY",
+			{ key: "y", ctrlKey: true, shiftKey: false, repeat: true },
+			"redo",
+		],
+		[
+			"QWERTZ Ctrl+y (code KeyZ, key y)",
+			"KeyZ",
+			{ key: "y", ctrlKey: true, shiftKey: false },
+			"redo",
+		],
+		[
+			"QWERTZ Ctrl+z (code KeyY, key z)",
+			"KeyY",
+			{ key: "z", ctrlKey: true, shiftKey: false },
+			"undo",
+		],
+		[
+			"non-Latin Ctrl+y (code KeyY, key н)",
+			"KeyY",
+			{ key: "н", ctrlKey: true, shiftKey: false },
+			"redo",
+		],
+		[
+			"non-Latin Ctrl+z (code KeyZ, key я)",
+			"KeyZ",
+			{ key: "я", ctrlKey: true, shiftKey: false },
+			"undo",
+		],
+		[
+			"non-Latin Ctrl+Shift+Z (code KeyZ, key Я)",
+			"KeyZ",
+			{ key: "Я", ctrlKey: true, shiftKey: true },
+			"redo",
+		],
+	] as const)("%s", (_label, code, extra, expected) => {
+		expect(historyAction(key(code, extra))).toBe(expected);
+	});
+
+	test.each([
+		["Ctrl+Shift+Y", "KeyY", { key: "Y", ctrlKey: true, shiftKey: true }],
+		[
+			"Ctrl+Alt+z (AltGr)",
+			"KeyZ",
+			{ key: "z", ctrlKey: true, altKey: true, shiftKey: false },
+		],
+		[
+			"Ctrl+Alt+y (AltGr)",
+			"KeyY",
+			{ key: "y", ctrlKey: true, altKey: true, shiftKey: false },
+		],
+		["plain z", "KeyZ", { key: "z", shiftKey: false }],
+		["plain y", "KeyY", { key: "y", shiftKey: false }],
+		["Alt+z", "KeyZ", { key: "z", altKey: true, shiftKey: false }],
+		["Alt+y", "KeyY", { key: "y", altKey: true, shiftKey: false }],
+	] as const)("%s is ignored (null)", (_label, code, extra) => {
+		expect(historyAction(key(code, extra))).toBeNull();
 	});
 });

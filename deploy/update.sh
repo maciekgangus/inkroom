@@ -5,6 +5,10 @@
 set -eu
 
 cd "$(dirname "$0")"
+# One at a time with refresh-staging.sh, which stops the app while it swaps the database (ADR 0035);
+# a timer run that finds it busy skips this turn.
+exec 9>.update.lock
+flock -n 9 || { echo "another update or refresh-staging.sh is running; skipping"; exit 0; }
 PORT=${PORT:-8080}
 # The image the compose file runs, with .env and the environment applied (INKROOM_TAG).
 REF=$(docker compose config --images | grep '/inkroom:' | head -n 1)

@@ -1,7 +1,9 @@
 # Tests every change and publishes the app's image to the GitHub Container Registry (ADR 0014).
 #   pull request     tests only, nothing is published
 #   push to main     tests, then the image :main and :sha-<commit>
-#   tag v1.2.3       tests, then the image :1.2.3, :1.2 and :latest (what the VPS follows)
+#   tag v1.2.3       tests, then the image :1.2.3, :1.2 and :latest (what staging follows)
+# Production follows :stable, which only the promote workflow moves, once a release was tried on
+# staging (ADR 0035).
 name: image
 
 on:

@@ -26,8 +26,8 @@ test("upright, the tools stand in a column down the left edge (R-082)", async ({
 	const eraser = await box(page, ".toolbar [aria-label='eraser']");
 	expect(eraser.y).toBeGreaterThan(pen.y + pen.height - 1);
 	expect(Math.abs(eraser.x - pen.x)).toBeLessThan(2);
-	// the name stays in the top bar, clear of the rail
-	const title = await box(page, ".topbar .board-title");
+	// the name (a button on a tablet, R-110) stays in the top bar, clear of the rail
+	const title = await box(page, ".topbar [aria-label='Nazwa tablicy']");
 	expect(title.x).toBeGreaterThan(rail.x + rail.width);
 });
 
@@ -55,6 +55,23 @@ test("upright, the list of settings opens beside the rail and fits the screen", 
 	);
 });
 
+test("the rows of the settings list span it, each with its icon, as on a computer (R-038, R-095)", async ({
+	page,
+}) => {
+	await page.locator("[aria-label='pen']").tap();
+	await page.locator("[aria-label='pen settings']").tap();
+	const list = await box(page, ".settings-styles");
+	for (const style of ["natural", "solid", "dashed", "dotted"]) {
+		const row = await box(page, `[aria-label='line style ${style}']`);
+		expect(row.width, style).toBeGreaterThan(list.width - 2);
+		const icon = await box(page, `[aria-label='line style ${style}'] svg`);
+		expect(icon.width, style).toBeGreaterThan(10);
+	}
+	const snap = await box(page, "[aria-label='snap shapes']");
+	expect(snap.width).toBeGreaterThan(list.width - 2);
+	expect((await box(page, ".snap-check")).width).toBeGreaterThan(20);
+});
+
 test("across, the narrow bar is one row with one settings button (R-082)", async ({
 	page,
 }) => {
@@ -64,23 +81,29 @@ test("across, the narrow bar is one row with one settings button (R-082)", async
 	await expect(page.locator("[aria-label='pen settings']")).toBeVisible();
 	await expect(page.locator("[aria-label='size 1']")).toHaveCount(0);
 	const tb = await box(page, ".toolbar");
-	const title = await box(page, ".topbar .board-title");
-	expect(Math.abs(tb.y - title.y)).toBeLessThan(20); // the same row
+	const mark = await box(page, ".brand-corner");
+	expect(Math.abs(tb.y - mark.y)).toBeLessThan(20); // the row of the mark (R-110)
 	await page.locator("[aria-label='pen settings']").tap();
 	const list = await box(page, ".settings-list");
 	expect(list.x + list.width).toBeLessThanOrEqual(width);
 	expect(list.y + list.height).toBeLessThanOrEqual(height);
 });
 
-test("a wide window keeps the full bar as it is (R-082)", async ({ page }) => {
-	await page.setViewportSize({ width: 1700, height: 900 });
-	// a PC: not an upright tablet, wide enough for everything in one row
-	await expect(page.locator("[aria-label='pen settings']")).toHaveCount(0);
-	await expect(page.locator("[aria-label='size 1']")).toBeVisible();
-	await expect(page.locator(".toolbar.rail")).toHaveCount(0);
-	const tb = await box(page, ".toolbar");
-	const title = await box(page, ".topbar .board-title");
-	expect(Math.abs(tb.y - title.y)).toBeLessThan(20);
+test.describe("a computer", () => {
+	test.use({ hasTouch: false, isMobile: false });
+
+	test("a wide window keeps the full bar as it is (R-082)", async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 1700, height: 900 });
+		// a PC: not an upright tablet, wide enough for everything in one row
+		await expect(page.locator("[aria-label='pen settings']")).toHaveCount(0);
+		await expect(page.locator("[aria-label='size 1']")).toBeVisible();
+		await expect(page.locator(".toolbar.rail")).toHaveCount(0);
+		const tb = await box(page, ".toolbar");
+		const title = await box(page, ".topbar .board-title");
+		expect(Math.abs(tb.y - title.y)).toBeLessThan(20);
+	});
 });
 
 test("on a wide window the palette shuts after a colour from the bar, from the fourth place and from itself", async ({
@@ -224,7 +247,7 @@ const centres = (page: import("@playwright/test").Page, png: Buffer) =>
 		const pink = [233, 30, 99];
 		const cx0 = width / 2;
 		const cy0 = height / 2;
-		const k = width / 40; // device px per CSS px
+		const k = width / 40; // device px per unit of the well, drawn 40 units wide
 		// First the colour: pink pixels well inside the gap (the ring is 2px further out, and also red).
 		let dot = { w: 0, x: 0, y: 0 };
 		for (let y = 0; y < height; y++) {
@@ -247,6 +270,7 @@ const centres = (page: import("@playwright/test").Page, png: Buffer) =>
 		}
 		return {
 			size: width,
+			height,
 			dotCount: dot.w,
 			ringCount: ring.w,
 			dot: [dot.x / dot.w, dot.y / dot.w],
@@ -277,7 +301,8 @@ for (const dpr of [1, 1.25, 1.5, 2]) {
 			expect(Math.abs(c.dot[1] - c.ring[1])).toBeLessThanOrEqual(0.5);
 			// and it is the middle of the place
 			expect(Math.abs(c.dot[0] - c.size / 2)).toBeLessThanOrEqual(1);
-			expect(Math.abs(c.dot[1] - c.size / 2)).toBeLessThanOrEqual(1);
+			// the picture of the place need not be square: at a fraction of a pixel across it is wider
+			expect(Math.abs(c.dot[1] - c.height / 2)).toBeLessThanOrEqual(1);
 		});
 	});
 }

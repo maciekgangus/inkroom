@@ -10,11 +10,11 @@ describe("the switch for straightening shapes (R-095)", () => {
 			matches: coarse && q.includes("coarse"),
 		}));
 
-	test("is on by default on a touch screen and off on a computer", () => {
+	test("is on by default for everyone, on a touch screen and on a computer", () => {
 		pointer(true);
 		expect(loadSnapShapes()).toBe(true);
 		pointer(false);
-		expect(loadSnapShapes()).toBe(false);
+		expect(loadSnapShapes()).toBe(true);
 	});
 
 	test("what was chosen on the device wins over the default", () => {

@@ -19,7 +19,6 @@ import {
 	serializeSelection,
 } from "./board/clipboard";
 import { Controller, type Renderer, type Settings } from "./board/controller";
-import { exportBoard } from "./board/export-file";
 import { FollowState, followStep } from "./board/follow";
 import { TouchGestures } from "./board/gestures";
 import { ImageCache } from "./board/image-cache";
@@ -27,7 +26,12 @@ import { defaultSize, placeCentered } from "./board/image-geometry";
 import { prepareImage, uploadImage } from "./board/image-upload";
 import { LaserTrails } from "./board/laser";
 import { contentBounds, fitView } from "./board/minimap";
+import { PanInertia } from "./board/pan-inertia";
 import { loadShape } from "./board/shapes";
+import { camOf, VIEWS } from "./board/space";
+import { type BuildHost, SpaceBuild } from "./board/space-build";
+import { SpaceOrbit } from "./board/space-orbit";
+import { SpaceReshape } from "./board/space-reshape";
 import { applyStyle, type StylePatch } from "./board/style";
 import {
 	fontSizeFor,
@@ -36,13 +40,17 @@ import {
 	setFontReadyHandler,
 } from "./board/text";
 import { fontKeyOf, TEXT_FONT_FAMILY, textFont } from "./board/text-wrap";
+import { elementCorners } from "./board/transform";
 import { createViewSaver } from "./board/view-saver";
 import { clampScale, type Rect, Viewport } from "./board/viewport";
 import { stepZoom, wheelZoomFactor } from "./board/zoom";
+import { BoardLoader, type LoadState } from "./board-loader";
 import { BoardMenuButton, boardMenuItems, type MenuAt } from "./board-menu";
 import { BoardOwnersDialog } from "./board-owners-dialog";
 import { BoardTitle } from "./board-title";
 import { BrandLink } from "./brand-link";
+import { captureRegion, captureSelection } from "./chat/capture";
+import { ChatEntry, chatBus } from "./chat/chat-entry";
 import { ContextMenu, type MenuItem } from "./context-menu";
 import { assignColors } from "./cursor-colors";
 import { Cursors } from "./cursors";
@@ -52,6 +60,7 @@ import { frameBatch } from "./frame-batch";
 import { Icon } from "./icon";
 import { MarkdownTextEditor } from "./markdown-text-editor";
 import { Minimap } from "./minimap";
+import { newId } from "./new-id";
 import { Participants } from "./participants";
 import { startPoint } from "./pdf/layout";
 import { summarize } from "./pdf/limits";
@@ -64,27 +73,39 @@ import type { RecordingSource } from "./recording";
 import { RecordingControls } from "./recording-controls";
 import { loadSnapShapes } from "./shape-snap";
 import { ShareButton } from "./share-button";
-import { applyToolShortcut, colorForKey, dropsSelection } from "./shortcuts";
+import {
+	applyToolShortcut,
+	colorForKey,
+	dropsSelection,
+	historyAction,
+} from "./shortcuts";
 import { ShortcutsDialog } from "./shortcuts-dialog";
+import { SpaceStrip } from "./space-strip";
 import { type Peer, type SocketLike, SyncClient } from "./sync/sync";
 import type { TextFormat } from "./text-toolbar";
-import { currentTheme, displayColor, useTheme } from "./theme";
-import { toolCursor } from "./tool-cursor";
-import { rememberColor, restoreStart, switchTool } from "./tool-style";
+import { BLACK, currentTheme, displayColor, useTheme } from "./theme";
+import { type CursorImage, penCursor, toolCursor } from "./tool-cursor";
+import {
+	HIGHLIGHTER_QUICK_COLORS,
+	rememberColor,
+	restoreStart,
+	switchTool,
+} from "./tool-style";
 import { COLORS, QUICK_COLORS, SIZES, Toolbar } from "./toolbar";
-import { usePhone, useToolbarLayout } from "./toolbar-layout";
+import { usePhone, useTablet, useToolbarLayout } from "./toolbar-layout";
 import { versionWatch } from "./version";
 import { ZoomControls } from "./zoom-controls";
-
-/** Not crypto.randomUUID: it is missing on http:// pages (LAN testing on an iPad). */
-export const newId = () =>
-	`${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
 /** How long after the last change of the view it still counts as moving. */
 const VIEW_SETTLE_MS = 200;
 
 const ZOOM_STEP = 1.25;
 const LINE_HEIGHT_PX = 16;
+/** A press of a finger or the pen this short and still is a tap; two close together a double tap (R-126). */
+const TAP_MS = 300;
+const TAP_SLOP = 10;
+const DOUBLE_TAP_MS = 400;
+const DOUBLE_TAP_SLOP = 30;
 
 interface Props {
 	/** The board's id, needed to upload and load its images. */
@@ -104,6 +125,8 @@ interface Props {
 	owner?: boolean;
 	/** Called when the current owner transfers or leaves ownership from inside the board. */
 	onOwnershipLost?: () => void;
+	/** Called when our own ownership changes live, as our peers entry says (R-122). */
+	onOwnerChange?: (owner: boolean) => void;
 	/** Makes a copy of the board and returns it; given only to the board's owner (R-020). */
 	onCopy?: () => Promise<{ id: string; name: string }>;
 	/** Saves a new shared background; given only to the board's owner (R-027). */
@@ -123,6 +146,15 @@ const PASTE_GAP_MS = 400;
 
 /** What a message from the network changed (see `frameBatch`). */
 const BOARD = 1;
+/** What the loader shows before anything has come (R-144). */
+const LOADING: LoadState = {
+	got: 0,
+	total: 0,
+	reconnecting: false,
+	applied: false,
+};
+/** How long after the board shows the map is drawn (R-144). */
+const MAP_DELAY_MS = 300;
 const LIVE = 2;
 const CURSORS = 4;
 
@@ -136,12 +168,15 @@ export function BoardView({
 	connect,
 	owner,
 	onOwnershipLost,
+	onOwnerChange,
 	onCopy,
 	onSetBackground,
 }: Props) {
 	const [background, setBackground] = useState<Background>("plain");
+	const bgRef = useRef<HTMLCanvasElement>(null);
 	const committedRef = useRef<HTMLCanvasElement>(null);
 	const liveRef = useRef<HTMLCanvasElement>(null);
+	const penMarkRef = useRef<HTMLImageElement>(null);
 	const settings = useMemo<Settings>(() => {
 		const start: Settings = {
 			tool: "pen",
@@ -181,10 +216,14 @@ export function BoardView({
 			"textarea.text-editor",
 		);
 		if (!el) {
+			ctl.current?.fitTextFrame(null);
 			if (editorRect) setEditorRect(null);
 			return;
 		}
 		const r = el.getBoundingClientRect();
+		ctl.current?.fitTextFrame(
+			editingText ? { id: editingText.id, h: r.height / viewport.scale } : null,
+		);
 		const next = { minX: r.left, minY: r.top, maxX: r.right, maxY: r.bottom };
 		const moved =
 			!editorRect ||
@@ -209,6 +248,7 @@ export function BoardView({
 		id ? peers.find((p) => p.id === id)?.name : undefined;
 	const toolbarLayout = useToolbarLayout();
 	const phone = usePhone();
+	const tablet = useTablet();
 	/**
 	 * When the last paste (or duplicate) ended. Copying many elements is heavy, and a held Ctrl+V or
 	 * Ctrl+D or a quick second press would queue more of them behind it: while one is under way, or
@@ -220,6 +260,13 @@ export function BoardView({
 		(id: string, points: [number, number][], start: boolean) => void
 	>(() => {});
 	const laserRafId = useRef(0);
+	/** Another person's turn of a 3D sheet reaches the turning mode from the network (R-132). */
+	const viewBridge = useRef<(sheet: Stroke) => void>(() => {});
+	/** The turning mode of 3D sheets (R-132), set up with the board. */
+	const orbitRef = useRef<SpaceOrbit | null>(null);
+	/** The constructions drawn on the sheet being turned (R-133, a prototype). */
+	const buildRef = useRef<SpaceBuild | null>(null);
+	const reshapeRef = useRef<SpaceReshape | null>(null);
 	const pasteBusy = () => performance.now() - pasteEnded.current < PASTE_GAP_MS;
 	const pasteDone = () => {
 		pasteEnded.current = performance.now();
@@ -242,6 +289,7 @@ export function BoardView({
 	const boardRef = useRef<Board | null>(null);
 	const imagesRef = useRef<ImageCache | null>(null);
 	const [boardMenu, setBoardMenu] = useState<MenuAt | null>(null);
+	const chat = useMemo(chatBus, [boardId]);
 	const [shortcutsOpen, setShortcutsOpen] = useState(false);
 	const [ownersOpen, setOwnersOpen] = useState(false);
 	const [contacts, setContacts] = useState<api.ContactSuggestion[]>([]);
@@ -287,12 +335,21 @@ export function BoardView({
 			// private mode: the choice is just not remembered
 		}
 	};
-	/** Adds a picked, pasted or dropped image to the board (set up by the effect below). */
-	const insertImage = useRef<(file: Blob) => void>(() => {});
+	/**
+	 * Adds a picked, pasted or dropped image to the board, centred on `at` or in the view (set up
+	 * by the effect below).
+	 */
+	const insertImage = useRef<(file: Blob, at?: [number, number]) => void>(
+		() => {},
+	);
 	/** Puts the pages of a picked or dropped PDF on the board (set up by the effect below). */
 	const startPdf = useRef<(file: File) => void>(() => {});
 	const pdfAbort = useRef<AbortController | null>(null);
 	/** Pages done and the total while a PDF is being loaded (total 0: still opening it). */
+	/** The board while it loads, until its first picture shows (R-144); null once it has. */
+	const [loading, setLoading] = useState<LoadState | null>(LOADING);
+	/** The map waits until the board is shown, so its first paint does not hold the board back. */
+	const [mapReady, setMapReady] = useState(false);
 	const [pdfJob, setPdfJob] = useState<{ done: number; total: number } | null>(
 		null,
 	);
@@ -313,6 +370,17 @@ export function BoardView({
 		[authorId, peers],
 	);
 	const readOnly = peers.some((p) => p.id === authorId && p.muted);
+	// Being made a co-owner or losing ownership while the board is open shows in our own peers
+	// entry; the page acts only when that entry changes, so a stale entry cannot undo a newer
+	// answer from the server (R-122).
+	const self = peers.find((p) => p.id === authorId);
+	const liveOwner = self ? !!self.owner : undefined;
+	const lastLiveOwner = useRef<boolean | undefined>(undefined);
+	useEffect(() => {
+		if (liveOwner === undefined || liveOwner === lastLiveOwner.current) return;
+		lastLiveOwner.current = liveOwner;
+		if (liveOwner !== !!owner) onOwnerChange?.(liveOwner);
+	}, [liveOwner, owner, onOwnerChange]);
 	/** Smooth zoom: eases the view towards a target scale around a screen point (set up below). */
 	const zoomAnim = useRef<{
 		to: (scale: number, sx: number, sy: number) => void;
@@ -322,9 +390,13 @@ export function BoardView({
 	const pasteClip = useRef<(clip: ParsedClip, at?: [number, number]) => void>(
 		() => {},
 	);
+	/** Pastes what was copied on this board, centred on `at` (set up by the effect below). */
+	const pasteCopied = useRef<(at: [number, number]) => void>(() => {});
 	/** Shows the cursor of the active tool on the board (set up by the effect below). */
 	const applyCursor = useRef<() => void>(() => {});
 	const setOverTurn = useRef<(over: boolean) => void>(() => {});
+	/** Begins turning a 3D sheet (R-132): selected, its strip shown. */
+	const turnSpace = useRef<(id: string) => void>(() => {});
 	/** The open right-click menu: where, what is under it and the board position clicked. */
 	const [menu, setMenu] = useState<{
 		x: number;
@@ -334,15 +406,30 @@ export function BoardView({
 	} | null>(null);
 
 	useEffect(() => {
+		const bg = bgRef.current;
 		const committed = committedRef.current;
 		const live = liveRef.current;
-		if (!committed || !live) return;
+		const penMark = penMarkRef.current;
+		if (!bg || !committed || !live || !penMark) return;
+		setLoading(LOADING);
+		setMapReady(false);
+		// The loader goes once the board is on and its first picture painted (R-144); a reconnect
+		// later loads the board again behind the picture already shown, with no loader.
+		let loaded = false;
+		let showOnPaint = false;
 
 		const board = new Board();
 		boardRef.current = board;
 		const images = new ImageCache(boardId, () => canvas.redraw(board.strokes));
 		imagesRef.current = images;
-		const canvas = new CanvasRenderer(committed, live, viewport, images);
+		const canvas = new CanvasRenderer(
+			committed,
+			live,
+			viewport,
+			images,
+			undefined,
+			bg,
+		);
 		canvas.ink = (c) => displayColor(c, currentTheme());
 		rendererRef.current = canvas;
 		// View culling through the board's spatial index (R-118): the index is consulted only
@@ -371,6 +458,7 @@ export function BoardView({
 			self: { authorId, name },
 			onCursors: () => remote.mark(CURSORS),
 			onBackground: setBackground,
+			onChat: chat.emit,
 			onPeers: (p) => {
 				setPeers(p);
 				followRef.current?.peersChanged(p);
@@ -379,10 +467,35 @@ export function BoardView({
 			onName: setTitle,
 			onUpdate: () => remote.mark(BOARD),
 			onLaser: (id, points, start) => laserBridge.current(id, points, start),
+			onView: (sheet) => viewBridge.current(sheet),
 			onLive: () => remote.mark(LIVE),
+			onFull: () =>
+				showBoardNotice(
+					"Tablica jest pełna, tej zmiany nie zapisano. Usuń część elementów, żeby zrobić miejsce.",
+				),
 			// A server restarted for a release closes the socket: when it is back, ask which release it
 			// runs, at once (the connection is the signal, so the 30 s gap does not apply).
 			onOpen: () => void versionWatch.check({ force: true }),
+			onLoading: (got, total) => {
+				if (loaded) return;
+				// Rendered again only when the whole percent changes, not for every chunk.
+				const share = (n: number, of: number) =>
+					of ? Math.floor((n / of) * 100) : -1;
+				setLoading((l) =>
+					l && !l.reconnecting && share(l.got, l.total) === share(got, total)
+						? l
+						: { got, total, reconnecting: false, applied: false },
+				);
+			},
+			onLoaded: () => {
+				if (loaded) return;
+				loaded = true;
+				showOnPaint = true;
+				setLoading((l) => l && { ...l, got: l.total, applied: true });
+			},
+			onDropped: () => {
+				if (!loaded) setLoading((l) => l && { ...l, reconnecting: true });
+			},
 		});
 		// What comes from the network is painted once per frame, however many messages came: a
 		// stroke someone is drawing touches only the live layer, the board is repainted only when
@@ -391,6 +504,15 @@ export function BoardView({
 			if (kinds & BOARD) {
 				ctl.current?.refreshSelection();
 				canvas.redraw(board.strokes);
+				if (showOnPaint) {
+					showOnPaint = false;
+					canvas.afterPaint(() => {
+						if (cancelled) return; // another board opened meanwhile
+						setLoading(null);
+						// The map's first paint can take a while on a big board: after the board shows.
+						setTimeout(() => setMapReady(true), MAP_DELAY_MS);
+					});
+				}
 			}
 			if (kinds & (BOARD | LIVE)) canvas.setRemoteLive(sync.liveStrokes());
 			if (kinds & (BOARD | CURSORS)) bump();
@@ -482,8 +604,10 @@ export function BoardView({
 		const renderer: Renderer = {
 			drawLive: (stroke) => {
 				canvas.drawLive(stroke);
-				// Shapes and text are only shared once finished (ADR 0006).
-				if (stroke && !stroke.kind) sync.liveUpdate(stroke);
+				// Strokes and shapes are shown to the others while they are drawn (R-141, ADR 0047);
+				// one let go of without being added is taken back from them.
+				if (stroke) sync.liveUpdate(stroke);
+				else sync.liveEnd();
 			},
 			redraw: (strokes) => canvas.redraw(strokes),
 			moveView: () => canvas.moveView(),
@@ -506,6 +630,61 @@ export function BoardView({
 			newId,
 		);
 		ctl.current = controller;
+		// Turning a 3D sheet (R-132): drawn at once on the live layer, the board painted once still.
+		const orbit = new SpaceOrbit(board, viewport, {
+			show: (id, cam) => canvas.showSpace(id, cam, false),
+			changed: () => {
+				controller.setOrbiting(orbit.id);
+				if (!orbit.active) {
+					build.reset();
+					reshape.reset();
+				}
+				bump();
+			},
+			reducedMotion:
+				typeof matchMedia === "function" &&
+				matchMedia("(prefers-reduced-motion: reduce)").matches,
+		});
+		orbitRef.current = orbit;
+		const css = (name: string) =>
+			getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+		const darkTheme = () => document.documentElement.dataset.theme === "dark";
+		const spaceHost: BuildHost = {
+			overlay: (fn) => canvas.setSpaceOverlay(fn),
+			changed: bump,
+			redraw: () => {
+				controller.refreshSelection();
+				canvas.redraw(board.strokes);
+			},
+			draft: (el) => canvas.setSpaceDraft(el, orbit.cam),
+			authorId,
+			accent: () => css("--accent") || "#5b5bf0",
+			paper: () => (darkTheme() ? "#1c1e26" : "#ffffff"),
+			ink: () => (darkTheme() ? "#e6e8ef" : "#1d2230"),
+			font: TEXT_FONT_FAMILY,
+		};
+		const build = new SpaceBuild(board, viewport, orbit, spaceHost);
+		buildRef.current = build;
+		// The mode Kształt (R-134): the same live layer, one mode at a time.
+		const reshape = new SpaceReshape(board, viewport, orbit, spaceHost);
+		reshapeRef.current = reshape;
+		turnSpace.current = (id) => {
+			if (controller.readOnly) return;
+			controller.select(id);
+			orbit.enter(id);
+		};
+		viewBridge.current = (sheet) => {
+			const cam = camOf(sheet.cam);
+			// While our own hand turns it, theirs waits: ours is sent last and wins.
+			if (!orbit.remote(sheet.id, cam)) canvas.showSpace(sheet.id, cam, true);
+		};
+		// A sheet that is gone (erased here or elsewhere) ends its turning mode.
+		board.onChange(() => {
+			if (orbit.id && !board.get(orbit.id))
+				queueMicrotask(() => {
+					if (orbit.id && !board.get(orbit.id)) orbit.exit();
+				});
+		});
 		// The red laser pointer: trails that fade, ours and other people's, drawn on the live layer.
 		const lasers = new LaserTrails();
 		const paintLasers = () => {
@@ -533,17 +712,63 @@ export function BoardView({
 		setOverTurn.current = (v) => {
 			overTurn = v;
 		};
+		/** Whether the pointer rests on the sheet of the plane in graph mode (R-126). */
+		let overGraph = false;
+		// A tablet's browser shows no cursor for a pen (or hides it while the pen writes), so the
+		// board draws the tool's cursor under the tip itself, and the browser's is off (R-129).
+		const tablet = !hasFinePointer();
+		/** Where the drawn pen cursor is, in screen pixels; null while it is not shown. */
+		let penAt: [number, number] | null = null;
+		let penImage: CursorImage | null = null;
+		const placePen = () => {
+			if (penAt && penImage)
+				penMark.style.transform = `translate(${penAt[0] - penImage.x}px, ${penAt[1] - penImage.y}px)`;
+		};
 		applyCursor.current = () => {
-			const want = toolCursor(
-				settings.tool,
-				controller.panning,
-				controller.rotating || overTurn,
-			);
+			const turning = controller.rotating || overTurn;
+			if (penAt) {
+				// A plane's graph is moved with the hand, as the board is.
+				const img = penCursor(
+					settings.tool,
+					controller.panning || controller.graphDragging || overGraph,
+					turning,
+				);
+				if (img !== penImage) {
+					penImage = img;
+					penMark.src = img.src;
+					placePen();
+				}
+			}
+			const want = penAt
+				? "none"
+				: controller.graphDragging
+					? "grabbing"
+					: overGraph
+						? "grab"
+						: toolCursor(settings.tool, controller.panning, turning);
 			if (want === shownCursor) return;
 			shownCursor = want;
 			live.style.cursor = want;
 		};
 		applyCursor.current();
+		/**
+		 * Puts the drawn cursor under a pen on a tablet (`over` false: the pen left), and a mouse
+		 * takes it away. Fingers leave it be: by the pen they are a palm (N-010).
+		 */
+		const trackPen = (e: PointerEvent, over = true) => {
+			if (e.pointerType === "touch") return;
+			const at: [number, number] | null =
+				over && tablet && e.pointerType === "pen"
+					? [e.clientX, e.clientY]
+					: null;
+			const wasShown = penAt !== null;
+			penAt = at;
+			if (wasShown !== (at !== null)) {
+				penMark.hidden = at === null;
+				applyCursor.current();
+			}
+			placePen();
+		};
 		controller.onTextRequest = ([x, y], area) => {
 			setTextAt({ x, y, area });
 			setDraft({
@@ -563,6 +788,12 @@ export function BoardView({
 		controller.onTextEdit = (el) => {
 			controller.select(el.id); // its panel of tools is then next to it
 			setEditingText(el);
+		};
+		controller.onBeforeSelect = () => {
+			// Only the field of a text already on the board: blurring it commits what was typed.
+			document
+				.querySelector<HTMLTextAreaElement>("textarea.text-editor.solid")
+				?.blur();
 		};
 		controller.onSelectionChange = () => {
 			bump();
@@ -598,6 +829,7 @@ export function BoardView({
 			follow.viewChanged(viewport.worldRect(innerWidth, innerHeight));
 		};
 		const changed = (programmatic = false) => {
+			if (!gliding) stopGlide(); // the view was moved some other way: the glide gives way
 			viewMoving();
 			canvas.moveView(); // the picture is moved, not painted; a sharp one follows when it stops
 			setScale(viewport.scale);
@@ -641,8 +873,37 @@ export function BoardView({
 			changed();
 			anim.raf = next === anim.target ? 0 : requestAnimationFrame(frame);
 		};
+		// Let go in motion, the view glides on and slows down, like IDROO (R-143).
+		const inertia = new PanInertia();
+		let glideRaf = 0;
+		let glideLast = 0;
+		let gliding = false;
+		const stopGlide = () => {
+			cancelAnimationFrame(glideRaf);
+			glideRaf = 0;
+			inertia.stop();
+		};
+		const glideFrame = (now: number) => {
+			const d = inertia.step(now - glideLast);
+			glideLast = now;
+			glideRaf = 0;
+			if (!d) return;
+			viewport.panBy(d[0], d[1]);
+			gliding = true;
+			changed();
+			gliding = false;
+			glideRaf = requestAnimationFrame(glideFrame);
+		};
+		const glide = () => {
+			if (!inertia.release(performance.now())) return;
+			glideLast = performance.now();
+			glideRaf = requestAnimationFrame(glideFrame);
+		};
+		// Fingers that pinched do not glide: only a pan with one finger does.
+		let pinched = false;
 		zoomAnim.current = {
 			to: (scale, sx, sy) => {
+				stopGlide();
 				anim.target = clampScale(scale);
 				anim.sx = sx;
 				anim.sy = sy;
@@ -691,7 +952,7 @@ export function BoardView({
 			}
 		};
 
-		insertImage.current = async (file) => {
+		insertImage.current = async (file, at) => {
 			if (ctl.current?.readOnly) return;
 			setImageError("");
 			try {
@@ -705,6 +966,7 @@ export function BoardView({
 				const [x, y] = placeCentered(
 					size,
 					viewport.worldRect(innerWidth, innerHeight),
+					at,
 				);
 				controller.addImage(src, {
 					minX: x,
@@ -741,8 +1003,21 @@ export function BoardView({
 				setImageError(e instanceof Error ? e.message : "Nie udało się wkleić");
 			}
 		};
-		/** Where the pointer last was on the board: pasted elements land there. */
-		let lastPointer: [number, number] | undefined;
+		pasteCopied.current = (at) => {
+			if (controller.paste(at).length === 0) return;
+			settings.tool = "select"; // the copies are selected, ready to move (R-127)
+			bump();
+		};
+		/** Where the mouse or pen is over the board, on the screen; null once it has left it. */
+		let pointer: { x: number; y: number } | null = null;
+		/**
+		 * Where a paste lands (R-127): under the pointer while it is over the board, otherwise in
+		 * the middle of the view. Read at the paste, so a view moved since then still counts.
+		 */
+		const pasteAt = (): [number, number] =>
+			pointer
+				? viewport.toWorld(pointer.x, pointer.y)
+				: viewport.toWorld(innerWidth / 2, innerHeight / 2);
 		/** The text of the last copy made here, to know our own copy when it comes back. */
 		let lastCopy = "";
 
@@ -763,20 +1038,113 @@ export function BoardView({
 		addEventListener("online", alive);
 		addEventListener("pageshow", alive);
 
+		/** Fingers that went down on the sheet in graph mode move its graph, not the board (R-126). */
+		const graphTouches = new Map<number, [number, number]>();
+		const moveGraph = () => {
+			if (graphTouches.size > 0)
+				controller.graphPoints([...graphTouches.values()]);
+			else {
+				controller.graphRelease();
+				bump();
+			}
+		};
+		/** A finger or the pen pressed, and the last short tap: a second tap close by is a double tap. */
+		let tapDown: { id: number; x: number; y: number; t: number } | null = null;
+		let lastTap: { x: number; y: number; t: number } | null = null;
+		/** A double tap with a finger or the pen on a plane puts it in graph mode (R-126). */
+		const tapped = (e: PointerEvent) => {
+			const d = tapDown;
+			tapDown = null;
+			if (
+				!d ||
+				d.id !== e.pointerId ||
+				e.timeStamp - d.t > TAP_MS ||
+				Math.hypot(e.clientX - d.x, e.clientY - d.y) > TAP_SLOP
+			)
+				return;
+			const prev = lastTap;
+			lastTap = { x: e.clientX, y: e.clientY, t: e.timeStamp };
+			if (
+				!prev ||
+				e.timeStamp - prev.t > DOUBLE_TAP_MS ||
+				Math.hypot(e.clientX - prev.x, e.clientY - prev.y) > DOUBLE_TAP_SLOP
+			)
+				return;
+			lastTap = null;
+			if (
+				settings.tool === "select" &&
+				controller.enterGraphAt(e.clientX, e.clientY)
+			)
+				bump();
+		};
 		const down = (e: PointerEvent) => {
 			penDown = true;
+			if (e.pointerType !== "mouse")
+				tapDown = {
+					id: e.pointerId,
+					x: e.clientX,
+					y: e.clientY,
+					t: e.timeStamp,
+				};
+			trackPen(e);
+			stopGlide(); // a press anywhere catches the gliding view
 			if (e.pointerType === "pen") gestures.penSeen();
-			if (e.pointerType === "touch") return gestures.down(e);
+			// On a sheet being turned a handle changes its shape (R-134), the pen draws constructions
+			// (R-133), the rest turns it (R-132).
+			if (reshape.down(e) || build.down(e)) {
+				if (e.pointerType !== "touch") live.setPointerCapture(e.pointerId);
+				return;
+			}
+			// The turning mode takes every pointer on its sheet, a finger as well as a pen (R-132).
+			if (orbit.down(e)) {
+				if (e.pointerType !== "touch") live.setPointerCapture(e.pointerId);
+				return;
+			}
+			orbit.noteDown(e);
+			if (e.pointerType === "touch") {
+				// In graph mode a finger on the sheet, and every finger after it, moves the graph.
+				if (
+					graphTouches.size > 0 ||
+					(!gestures.active &&
+						gestures.fingerAllowed &&
+						controller.overGraph(e.clientX, e.clientY))
+				) {
+					graphTouches.set(e.pointerId, [e.clientX, e.clientY]);
+					moveGraph();
+					return;
+				}
+				if (gestures.fingers === 0) {
+					pinched = false;
+					inertia.reset();
+				}
+				gestures.down(e);
+				if (gestures.fingers > 1) pinched = true;
+				return;
+			}
 			live.setPointerCapture(e.pointerId);
 			controller.pointerDown(e);
+			if (controller.panning) inertia.reset();
 			applyCursor.current();
 		};
 		const move = (e: PointerEvent) => {
+			trackPen(e);
 			if (e.pointerType === "pen") gestures.penSeen(); // also while it hovers
-			if (e.pointerType === "touch") return gestures.move(e);
+			if (reshape.move(e) || build.move(e)) return;
+			if (orbit.move(e)) return;
+			if (e.pointerType === "touch") {
+				if (graphTouches.has(e.pointerId)) {
+					graphTouches.set(e.pointerId, [e.clientX, e.clientY]);
+					moveGraph();
+					return;
+				}
+				gestures.move(e);
+				if (gestures.active && gestures.fingers === 1)
+					inertia.track(e.clientX, e.clientY, performance.now());
+				return;
+			}
 			// Mouse and pen are shared as a cursor, also while hovering without pressing.
 			const [x, y] = viewport.toWorld(e.clientX, e.clientY);
-			lastPointer = [x, y];
+			pointer = { x: e.clientX, y: e.clientY };
 			sync.cursorMove(x, y);
 			controller.pointerMove(e);
 			controller.pointerHover(e); // at rest in the select tool: what a click would grab (R-112)
@@ -786,12 +1154,16 @@ export function BoardView({
 				viewMoving();
 				bump();
 				userMovedView();
+				inertia.track(e.clientX, e.clientY, performance.now());
 			}
 			setOverTurn.current(controller.overRotate(e.clientX, e.clientY));
+			overGraph = controller.overGraph(e.clientX, e.clientY);
 			applyCursor.current(); // a safety net: whichever way the tool changed, it shows
 		};
 		const leave = (e: PointerEvent) => {
+			trackPen(e, false);
 			if (e.pointerType !== "touch") {
+				pointer = null;
 				sync.cursorHide();
 				controller.clearHover(); // the cursor left the board: no hover left hanging (R-112)
 			}
@@ -799,25 +1171,71 @@ export function BoardView({
 		const up = (e: PointerEvent) => {
 			penDown = false;
 			if (e.pointerType === "pen") gestures.penSeen();
-			if (e.pointerType === "touch") return gestures.up(e);
+			if (reshape.up(e) || build.up(e)) return;
+			if (orbit.up(e)) return;
+			// A double tap on a 3D sheet begins turning it: with a finger in any tool, with a mouse or
+			// a pen in Zaznacz (in the others they draw).
+			const twice = orbit.noteUp(e, () =>
+				e.pointerType === "touch" || settings.tool === "select"
+					? controller.spaceAt(e.clientX, e.clientY)
+					: null,
+			);
+			if (twice) turnSpace.current(twice);
+			if (e.pointerType === "touch") {
+				const graph = graphTouches.delete(e.pointerId);
+				if (graph) moveGraph();
+				else {
+					const wasPanning = gestures.active;
+					gestures.up(e);
+					if (wasPanning && gestures.fingers === 0 && !pinched) glide();
+				}
+				tapped(e);
+				return;
+			}
+			const panned =
+				controller.panning && e.pointerId === controller.activePointer;
 			controller.pointerUp(e);
+			if (panned) glide();
+			if (e.pointerType === "pen") tapped(e);
 			applyCursor.current();
 		};
 		const cancel = (e: PointerEvent) => {
 			penDown = false;
-			if (e.pointerType === "touch") return gestures.cancel(e);
+			tapDown = null;
+			trackPen(e, false);
+			if (reshape.cancel(e) || build.cancel(e)) return;
+			if (orbit.cancel(e)) return;
+			if (e.pointerType === "touch") {
+				if (graphTouches.delete(e.pointerId)) return moveGraph();
+				return gestures.cancel(e);
+			}
 			controller.pointerCancel(e);
 			applyCursor.current();
 		};
 		const wheel = (e: WheelEvent) => {
 			e.preventDefault(); // otherwise Ctrl + wheel (and trackpad pinch) zooms the whole page
 			const k = e.deltaMode === 1 ? LINE_HEIGHT_PX : 1;
+			// Over a sheet being turned, the wheel zooms its scene, not the board (R-132).
+			if (
+				!e.shiftKey &&
+				orbit.wheel(e.clientX, e.clientY, e.deltaY * k, e.ctrlKey)
+			)
+				return;
 			if (e.shiftKey && !e.ctrlKey && !e.metaKey) {
 				// Shift moves the board, like the hand tool; the plain wheel zooms.
 				viewport.panBy(-e.deltaX * k, -e.deltaY * k);
 				changed();
 				return;
 			}
+			// In graph mode the wheel over the sheet zooms the graph, not the board (R-126).
+			if (
+				controller.zoomGraph(
+					e.clientX,
+					e.clientY,
+					wheelZoomFactor(e.deltaY, e.deltaMode),
+				)
+			)
+				return;
 			zoomAnim.current.to(
 				zoomAnim.current.target() * wheelZoomFactor(e.deltaY, e.deltaMode),
 				e.clientX,
@@ -827,8 +1245,13 @@ export function BoardView({
 		const prevent = (e: Event) => e.preventDefault();
 		// A middle-button press would start the browser's autoscroll instead of panning the board.
 		const dblclick = (e: MouseEvent) => {
-			if (settings.tool === "select")
-				controller.editTextAt(e.clientX, e.clientY);
+			if (settings.tool !== "select") return;
+			// A text is edited; a plane shows its graph to be moved around (R-126).
+			if (
+				!controller.editTextAt(e.clientX, e.clientY) &&
+				controller.enterGraphAt(e.clientX, e.clientY)
+			)
+				bump();
 		};
 		const middle = (e: MouseEvent) => {
 			if (e.button === 1) e.preventDefault();
@@ -838,13 +1261,14 @@ export function BoardView({
 				(e.target as HTMLElement | null)?.tagName ?? "",
 			);
 		const pasteNow = (e: ClipboardEvent) => {
+			const at = pasteAt();
 			const item = Array.from(e.clipboardData?.items ?? []).find((i) =>
 				i.type.startsWith("image/"),
 			);
 			const file = item?.getAsFile();
 			if (file) {
 				e.preventDefault();
-				insertImage.current(file);
+				insertImage.current(file, at);
 				return;
 			}
 			// Elements copied on a board, on this one or another, travel as JSON text (R-035).
@@ -853,19 +1277,19 @@ export function BoardView({
 			// checking every point of it, which takes seconds for a big selection.
 			if (text !== "" && text === lastCopy && controller.hasClipboard) {
 				e.preventDefault();
-				controller.paste(lastPointer);
+				pasteCopied.current(at);
 				return;
 			}
 			const clip = parseClipboard(text);
 			if (clip) {
 				e.preventDefault();
-				pasteClip.current(clip, lastPointer);
+				pasteClip.current(clip, at);
 				return;
 			}
 			// Nothing of ours in the system clipboard: paste what was copied on this board.
 			if (controller.hasClipboard) {
 				e.preventDefault();
-				controller.paste(lastPointer);
+				pasteCopied.current(at);
 			}
 		};
 		const paste = (e: ClipboardEvent) => {
@@ -903,10 +1327,23 @@ export function BoardView({
 		};
 		const key = (e: KeyboardEvent) => {
 			if (typing(e)) return; // typing, not undoing the board
+			if (e.key === "Escape" && controller.graphId) {
+				controller.exitGraph(); // the plane keeps its frame again (R-126)
+				e.preventDefault();
+				return;
+			}
+			// The keys of the turning mode: Esc, the arrows, 1 2 3 0, P, + and − (R-132).
+			if (orbit.active && !e.ctrlKey && !e.metaKey && !e.altKey) {
+				if (build.key(e.key) || orbit.key(e.key)) {
+					e.preventDefault();
+					return;
+				}
+			}
 			if (
 				!e.repeat &&
 				applyToolShortcut(e, settings, () => controller.select(null))
 			) {
+				orbit.exit(); // a change of tool ends the turning mode
 				if (settings.tool !== "select") controller.clearHover();
 				e.preventDefault();
 				bump();
@@ -919,18 +1356,29 @@ export function BoardView({
 				e.preventDefault();
 				return;
 			}
-			// 1 to 3 pick a quick colour and 4 the extra one (R-079): the selection takes it when there
-			// is one, otherwise the next drawing does.
+			// 1 to 3 pick a quick colour and 4 the extra one (R-079, R-131): the selection takes it
+			// when there is one, otherwise the next drawing does.
+			const isHl = settings.tool === "highlighter";
+			const quick = isHl ? HIGHLIGHTER_QUICK_COLORS : QUICK_COLORS;
+			const slot = isHl ? "highlighter" : "pen";
 			const colour = e.repeat
 				? null
-				: colorForKey(e, QUICK_COLORS, getExtraColor());
+				: colorForKey(e, quick, getExtraColor(slot));
 			if (colour) {
 				if (controller.selection.length > 0) {
 					controller.setProps({ color: colour });
 				} else {
-					if (!QUICK_COLORS.includes(colour)) setExtraColor(colour);
+					if (!quick.includes(colour)) setExtraColor(colour, slot);
 					if (
-						!["pen", "line", "shape", "text", "plane"].includes(settings.tool)
+						![
+							"pen",
+							"highlighter",
+							"line",
+							"shape",
+							"text",
+							"plane",
+							"space",
+						].includes(settings.tool)
 					)
 						switchTool(settings, "pen");
 					// After the switch, so the colour chosen wins over the one the pen had (R-097).
@@ -961,9 +1409,10 @@ export function BoardView({
 					return;
 				}
 			}
-			if (!ctrlKey || e.key.toLowerCase() !== "z") return;
+			const action = historyAction(e);
+			if (!action) return;
 			e.preventDefault();
-			if (e.shiftKey) controller.redo();
+			if (action === "redo") controller.redo();
 			else controller.undo();
 		};
 		const gestureEvents = ["gesturestart", "gesturechange", "contextmenu"];
@@ -1004,6 +1453,7 @@ export function BoardView({
 			removeEventListener("resize", startFollowLoop);
 			cancelled = true;
 			viewSaver.flush();
+			stopGlide();
 			removeEventListener("pagehide", leaving);
 			removeEventListener("keydown", key);
 			removeEventListener("paste", paste);
@@ -1024,7 +1474,7 @@ export function BoardView({
 		};
 	}, [settings, viewport, boardId, authorId, name, connect]);
 
-	// The grid is drawn on the board canvas (R-032): tell it the kind and the theme's colour.
+	// The grid is drawn on its own background canvas (R-032, ADR 0037): tell it the kind and the theme's colour.
 	useEffect(() => {
 		const canvas = rendererRef.current;
 		if (!canvas) return;
@@ -1054,7 +1504,10 @@ export function BoardView({
 	useEffect(() => {
 		if (toolSeen.current === settings.tool) return;
 		toolSeen.current = settings.tool;
-		if (settings.tool !== "select") ctl.current?.clearHover();
+		if (settings.tool !== "select") {
+			ctl.current?.clearHover();
+			ctl.current?.exitGraph(); // graph mode belongs to the select tool (R-126)
+		}
 	});
 
 	// The ink colours depend on the theme (black and white swap in dark mode).
@@ -1082,26 +1535,27 @@ export function BoardView({
 		!!navigator.clipboard?.read;
 	/**
 	 * Pastes from the system clipboard (R-035): a picture, or elements copied on a board as JSON,
-	 * here or elsewhere; failing that, what was last copied on this board.
+	 * here or elsewhere; failing that, what was last copied on this board. It is centred on `at`,
+	 * the point right-clicked, or in the middle of the view (R-127).
 	 */
 	const pasteFromClipboard = async (at?: [number, number]) => {
 		if (pasteBusy()) return;
 		pasteDone();
 		setImageError("");
+		const where = at ?? viewport.toWorld(innerWidth / 2, innerHeight / 2);
 		const internal = () => {
-			const ctrl = ctl.current;
-			if (!ctrl?.hasClipboard) return false;
-			ctrl.paste(at);
+			if (!ctl.current?.hasClipboard) return false;
+			pasteCopied.current(where);
 			return true;
 		};
 		try {
 			for (const item of await navigator.clipboard.read()) {
 				const type = item.types.find((t) => t.startsWith("image/"));
-				if (type) return insertImage.current(await item.getType(type));
+				if (type) return insertImage.current(await item.getType(type), where);
 				if (item.types.includes("text/plain")) {
 					const text = await (await item.getType("text/plain")).text();
 					const clip = parseClipboard(text);
-					if (clip) return pasteClip.current(clip, at);
+					if (clip) return pasteClip.current(clip, where);
 				}
 			}
 			if (!internal())
@@ -1130,6 +1584,7 @@ export function BoardView({
 		if (!c) return;
 		c.readOnly = readOnly;
 		if (readOnly) {
+			orbitRef.current?.exit();
 			c.clearHover();
 			c.select(null);
 			toolBeforeReadOnly.current ??= settings.tool;
@@ -1150,7 +1605,9 @@ export function BoardView({
 			icon: "paste",
 			disabled: !ctrl.hasClipboard && !canReadClipboard,
 			onSelect: () =>
-				canReadClipboard ? pasteFromClipboard(menu.at) : ctrl.paste(menu.at),
+				canReadClipboard
+					? pasteFromClipboard(menu.at)
+					: pasteCopied.current(menu.at),
 		};
 		if (!menu.onObject) {
 			return [
@@ -1232,6 +1689,37 @@ export function BoardView({
 			: selectionBox
 				? onScreen(selectionBox)
 				: null;
+	/** The one element selected, if one (the 3D sheet's menu turns it, R-132). */
+	const lone =
+		panelElements.length === 1 && !readOnly ? panelElements[0] : undefined;
+	/** The strip under a 3D sheet being turned: where (the middle of its lower edge) and its state. */
+	const strip = (() => {
+		const o = orbitRef.current;
+		const el = o?.id ? boardRef.current?.get(o.id) : undefined;
+		if (!o || !el) return null;
+		const pts = elementCorners(el).map(([x, y]) => viewport.toScreen(x, y));
+		return {
+			at: {
+				x: pts.reduce((s, p) => s + p[0], 0) / pts.length,
+				y: Math.max(...pts.map((p) => p[1])),
+			},
+			persp: o.cam.persp === true,
+			build: {
+				tool: buildRef.current?.tool ?? null,
+				color: buildRef.current?.color ?? "",
+				values: buildRef.current?.values ?? false,
+				finger: buildRef.current?.fingerDraws ?? false,
+				hint: buildRef.current?.hint() ?? { text: "", warn: false },
+			},
+			shape: {
+				on: reshapeRef.current?.on ?? false,
+				regular: reshapeRef.current?.isRegular() ?? true,
+				canFree: reshapeRef.current?.canFree() ?? false,
+				edited: reshapeRef.current?.edited() ?? false,
+				hint: reshapeRef.current?.hint().text ?? "",
+			},
+		};
+	})();
 	/** A change in the panel: to the text being typed, or to the selection. */
 	const changeStyle = (patch: StylePatch, preview: boolean) => {
 		if (typing) {
@@ -1290,9 +1778,11 @@ export function BoardView({
 	return (
 		<>
 			<div class="board-bg" data-background={background} />
+			<canvas id="bg" ref={bgRef} />
 			<BrandLink />
 			<canvas id="board" ref={committedRef} />
 			<canvas id="live" ref={liveRef} />
+			{loading && <BoardLoader state={loading} />}
 			{editingText && (
 				<MarkdownTextEditor
 					key={editingText.id}
@@ -1339,7 +1829,73 @@ export function BoardView({
 				display={(c) => displayColor(c, currentTheme())}
 				onPreview={(patch) => changeStyle(patch, true)}
 				onChange={(patch) => changeStyle(patch, false)}
+				onTurn={
+					lone?.kind === "space" && orbitRef.current?.id !== lone.id
+						? () => turnSpace.current(lone.id)
+						: undefined
+				}
+				onReshape={
+					lone?.kind === "space" && !reshapeRef.current?.on
+						? () => {
+								if (orbitRef.current?.id !== lone.id)
+									turnSpace.current(lone.id);
+								buildRef.current?.setTool(null);
+								reshapeRef.current?.setOn(true);
+								bump();
+							}
+						: undefined
+				}
+				onPersp={
+					lone?.kind === "space"
+						? (on) => {
+								orbitRef.current?.setPerspOf(lone.id, on);
+								bump();
+							}
+						: undefined
+				}
 			/>
+			{strip && (
+				<SpaceStrip
+					at={strip.at}
+					persp={strip.persp}
+					onView={(v) =>
+						orbitRef.current?.goTo(
+							v === "iso" ? { ...VIEWS.iso, zoom: 1 } : VIEWS[v],
+						)
+					}
+					onPersp={() => {
+						orbitRef.current?.setPersp(!strip.persp);
+						bump();
+					}}
+					onDone={() => orbitRef.current?.exit()}
+					build={strip.build}
+					onBuild={(c) => {
+						const b = buildRef.current;
+						if (!b) return;
+						if ("tool" in c) {
+							if (c.tool) reshapeRef.current?.setOn(false);
+							b.setTool(c.tool);
+						} else if ("color" in c) b.color = c.color;
+						else if ("values" in c) {
+							b.values = c.values;
+							rendererRef.current?.setSpaceValues(c.values);
+						} else if ("finger" in c) b.fingerDraws = c.finger;
+						else b.template(c.template);
+						bump();
+					}}
+					shape={strip.shape}
+					onShape={(c) => {
+						const r = reshapeRef.current;
+						if (!r) return;
+						if ("on" in c) {
+							if (c.on) buildRef.current?.setTool(null);
+							r.setOn(c.on);
+						} else if ("regular" in c) r.setRegular(c.regular);
+						else r.restore();
+						bump();
+					}}
+				/>
+			)}
 			{textAt && (
 				<MarkdownTextEditor
 					key={`${textAt.x},${textAt.y}`}
@@ -1383,12 +1939,23 @@ export function BoardView({
 				viewport={viewport}
 				colors={colors}
 			/>
+			<img
+				class="pen-cursor"
+				ref={penMarkRef}
+				alt=""
+				aria-hidden="true"
+				hidden
+			/>
 			<div
-				class={`topbar${toolbarLayout === "full" ? "" : ` ${toolbarLayout}`}`}
+				class={`topbar${toolbarLayout === "full" ? "" : ` ${toolbarLayout}`}${
+					// On a tablet the buttons make an L round the mark: the extra ones in the arm the
+					// tool bar leaves free (R-110).
+					tablet ? (toolbarLayout === "rail" ? " l-row" : " l-column") : ""
+				}`}
 			>
 				<BoardTitle
 					name={title}
-					folded={phone}
+					folded={phone || tablet}
 					editable={!!onRename}
 					onRename={async (n) => {
 						await onRename?.(n);
@@ -1403,6 +1970,7 @@ export function BoardView({
 					<Toolbar
 						settings={settings}
 						onToolChange={() => {
+							orbitRef.current?.exit(); // a change of tool ends the turning mode
 							// Choosing a drawing tool lets go of the selection, so colour and width are back.
 							if (dropsSelection(settings.tool)) ctl.current?.select(null);
 							if (settings.tool !== "select") ctl.current?.clearHover();
@@ -1422,18 +1990,74 @@ export function BoardView({
 						onRedo={() => ctl.current?.redo()}
 					/>
 				)}
-				<Participants
-					peers={peers}
-					selfId={authorId}
-					colors={colors}
-					onSelect={
-						owner || account
-							? (peer, at) => setPeerMenu({ peer, x: at.x, y: at.y })
-							: undefined
-					}
-					onFollow={(peer) => act((f) => f.toggle(peer.id))}
-					following={followRef.current?.following}
-				/>
+				{/* The people and the buttons wrap to a second row together, never apart. */}
+				<div class="topbar-side">
+					<Participants
+						peers={peers}
+						selfId={authorId}
+						colors={colors}
+						onSelect={
+							owner || account
+								? (peer, at) => setPeerMenu({ peer, x: at.x, y: at.y })
+								: undefined
+						}
+						onFollow={(peer) => act((f) => f.toggle(peer.id))}
+						following={followRef.current?.following}
+					/>
+					<ShareButton boardId={boardId} title={title} />
+					<ChatEntry
+						boardId={boardId}
+						author={name}
+						hasSelection={(ctl.current?.selection.length ?? 0) > 0}
+						subscribe={chat.subscribe}
+						capture={() =>
+							captureSelection(
+								boardRef.current?.strokes ?? [],
+								ctl.current?.selection ?? [],
+								ctl.current?.selectionBounds() ?? null,
+								imagesRef.current,
+							)
+						}
+						onInsert={(markdown) => {
+							// In the middle of what the open chat leaves of the screen.
+							const free = innerWidth > 700 ? innerWidth - 424 : innerWidth;
+							const ids = ctl.current?.pasteSource(
+								[
+									{
+										kind: "text",
+										text: markdown,
+										width: 480,
+										color: BLACK, // the ink that turns light at night
+										size: 2,
+										points: [[0, 0, 0.5]],
+									},
+								],
+								viewport.toWorld(free / 2, innerHeight / 2),
+							);
+							if (ids?.length) {
+								settings.tool = "select";
+								bump();
+							}
+						}}
+						captureRect={({ x, y, w, h }) => {
+							const [minX, minY] = viewport.toWorld(x, y);
+							const [maxX, maxY] = viewport.toWorld(x + w, y + h);
+							return captureRegion(
+								boardRef.current?.strokes ?? [],
+								{ minX, minY, maxX, maxY },
+								imagesRef.current,
+							);
+						}}
+					/>
+					<RecordingControls
+						boardId={boardId}
+						canRecord={!!owner && !!account?.teacher}
+						source={recordingSource}
+						canDelete={owner}
+						onRecording={(on) => syncRef.current?.setRecording(on)}
+					/>
+					<BoardMenuButton onOpen={setBoardMenu} />
+				</div>
 				<FollowBar
 					following={peerName(followRef.current?.following)}
 					onStop={() => act((f) => f.toggle(f.following))}
@@ -1450,15 +2074,6 @@ export function BoardView({
 							: undefined
 					}
 				/>
-				<ShareButton boardId={boardId} title={title} />
-				<RecordingControls
-					boardId={boardId}
-					canRecord={!!owner}
-					source={recordingSource}
-					canDelete={owner}
-					onRecording={(on) => syncRef.current?.setRecording(on)}
-				/>
-				<BoardMenuButton onOpen={setBoardMenu} />
 			</div>
 			{menu && (
 				<ContextMenu
@@ -1553,6 +2168,7 @@ export function BoardView({
 						}
 					}
 					if (owner && livePeer.userId && !livePeer.owner && !isSelfAccount) {
+						const targetId = livePeer.userId;
 						const targetName = livePeer.name;
 						actions.push({
 							label: "Dodaj jako współwłaściciela",
@@ -1560,7 +2176,8 @@ export function BoardView({
 							sepBefore: !canFriend,
 							onSelect: async () => {
 								try {
-									await api.addBoardOwner(boardId, targetName);
+									// By account id, never by the name the peer shows.
+									await api.addBoardOwner(boardId, targetId);
 									loadContacts();
 									showBoardNotice(
 										`„${targetName}” jest teraz współwłaścicielem tej tablicy`,
@@ -1607,15 +2224,6 @@ export function BoardView({
 					x={boardMenu.x}
 					y={boardMenu.y}
 					items={boardMenuItems(
-						(a) =>
-							exportBoard(
-								a,
-								boardRef.current?.strokes ?? [],
-								viewport.worldRect(innerWidth, innerHeight),
-								background,
-								imagesRef.current,
-								title,
-							).then((ok) => ok || setImageError("Tablica jest pusta.")),
 						onCopy
 							? () =>
 									onCopy().then(
@@ -1664,6 +2272,18 @@ export function BoardView({
 					total={pdfJob.total}
 					onCancel={() => pdfAbort.current?.abort()}
 				/>
+			)}
+			{ctl.current?.graphId && settings.tool === "select" && (
+				<div class="toast notice graph-bar" role="status">
+					<span>Przeciągnij, aby przesunąć wykres</span>
+					<button
+						type="button"
+						class="toast-undo"
+						onClick={() => ctl.current?.exitGraph()}
+					>
+						Gotowe
+					</button>
+				</div>
 			)}
 			{pdfNote && (
 				<div class="toast notice" role="status">
@@ -1735,7 +2355,7 @@ export function BoardView({
 					))}
 				</div>
 			)}
-			{mapOpen && ctl.current && (
+			{mapOpen && mapReady && ctl.current && (
 				<Minimap
 					strokes={boardRef.current?.strokes ?? []}
 					version={`${boardRef.current?.version}|${theme}`}

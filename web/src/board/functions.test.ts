@@ -4,7 +4,6 @@ import {
 	evalFn,
 	type Frame,
 	fnFormula,
-	fnLabel,
 	MAX_FNS,
 	newFn,
 	type PlaneFn,
@@ -122,14 +121,6 @@ describe("sampleFn", () => {
 	});
 });
 
-describe("fnLabel", () => {
-	test("writes the formula with its coefficients", () => {
-		expect(fnLabel(fn("linear", [2, -1]))).toBe("y = 2x − 1");
-		expect(fnLabel(fn("quad", [1, 0, -4]))).toBe("y = x² − 4");
-		expect(fnLabel(fn("sin", [1, 2, 0, 0]))).toBe("y = sin(2x)");
-	});
-});
-
 describe("fnFormula", () => {
 	test("shows every coefficient with its value, so that a change in any of them is seen", () => {
 		expect(fnFormula(fn("linear", [2, -1]))).toBe("y = 2·x − 1");
@@ -231,6 +222,18 @@ describe("planeFrame: the curve lines up with the axes the plane draws", () => {
 			pts.reduce((a, b) => (Math.abs(b[0] - x) < Math.abs(a[0] - x) ? b : a));
 		expect(at(fr.cx + (Math.PI / 2) * fr.ux)[1]).toBeCloseTo(fr.cy - fr.uy, 0);
 		expect(at(fr.cx + Math.PI * fr.ux)[1]).toBeCloseTo(fr.cy, 0);
+	});
+
+	test("with a moved view the curve still lines up with the axes (R-126)", () => {
+		const s = { ...plane(true), view: [Math.PI, 1] as [number, number] };
+		const l = look(s);
+		const fr = planeFrame(l, PLANE_CELL, s.view);
+		const tick = l.text.find((t) => t.t === "2\u03c0");
+		expect(tick).toBeDefined();
+		expect(fr.cx + 2 * Math.PI * fr.ux).toBeCloseTo(tick?.x ?? 0, 3);
+		// The middle of the sheet is the point (π, 1): y = 1 passes through it.
+		const pts = sampleFn(fn("linear", [0, 1]), fr).flat();
+		for (const [, y] of pts) expect(y).toBeCloseTo(200, 6);
 	});
 
 	test("with plain numbering one unit of x is one cell, as on y", () => {

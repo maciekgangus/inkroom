@@ -2,7 +2,9 @@ import type { Board, Point, Stroke } from "./board";
 import { contains, intersects } from "./bounds";
 import type { ClipElement } from "./clipboard";
 import { constrainEnd } from "./draw-aids";
+import { maxOf, minOf } from "./extent";
 import { findHit, findObjectHit, loopTouches } from "./hit";
+import { onSheet, pinchView, sheetOffset } from "./plane-view";
 import {
 	type Frame,
 	frameOf,
@@ -22,7 +24,8 @@ import {
 	PLANE_MIN_SIDE,
 } from "./shape-parts";
 import { recognizeShape } from "./shape-recognition";
-import { isBlockKind, type ShapeChoice } from "./shapes";
+import { isBlockKind, isSheetKind, type ShapeChoice } from "./shapes";
+import { DEFAULT_CAM, defaultSolid } from "./space";
 import { applyStyle, type Dash, type StylePatch } from "./style";
 import {
 	bakeRotation,
@@ -99,6 +102,7 @@ export interface Renderer {
 export interface Settings {
 	tool:
 		| "pen"
+		| "highlighter"
 		| "eraser"
 		| "pan"
 		| "line"
@@ -106,7 +110,8 @@ export interface Settings {
 		| "text"
 		| "select"
 		| "laser"
-		| "plane";
+		| "plane"
+		| "space";
 	/** Which shape the shape tool draws (R-033); a rectangle if none was chosen. */
 	shape?: ShapeChoice;
 	/** The line style of new elements (R-038): what fits the tool is used, the rest is ignored. */
@@ -137,6 +142,8 @@ const HOVER_MAX_SELECTION = 50;
 const MIN_SELECTION_PX = 24;
 /** The least side a coordinate plane is scaled down to, in board units: four cells (R-084). */
 const PLANE_MIN_SCALE_SIDE = 160;
+/** How long (ms) the wheel must rest before its zoom of a graph is recorded and sent (R-126). */
+const GRAPH_WHEEL_MS = 400;
 const SNAP_STEP = Math.PI / 12; // 15 degrees, with Shift
 const SOFT_SNAP = (3 * Math.PI) / 180; // pulls onto right angles
 
@@ -144,7 +151,18 @@ type Vec = [number, number];
 
 /** A gesture in progress on the selection; `drafts` is the preview currently on the board. */
 type Edit =
-	| { mode: "move"; start: Vec; originals: Stroke[]; drafts: Stroke[] }
+	| {
+			mode: "move";
+			start: Vec;
+			originals: Stroke[];
+			drafts: Stroke[];
+			/** How far the pointer has moved; the drafts are built from it once, on release. */
+			offset?: Vec;
+			/** Pressed on the empty inside of the frame: a click without moving lets go (R-127). */
+			fromFrame?: boolean;
+			/** The picture pressed on there, which a click selects as it would beside the frame (R-128). */
+			tap?: Tap;
+	  }
 	| {
 			mode: "scale";
 			originals: Stroke[];
@@ -188,13 +206,18 @@ type Edit =
 			additive: boolean;
 			base: string[];
 			rect: Rect | null;
+			tap?: Tap;
 	  }
 	| {
 			mode: "lasso";
 			additive: boolean;
 			base: string[];
 			path: Vec[];
+			tap?: Tap;
 	  };
+
+/** A picture pressed on (R-128): selected on release if the pointer stayed where it was pressed. */
+type Tap = { id: string; sx: number; sy: number };
 
 const withRect = (el: Stroke, r: Rect): Stroke => ({
 	...el,
@@ -204,7 +227,7 @@ const withRect = (el: Stroke, r: Rect): Stroke => ({
 	],
 });
 
-/** How far (px) the text tool may move and still count as a click, not a dragged area. */
+/** How far (px) the text tool, or a press on a picture (R-128), may move and still count as a click. */
 const TEXT_DRAG_SLOP = 6;
 
 /** The narrowest a text area made by dragging is, in board units. */
@@ -216,9 +239,13 @@ const LINE_FRAME_PAD_PX = 16;
 /** How far (px) the right button may move and still count as a click, not a pan. */
 const RIGHT_CLICK_SLOP = 4;
 
-/** The tools that drag out an element from two corners: line, shape and plane (R-033, R-084). */
+/** The tools that drag out an element from two corners: line, shape and the sheets (R-033, R-084, R-132). */
 const isShapeTool = (t: Settings["tool"]): boolean =>
-	t === "line" || t === "shape" || t === "plane";
+	t === "line" || t === "shape" || t === "plane" || t === "space";
+
+/** The tools that draw a freehand stroke directly on the canvas (R-131). */
+const isFreehandTool = (t: Settings["tool"]): boolean =>
+	t === "pen" || t === "highlighter";
 
 /** Turns pointer input into board changes: draws with pen/mouse, ignores touch (palm rejection). */
 export class Controller {
@@ -233,6 +260,10 @@ export class Controller {
 	private selectedIds: string[] = [];
 	/** The angle of a group's frame, so a turned group keeps the size of its frame. */
 	private groupRot = 0;
+	/** The text whose field is open, and how tall the field is in board units. */
+	private textField: { id: string; h: number } | null = null;
+	/** Called before a press is read as a grab of the selection: an open text field closes first. */
+	onBeforeSelect?: () => void;
 	/** The selection as it was before a live style preview (R-031), until it is committed. */
 	private styleBase: Stroke[] | null = null;
 	/** Elements copied with copySelected, pasted by paste (not shared between clients). */
@@ -253,6 +284,26 @@ export class Controller {
 		end: [number, number];
 		square: boolean;
 		fixed: boolean;
+	} | null = null;
+	/** The plane whose graph is being looked around (R-126): a drag on its sheet moves the graph. */
+	private graph: string | null = null;
+	/**
+	 * A drag or a pinch of the graph in progress: the plane before it (for the undo step), the
+	 * preview at the last change in the number of pointers and now, and where that change was.
+	 */
+	private graphMove: {
+		base: Stroke;
+		start: Stroke;
+		draft: Stroke;
+		from: Vec;
+		spread: number;
+		n: number;
+	} | null = null;
+	/** The wheel's zoom of the graph, shown at once and recorded as one step once the wheel rests. */
+	private graphWheel: {
+		base: Stroke;
+		draft: Stroke;
+		timer: ReturnType<typeof setTimeout>;
 	} | null = null;
 	/** Called when the selected image changes, so the UI can show or hide its controls. */
 	onSelectionChange: (() => void) | null = null;
@@ -290,6 +341,8 @@ export class Controller {
 			// The hovered object may be gone, or a new version of it (erased or changed remotely).
 			const h = this.hovered;
 			if (h && this.board.get(h.id) !== h) this.setHovered(null);
+			// The plane in graph mode was erased (here or by someone else): the mode ends with it.
+			if (this.graph && !this.board.get(this.graph)) this.dropGraph();
 		});
 	}
 
@@ -357,6 +410,11 @@ export class Controller {
 	/** Called with a board point of the laser's trail; `start` for the first of a press. */
 	onLaser: ((at: [number, number], start: boolean) => void) | null = null;
 
+	/** The pen or mouse pointer of the gesture in progress, if any. */
+	get activePointer(): number | null {
+		return this.activeId;
+	}
+
 	/** True while a pen or mouse pointer is down (touch gestures must then be ignored). */
 	get busy(): boolean {
 		return this.activeId !== null;
@@ -386,12 +444,29 @@ export class Controller {
 			return;
 		}
 		if (this.settings.tool === "select") {
-			this.startSelect(e);
+			if (this.graph) {
+				// In graph mode a press on the sheet moves the graph; anywhere else it leaves the mode
+				// and is a usual click (R-126).
+				if (this.overGraph(e.clientX, e.clientY))
+					this.graphPoints([[e.clientX, e.clientY]]);
+				else this.exitGraph();
+			}
+			if (!this.graphMove) this.startSelect(e);
 			this.onSelectionChange?.(); // the panel of tools steps aside while the pointer is down
 			return;
 		}
 		// Anything that draws starts clean: what was selected before is let go of.
-		if (["pen", "line", "shape", "text", "plane"].includes(this.settings.tool))
+		if (
+			[
+				"pen",
+				"highlighter",
+				"line",
+				"shape",
+				"text",
+				"plane",
+				"space",
+			].includes(this.settings.tool)
+		)
 			this.select(null);
 		if (this.settings.tool === "eraser") {
 			this.erase(e);
@@ -419,8 +494,8 @@ export class Controller {
 						kind:
 							tool === "shape"
 								? (this.settings.shape ?? "rect")
-								: tool === "plane"
-									? "plane"
+								: tool === "plane" || tool === "space"
+									? tool
 									: "line",
 					}
 				: {}),
@@ -454,6 +529,10 @@ export class Controller {
 			this.onLaser?.(this.viewport.toWorld(e.clientX, e.clientY), false);
 			return;
 		}
+		if (this.graphMove) {
+			this.graphPoints([[e.clientX, e.clientY]]);
+			return;
+		}
 		if (this.edit) {
 			this.dragEdit(e);
 			return;
@@ -480,7 +559,7 @@ export class Controller {
 				...this.current,
 				points: [
 					a,
-					this.current.kind === "plane"
+					isSheetKind(this.current.kind)
 						? this.planeEnd(a, this.point(e))
 						: this.shapeEnd(e, this.current),
 				],
@@ -532,12 +611,16 @@ export class Controller {
 			}
 			return;
 		}
+		if (this.graphMove) {
+			this.graphRelease();
+			return;
+		}
 		if (this.edit) {
 			this.finishEdit();
 			return;
 		}
 		if (!this.current) return;
-		if (this.current.kind === "plane") {
+		if (isSheetKind(this.current.kind)) {
 			this.finishPlane(e);
 			return;
 		}
@@ -567,7 +650,8 @@ export class Controller {
 
 	/** Starts (or restarts, when the pen has moved on) the wait for the pen to rest (R-095). */
 	private armHold(e: PointerInput): void {
-		if (!this.settings.snapShapes || this.settings.tool !== "pen") return;
+		if (!this.settings.snapShapes || !isFreehandTool(this.settings.tool))
+			return;
 		const a = this.holdAnchor;
 		if (a && Math.hypot(e.clientX - a.x, e.clientY - a.y) <= HOLD_SLOP) return;
 		this.clearHold();
@@ -728,6 +812,8 @@ export class Controller {
 		)
 			return false;
 		if (this.selection.length > HOVER_MAX_SELECTION) return false;
+		// Over the sheet in graph mode a press moves the graph: nothing there would be grabbed.
+		if (this.overGraph(e.clientX, e.clientY)) return false;
 		return true;
 	}
 
@@ -792,7 +878,7 @@ export class Controller {
 	private newLook(tool: Settings["tool"]): { dash?: Dash; opacity?: number } {
 		const style = this.settings.lineStyle;
 		let dash: Dash | undefined;
-		if (tool === "pen" && style && style !== "solid") dash = style;
+		if (isFreehandTool(tool) && style && style !== "solid") dash = style;
 		if (
 			(tool === "line" || tool === "shape") &&
 			(style === "dashed" || style === "dotted")
@@ -930,6 +1016,12 @@ export class Controller {
 		this.groupRot = 0; // a new selection starts with an upright frame
 		this.selectedIds =
 			ids === null ? [] : Array.isArray(ids) ? [...ids] : [ids];
+		// Graph mode belongs to the plane alone being selected (R-126).
+		if (
+			this.graph &&
+			!(this.selectedIds.length === 1 && this.selectedIds[0] === this.graph)
+		)
+			this.dropGraph();
 		this.setHovered(null); // what is selected now glows already, no hover on it (R-112)
 		this.showFrame();
 		this.onSelectionChange?.();
@@ -958,8 +1050,8 @@ export class Controller {
 	}
 
 	/**
-	 * Adds copies of the clipboard on top, as one undo step, and selects them. Their top-left
-	 * corner lands on `at` (board coordinates), or a little below and right of the originals.
+	 * Adds copies of the clipboard on top, as one undo step, and selects them. Their middle lands
+	 * on `at` (board coordinates, R-127), or they go a little below and right of the originals.
 	 * Returns the new ids (empty if the clipboard is empty).
 	 */
 	paste(at?: [number, number]): string[] {
@@ -999,7 +1091,7 @@ export class Controller {
 		if (this.readOnly) return false;
 		const sel = this.selection;
 		if (sel.length === 0) return false;
-		const lowest = Math.min(...this.board.strokes.map((s) => s.z));
+		const lowest = minOf(this.board.strokes.map((s) => s.z));
 		const moved = sel.map((el, i) => ({
 			...el,
 			z: lowest - sel.length + i,
@@ -1033,8 +1125,10 @@ export class Controller {
 		if (source.length === 0) return [];
 		let box: Rect | null = null;
 		for (const s of source) box = unionRect(box, worldBounds(s));
-		const { minX: left, minY: top } = box as Rect;
-		const [dx, dy] = at ? [at[0] - left, at[1] - top] : [20, 20];
+		const { minX, minY, maxX, maxY } = box as Rect;
+		const [dx, dy] = at
+			? [at[0] - (minX + maxX) / 2, at[1] - (minY + maxY) / 2]
+			: [20, 20];
 		const copies = source.map((s) => ({
 			...translateEl(s, dx, dy),
 			id: this.newId(),
@@ -1091,9 +1185,30 @@ export class Controller {
 		return true;
 	}
 
-	/** Tells the UI which text sits under a (double-clicked) screen position, if any. */
-	editTextAt(clientX: number, clientY: number): void {
-		if (this.readOnly) return;
+	/**
+	 * The 3D sheet under a screen position, if it is what a click there would take (nothing lies
+	 * on it there); null otherwise, and always when drawing is not allowed (R-132).
+	 */
+	spaceAt(clientX: number, clientY: number): string | null {
+		if (this.readOnly) return null;
+		const [x, y] = this.viewport.toWorld(clientX, clientY);
+		const reach = HIT_PX / this.viewport.scale;
+		const hit = findObjectHit(this.board.queryPoint(x, y, reach), x, y, reach);
+		return hit?.kind === "space" ? hit.id : null;
+	}
+
+	/** The 3D sheet being turned (R-132): selected alone, it glows without its frame meanwhile. */
+	private orbiting: string | null = null;
+
+	/** Tells which 3D sheet is being turned (null when none), so its frame is put away. */
+	setOrbiting(id: string | null): void {
+		this.orbiting = id;
+		this.showFrame();
+	}
+
+	/** Tells the UI which text sits under a (double-clicked) screen position; false if none. */
+	editTextAt(clientX: number, clientY: number): boolean {
+		if (this.readOnly) return false;
 		const [x, y] = this.viewport.toWorld(clientX, clientY);
 		const reach = HIT_PX / this.viewport.scale;
 		const texts = this.board
@@ -1101,6 +1216,170 @@ export class Controller {
 			.filter((s) => s.kind === "text");
 		const hit = findObjectHit(texts, x, y, reach);
 		if (hit) this.onTextEdit?.(hit);
+		return !!hit;
+	}
+
+	/** The plane in graph mode, if any (R-126). */
+	get graphId(): string | null {
+		return this.graph;
+	}
+
+	/** True while the graph of the plane in graph mode is being dragged or pinched. */
+	get graphDragging(): boolean {
+		return this.graphMove !== null;
+	}
+
+	/**
+	 * Puts the topmost plane under a (double-clicked) screen position in graph mode (R-126): it is
+	 * selected without its frame, and a drag on its sheet moves the graph. False if there is none.
+	 */
+	enterGraphAt(clientX: number, clientY: number): boolean {
+		if (this.readOnly) return false;
+		const p = this.viewport.toWorld(clientX, clientY);
+		const plane = this.board
+			.queryPoint(p[0], p[1], 0)
+			.filter((s) => s.kind === "plane" && onSheet(s, p))
+			.at(-1);
+		if (!plane) return false;
+		this.select(plane.id);
+		this.graph = plane.id;
+		this.showFrame();
+		this.onSelectionChange?.();
+		return true;
+	}
+
+	/** Leaves graph mode: what was being moved is recorded, and the plane keeps its frame again. */
+	exitGraph(): void {
+		if (!this.graph) return;
+		this.dropGraph();
+		this.showFrame();
+		this.onSelectionChange?.();
+	}
+
+	/** Ends graph mode, recording a gesture or a zoom of the wheel still in progress. */
+	private dropGraph(): void {
+		this.graphRelease();
+		this.flushGraphWheel();
+		this.graph = null;
+	}
+
+	/** The plane in graph mode, while it is still on the board. */
+	private graphPlane(): Stroke | null {
+		if (this.settings.tool !== "select") return null;
+		const el = this.graph ? this.board.get(this.graph) : undefined;
+		return el?.kind === "plane" ? el : null;
+	}
+
+	/** True when a screen position is on the sheet of the plane in graph mode. */
+	overGraph(clientX: number, clientY: number): boolean {
+		const el = this.graphPlane();
+		return !!el && onSheet(el, this.viewport.toWorld(clientX, clientY));
+	}
+
+	/**
+	 * Moves the graph with one or two pointers on the sheet (screen px): the point of the plane
+	 * under them stays under them, and two of them spread apart zoom it. When their number changes
+	 * the gesture goes on from where the graph is. Only this window sees it until `graphRelease`.
+	 */
+	graphPoints(points: Vec[]): void {
+		const el = this.graphPlane();
+		if (!el || this.readOnly || points.length === 0) return;
+		this.flushGraphWheel();
+		const local = points
+			.slice(0, 2)
+			.map((q) => sheetOffset(el, this.viewport.toWorld(q[0], q[1])));
+		const [a, b = a] = local;
+		const mid: Vec = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+		const spread = Math.max(1e-6, Math.hypot(a[0] - b[0], a[1] - b[1]));
+		const g = this.graphMove;
+		if (!g || g.n !== local.length) {
+			this.graphMove = {
+				base: g?.base ?? el,
+				start: el,
+				draft: el,
+				from: mid,
+				spread,
+				n: local.length,
+			};
+			return;
+		}
+		const cell = g.start.cell ?? PLANE_CELL;
+		const next = pinchView(
+			g.start.view ?? [0, 0],
+			cell,
+			g.from,
+			mid,
+			g.n > 1 ? spread / g.spread : 1,
+		);
+		g.draft = applyStyle(g.start, {
+			view: next.view,
+			...(next.cell !== cell ? { cell: next.cell } : {}),
+		});
+		this.previewGraph(g.draft);
+	}
+
+	/** Records the drag or pinch of the graph as one undo step and sends it. */
+	graphRelease(): void {
+		const g = this.graphMove;
+		this.graphMove = null;
+		if (g) this.commitGraph(g.base, g.draft);
+	}
+
+	/**
+	 * Zooms the graph by `factor` around a screen position on its sheet (the wheel); false when the
+	 * position is not on the sheet of a plane in graph mode, so the board zooms instead.
+	 */
+	zoomGraph(clientX: number, clientY: number, factor: number): boolean {
+		const el = this.graphPlane();
+		if (!el || this.readOnly) return false;
+		const p = this.viewport.toWorld(clientX, clientY);
+		if (!onSheet(el, p)) return false;
+		if (this.graphMove) return true; // a drag is on: the wheel waits
+		const at = sheetOffset(el, p);
+		const next = pinchView(
+			el.view ?? [0, 0],
+			el.cell ?? PLANE_CELL,
+			at,
+			at,
+			factor,
+		);
+		const draft = applyStyle(el, { view: next.view, cell: next.cell });
+		const w = this.graphWheel;
+		if (w) clearTimeout(w.timer);
+		this.graphWheel = {
+			base: w?.base ?? el,
+			draft,
+			timer: setTimeout(() => this.flushGraphWheel(), GRAPH_WHEEL_MS),
+		};
+		this.previewGraph(draft);
+		return true;
+	}
+
+	/** Records a zoom of the wheel that has not been recorded yet. */
+	private flushGraphWheel(): void {
+		const w = this.graphWheel;
+		if (!w) return;
+		this.graphWheel = null;
+		clearTimeout(w.timer);
+		this.commitGraph(w.base, w.draft);
+	}
+
+	/** Shows a moved graph here only: nothing is sent and no history is written. */
+	private previewGraph(draft: Stroke): void {
+		this.board.applyRemote({ t: "update", stroke: draft });
+		this.renderer.setHighlight?.([draft]);
+		this.renderer.redraw(this.board.strokes);
+	}
+
+	/** Puts the plane back as it was, then records the moved graph once: one step, one update. */
+	private commitGraph(base: Stroke, draft: Stroke): void {
+		if (draft === base) return;
+		this.board.applyRemote({ t: "update", stroke: base });
+		if (JSON.stringify(draft) !== JSON.stringify(base))
+			this.board.updateMany(this.authorId, [draft]);
+		this.showFrame();
+		this.renderer.redraw(this.board.strokes);
+		this.onSelectionChange?.(); // the panel shows the new cell
 	}
 
 	/** Sets a text element's content; blank content deletes it. */
@@ -1116,6 +1395,17 @@ export class Controller {
 		}
 		this.showFrame();
 		this.renderer.redraw(this.board.strokes);
+	}
+
+	/**
+	 * The field over an edited text grows with what is typed, before the text itself changes: the
+	 * frame and its handles follow the field. Null when no field is open.
+	 */
+	fitTextFrame(field: { id: string; h: number } | null): void {
+		const old = this.textField;
+		if (old?.id === field?.id && old?.h === field?.h) return;
+		this.textField = field;
+		this.showFrame();
 	}
 
 	private showFrame(): void {
@@ -1184,7 +1474,11 @@ export class Controller {
 		const f = frameOf(els, rot);
 		if (!f) return f;
 		const pad = (2 * LINE_FRAME_PAD_PX) / this.viewport.scale;
-		return { ...f, w: f.w + pad, h: f.h + pad };
+		// An open field is upright, so a turned text keeps the frame of what is drawn.
+		const field = this.textField;
+		const open = els.length === 1 && els[0].id === field?.id && f.rot === 0;
+		const h = open && field ? field.h : f.h;
+		return { ...f, cy: f.cy + (h - f.h) / 2, w: f.w + pad, h: h + pad };
 	}
 
 	/** The glow on every selected element, and the frame with the handles that edit them. */
@@ -1195,10 +1489,17 @@ export class Controller {
 		this.renderer.setEndpoints?.(lone ? lineEnds(els[0]) : null);
 		this.renderer.setAdjust?.(this.adjustAt(els));
 		this.renderer.setVertices?.(this.vertexDots(els));
-		this.renderer.setSelection?.(this.frameFor(els, rot));
+		// A plane in graph mode glows but has no frame: a drag on it moves its graph (R-126); a 3D
+		// sheet being turned glows without its frame too (R-132).
+		const bare =
+			els.length === 1 &&
+			(els[0].id === this.graph || els[0].id === this.orbiting);
+		this.renderer.setSelection?.(bare ? null : this.frameFor(els, rot));
 	}
 
 	private startSelect(e: PointerInput): void {
+		// Before the selection is read: a drag would otherwise start from the text as it was.
+		this.onBeforeSelect?.();
 		const p = this.viewport.toWorld(e.clientX, e.clientY);
 		const px = 1 / this.viewport.scale;
 		const sel = this.selection;
@@ -1282,7 +1583,14 @@ export class Controller {
 			}
 		}
 		// The same hit test the hover uses, so what glows under the cursor is what a click grabs.
-		const hit = this.pickObject(p[0], p[1]);
+		let hit = this.pickObject(p[0], p[1]);
+		// A picture (a PDF page, a plane) is a page to write on (R-128): a drag from it selects what
+		// is on it, a click selects the picture, and only a selected picture is moved by dragging.
+		let tap: Tap | undefined;
+		if (hit && isBlockKind(hit.kind) && !this.selectedIds.includes(hit.id)) {
+			tap = { id: hit.id, sx: e.clientX, sy: e.clientY };
+			hit = null;
+		}
 		if (hit && e.shiftKey) {
 			const on = this.selectedIds.includes(hit.id);
 			this.select(
@@ -1294,6 +1602,23 @@ export class Controller {
 			if (!this.selectedIds.includes(hit.id)) this.select(hit.id);
 			const now = this.selection;
 			this.edit = { mode: "move", start: p, originals: now, drafts: now };
+		} else if (
+			frame &&
+			!e.shiftKey &&
+			!e.ctrlKey &&
+			!e.metaKey &&
+			pointInFrame(frame, p)
+		) {
+			// The empty inside of the frame grabs the selection too, so a drawing with a hollow
+			// middle can be taken where it was pasted (R-127).
+			this.edit = {
+				mode: "move",
+				start: p,
+				originals: sel,
+				drafts: sel,
+				fromFrame: true,
+				tap,
+			};
 		} else {
 			if (!e.shiftKey) this.select(null);
 			if (e.ctrlKey || e.metaKey) {
@@ -1302,6 +1627,7 @@ export class Controller {
 					additive: !!e.shiftKey,
 					base: [...this.selectedIds],
 					path: [p],
+					tap,
 				};
 				return;
 			}
@@ -1311,6 +1637,7 @@ export class Controller {
 				additive: !!e.shiftKey,
 				base: [...this.selectedIds],
 				rect: null,
+				tap,
 			};
 		}
 	}
@@ -1318,6 +1645,11 @@ export class Controller {
 	private dragEdit(e: PointerInput): void {
 		const edit = this.edit;
 		if (!edit) return;
+		if ((edit.mode === "marquee" || edit.mode === "lasso") && edit.tap) {
+			const { sx, sy } = edit.tap;
+			if (Math.hypot(e.clientX - sx, e.clientY - sy) <= TEXT_DRAG_SLOP) return;
+			edit.tap = undefined; // left the spot: a frame or a loop after all, not a click
+		}
 		let p = this.viewport.toWorld(e.clientX, e.clientY);
 		if (edit.mode === "marquee") {
 			edit.rect = {
@@ -1339,7 +1671,10 @@ export class Controller {
 			const dx = p[0] - edit.start[0];
 			const dy = p[1] - edit.start[1];
 			offset = [dx, dy];
-			edit.drafts = edit.originals.map((el) => translateEl(el, dx, dy));
+			edit.offset = offset;
+			// The renderer draws the originals shifted: no copy of every point on each move.
+			if (!this.renderer.setDrag)
+				edit.drafts = edit.originals.map((el) => translateEl(el, dx, dy));
 		} else if (edit.mode === "vertex") {
 			const [orig] = edit.originals;
 			const outline = this.outline(orig) as Vec[];
@@ -1422,8 +1757,8 @@ export class Controller {
 				const local = rotatePoint(p, c, -frame.rot);
 				p = rotatePoint([local[0] - pad[0], local[1] - pad[1]], c, frame.rot);
 			}
-			// A coordinate plane keeps at least four cells a side (R-084), the others a few pixels.
-			const floor = edit.originals.some((o) => o.kind === "plane")
+			// A sheet keeps at least four cells a side (R-084, R-132), the others a few pixels.
+			const floor = edit.originals.some((o) => isSheetKind(o.kind))
 				? PLANE_MIN_SCALE_SIDE
 				: 0;
 			const kMinX = Math.max(
@@ -1496,6 +1831,11 @@ export class Controller {
 		const edit = this.edit;
 		this.edit = null;
 		if (!edit) return;
+		if ((edit.mode === "marquee" || edit.mode === "lasso") && edit.tap) {
+			const id = edit.tap.id; // a click on a picture selects it (R-128)
+			this.select(edit.additive ? [...new Set([...edit.base, id])] : id);
+			return;
+		}
 		if (edit.mode === "marquee") {
 			this.renderer.setMarquee?.(null);
 			const r = edit.rect;
@@ -1520,10 +1860,10 @@ export class Controller {
 			const xs = edit.path.map((p) => p[0]);
 			const ys = edit.path.map((p) => p[1]);
 			const loopBox = {
-				minX: Math.min(...xs),
-				minY: Math.min(...ys),
-				maxX: Math.max(...xs),
-				maxY: Math.max(...ys),
+				minX: minOf(xs),
+				minY: minOf(ys),
+				maxX: maxOf(xs),
+				maxY: maxOf(ys),
 			};
 			const ids = this.board
 				.queryRect(loopBox)
@@ -1532,12 +1872,20 @@ export class Controller {
 			this.select(edit.additive ? [...new Set([...edit.base, ...ids])] : ids);
 			return;
 		}
+		if (edit.mode === "move" && edit.offset) {
+			const [dx, dy] = edit.offset;
+			edit.drafts = edit.originals.map((el) => translateEl(el, dx, dy));
+		}
 		const unchanged = edit.drafts.every(
 			(d, i) => JSON.stringify(d) === JSON.stringify(edit.originals[i]),
 		);
 		if (unchanged) {
 			this.renderer.setDrag?.(null);
-			this.showFrame(); // pressed and released without really moving: bring the frame back
+			// A click on the inside of the frame does what it does beside it: lets go, or selects the
+			// picture under it (R-128).
+			if (edit.mode === "move" && edit.fromFrame)
+				this.select(edit.tap ? edit.tap.id : null);
+			else this.showFrame(); // pressed and released without really moving: bring the frame back
 			return;
 		}
 		// Put the originals back, then record the change once: one undo step, one update each.
@@ -1612,10 +1960,10 @@ export class Controller {
 		const half = PLANE_DEFAULT_SIDE / 2;
 		const done: Stroke = {
 			...plane,
-			cell: PLANE_CELL,
-			grid: true,
-			showAxes: true,
-			numbered: true,
+			// A 3D sheet starts with a cube of edge 4 seen from three quarters (R-132).
+			...(plane.kind === "space"
+				? { numbered: true, cam: DEFAULT_CAM, solids: [defaultSolid("cube")] }
+				: { cell: PLANE_CELL, grid: true, showAxes: true, numbered: true }),
 			points: dragged
 				? [a, this.planeEnd(a, p)]
 				: [

@@ -46,7 +46,7 @@ func TestAChangedAvatarReachesEveryoneAtOnce(t *testing.T) {
 	}
 	// Somebody who is not on this board: nothing to tell.
 	r.SetAvatar("u:9", "owl")
-	if len(bob.Send) != 0 {
+	if len(bob.send) != 0 {
 		t.Fatal("a change of an absent person was broadcast")
 	}
 }

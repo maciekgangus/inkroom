@@ -9,11 +9,12 @@ describe("CanvasRenderer contexts", () => {
 			({ getContext: vi.fn(() => null) }) as unknown as HTMLCanvasElement;
 		const committed = canvas();
 		const live = canvas();
-		new CanvasRenderer(committed, live, new Viewport());
+		const bg = canvas();
+		new CanvasRenderer(committed, live, new Viewport(), null, undefined, bg);
 		// The unfinished stroke is cleared and drawn whole at every move. A desynchronized canvas has
 		// one buffer, shown as it is: between the clear and the drawing the stroke is gone for a
 		// moment, which is seen as flicker (measured in Chrome at 3782 by 2012 pixels).
-		for (const layer of [committed, live]) {
+		for (const layer of [committed, live, bg]) {
 			const asked = vi.mocked(layer.getContext).mock.calls[0];
 			expect(asked[0]).toBe("2d");
 			expect(asked[1]).toBeUndefined();
@@ -813,5 +814,112 @@ describe("the hover outline on the live layer (R-112, ADR 0027)", () => {
 		expect(r.moveTos.slice(beforeMoves)).toEqual([]);
 		expect(r.calls.filter((c) => c === "stroke").length).toBe(beforeStrokes);
 		r.done();
+	});
+});
+
+describe("a 3D sheet on the canvas (R-132)", () => {
+	const sheet = {
+		id: "sp",
+		authorId: "a",
+		color: "#111111",
+		size: 2,
+		z: 1,
+		kind: "space",
+		numbered: true,
+		cam: { yaw: 35, pitch: 24, zoom: 1, pan: [0, 0] },
+		solids: [{ id: "s1", k: "cube", d: [4], color: "#2b59c3" }],
+		points: [
+			[0, 0, 0.5],
+			[480, 480, 0.5],
+		],
+	} as Stroke;
+	const big = { minX: -1e9, minY: -1e9, maxX: 1e9, maxY: 1e9 };
+	const record = () => {
+		const fills: string[] = [];
+		const texts: string[] = [];
+		const calls: string[] = [];
+		const state: Record<string, unknown> = { lineWidth: 1, globalAlpha: 1 };
+		const ctx = new Proxy(state, {
+			get: (t, k) => {
+				if (k === "canvas") return { width: 100, height: 100 };
+				if (k === "fill") return () => fills.push(String(t.fillStyle));
+				if (k === "getTransform") return () => ({ a: 1, b: 0 });
+				if (k === "fillText") return (text: string) => texts.push(text);
+				if (k === "createRadialGradient") return () => ({ addColorStop() {} });
+				if (k in t) return t[k as string];
+				return () => {
+					calls.push(String(k));
+					return ctx;
+				};
+			},
+			set: (t, k, v) => {
+				t[k as string] = v;
+				return true;
+			},
+		}) as unknown as CanvasRenderingContext2D;
+		return { ctx, fills, texts, calls };
+	};
+	const stub = () => {
+		vi.stubGlobal("requestAnimationFrame", undefined);
+		vi.stubGlobal(
+			"Path2D",
+			class {
+				moveTo() {}
+				lineTo() {}
+				closePath() {}
+				rect() {}
+				roundRect() {}
+			},
+		);
+	};
+
+	test("it is the plane's sheet with the axes, the solid's tinted faces and the names", () => {
+		stub();
+		const r = record();
+		paintElements(r.ctx, [sheet], big, null);
+		vi.unstubAllGlobals();
+		expect(r.fills.indexOf("#ffffff")).toBeLessThanOrEqual(1);
+		expect(r.texts).toEqual(expect.arrayContaining(["x", "y", "z", "A", "G"]));
+		// three faces of the cube are seen, each painted in a tint of its colour
+		expect(r.fills.filter((f) => f.startsWith("rgb(")).length).toBe(3);
+	});
+
+	test("in dark mode it is the plane's dark sheet", () => {
+		stub();
+		const r = record();
+		paintElements(r.ctx, [sheet], big, null, false, {
+			ink: (c) => (c === "#ffffff" ? "#111111" : c === "#111111" ? "#fff" : c),
+		});
+		vi.unstubAllGlobals();
+		expect(r.fills).toContain("#1c1e26");
+		expect(r.fills).not.toContain("#ffffff");
+	});
+
+	test("turning it repaints only the live layer, and the board once it stands still", () => {
+		stub();
+		vi.useFakeTimers();
+		const r = record();
+		const canvas = () =>
+			({
+				getContext: () => r.ctx,
+				style: {},
+				width: 100,
+				height: 100,
+			}) as unknown as HTMLCanvasElement;
+		const renderer = new CanvasRenderer(canvas(), canvas(), new Viewport());
+		renderer.redraw([sheet]);
+		const clears = () => r.calls.filter((c) => c === "clearRect").length;
+		const at = clears();
+		r.texts.length = 0;
+		renderer.showSpace("sp", { yaw: 0, pitch: 0, zoom: 1, pan: [0, 0] }, false);
+		expect(clears()).toBe(at + 1); // the live layer only
+		// drawn there at the new view: from the front, the vertices pair up
+		expect(r.texts).toContain("A (D)");
+		renderer.showSpace("sp", { yaw: 5, pitch: 0, zoom: 1, pan: [0, 0] }, false);
+		expect(clears()).toBe(at + 2);
+		vi.advanceTimersByTime(400);
+		expect(clears()).toBe(at + 4); // still: both layers once, the sheet back on the board's
+		vi.useRealTimers();
+		vi.unstubAllGlobals();
 	});
 });

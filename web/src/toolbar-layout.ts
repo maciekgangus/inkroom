@@ -30,18 +30,41 @@ export function isPhone(): boolean {
 	return matches(PHONE);
 }
 
-/** Whether the screen is a phone's, kept up to date when it is resized or turned. */
-export function usePhone(): boolean {
-	const [phone, setPhone] = useState(isPhone);
+/** Whether the query matches, kept up to date when the screen is resized or turned. */
+function useMatch(query: string): boolean {
+	const [on, setOn] = useState(() => matches(query));
 	useEffect(() => {
 		if (typeof matchMedia !== "function") return;
-		const list = matchMedia(PHONE);
-		const update = () => setPhone(isPhone());
+		const list = matchMedia(query);
+		const update = () => setOn(matches(query));
 		list.addEventListener("change", update);
 		update();
 		return () => list.removeEventListener("change", update);
-	}, []);
-	return phone;
+	}, [query]);
+	return on;
+}
+
+/** Whether the screen is a phone's, kept up to date when it is resized or turned. */
+export function usePhone(): boolean {
+	return useMatch(PHONE);
+}
+
+/**
+ * A tablet: a finger or a pen as the main pointer, on a screen wider than a phone's and taller than
+ * a phone turned on its side. Its buttons stand in an L round the mark in the corner, whichever way
+ * it is held (R-110).
+ */
+const TABLET =
+	"(pointer: coarse) and (min-width: 601px) and (min-height: 501px)";
+
+/** Whether the screen is a tablet's now. */
+export function isTablet(): boolean {
+	return matches(TABLET);
+}
+
+/** Whether the screen is a tablet's, kept up to date when it is resized or turned. */
+export function useTablet(): boolean {
+	return useMatch(TABLET);
 }
 
 /** The layout, kept up to date when the window is resized or the tablet is turned. */

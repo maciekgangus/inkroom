@@ -4,9 +4,21 @@ import type { Dash } from "./board/style";
 import { closeOnDismiss } from "./dismiss";
 import { Icon } from "./icon";
 import { Slider } from "./slider";
+import { HIGHLIGHTER_SIZES } from "./tool-style";
 
-/** The three ready widths of the quick settings: fine, so the middle one is comfortable to write with. */
-export const SIZES = [1, 2, 4];
+/**
+ * The three ready widths of the quick settings: fine, so the middle one is comfortable to write
+ * with, and a thick one that stands out clearly from it.
+ */
+export const SIZES = [1, 2, 8];
+
+/**
+ * Dot diameters (px) on the buttons of the ready widths. They only rank the three, they are not
+ * the widths drawn: the thickest pen dot stays no larger than the finest highlighter one, so it
+ * does not read as a highlighter.
+ */
+export const PEN_DOTS = [4, 6, 10];
+const HIGHLIGHTER_DOTS = [10, 15, 20];
 
 /**
  * The width shown is this many times the width drawn: a line of 1 px reads as "2 px", so the
@@ -58,9 +70,9 @@ export function StrokeControls({ settings, onChange, inline }: Props) {
 			: chosen;
 	const current = LINE_STYLES.find((s) => s.style === shown) ?? LINE_STYLES[1];
 
-	// Only the pen straightens its strokes into shapes (R-095).
+	// Both pen and highlighter straighten strokes into shapes when held still (R-095, R-131).
 	const snapToggle =
-		settings.tool === "pen" ? (
+		settings.tool === "pen" || settings.tool === "highlighter" ? (
 			<button
 				type="button"
 				role="switch"
@@ -75,21 +87,26 @@ export function StrokeControls({ settings, onChange, inline }: Props) {
 			</button>
 		) : null;
 
-	const sizeButtons = SIZES.map((s) => (
-		<button
-			type="button"
-			key={s}
-			aria-label={`size ${s}`}
-			aria-pressed={settings.size === s}
-			class={on(settings.size === s)}
-			onClick={() => onChange({ size: s })}
-		>
-			<span
-				class="dot"
-				style={{ width: `${s * 2 + 2}px`, height: `${s * 2 + 2}px` }}
-			/>
-		</button>
-	));
+	const isHighlighter = settings.tool === "highlighter";
+	const sizes = isHighlighter ? HIGHLIGHTER_SIZES : SIZES;
+	const sizeButtons = sizes.map((s, i) => {
+		const dotPx = (isHighlighter ? HIGHLIGHTER_DOTS : PEN_DOTS)[i];
+		return (
+			<button
+				type="button"
+				key={s}
+				aria-label={`size ${s}`}
+				aria-pressed={settings.size === s}
+				class={on(settings.size === s)}
+				onClick={() => onChange({ size: s })}
+			>
+				<span
+					class="dot"
+					style={{ width: `${dotPx}px`, height: `${dotPx}px` }}
+				/>
+			</button>
+		);
+	});
 	const sliders = (
 		<>
 			{!inline && <span class="slider-title">Grubość</span>}
@@ -98,8 +115,10 @@ export function StrokeControls({ settings, onChange, inline }: Props) {
 				min={0.25 * WIDTH_SHOWN}
 				max={50 * WIDTH_SHOWN}
 				step={0.25 * WIDTH_SHOWN}
+				inputStep={0.1}
 				value={settings.size * WIDTH_SHOWN}
 				unit=" px"
+				editable
 				onInput={(v) => onChange({ size: v / WIDTH_SHOWN })}
 				onChange={(v) => onChange({ size: v / WIDTH_SHOWN })}
 			/>
@@ -143,21 +162,7 @@ export function StrokeControls({ settings, onChange, inline }: Props) {
 
 	return (
 		<>
-			{SIZES.map((s) => (
-				<button
-					type="button"
-					key={s}
-					aria-label={`size ${s}`}
-					aria-pressed={settings.size === s}
-					class={on(settings.size === s)}
-					onClick={() => onChange({ size: s })}
-				>
-					<span
-						class="dot"
-						style={{ width: `${s * 2 + 2}px`, height: `${s * 2 + 2}px` }}
-					/>
-				</button>
-			))}
+			{sizeButtons}
 			<div class="flyout-wrap">
 				<button
 					type="button"
@@ -171,27 +176,7 @@ export function StrokeControls({ settings, onChange, inline }: Props) {
 				</button>
 				{open === "stroke" && (
 					<div class="stroke-popover">
-						<span class="slider-title">Grubość</span>
-						<Slider
-							label="stroke width"
-							min={0.25 * WIDTH_SHOWN}
-							max={50 * WIDTH_SHOWN}
-							step={0.25 * WIDTH_SHOWN}
-							value={settings.size * WIDTH_SHOWN}
-							unit=" px"
-							onInput={(v) => onChange({ size: v / WIDTH_SHOWN })}
-							onChange={(v) => onChange({ size: v / WIDTH_SHOWN })}
-						/>
-						<span class="slider-title">Przezroczystość</span>
-						<Slider
-							label="stroke opacity"
-							min={1}
-							max={100}
-							value={Math.round((settings.opacity ?? 1) * 100)}
-							unit="%"
-							onInput={(v) => onChange({ opacity: v / 100 })}
-							onChange={(v) => onChange({ opacity: v / 100 })}
-						/>
+						{sliders}
 						{snapToggle}
 					</div>
 				)}

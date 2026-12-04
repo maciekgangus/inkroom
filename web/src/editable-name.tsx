@@ -69,6 +69,7 @@ export function EditableName({ name, editable, onSave, class: cls }: Props) {
 				maxLength={MAX_LENGTH}
 				onInput={(e) => setDraft(e.currentTarget.value)}
 				onKeyDown={(e) => {
+					if (e.isComposing || e.keyCode === 229) return;
 					if (e.key === "Enter") void finish(true);
 					else if (e.key === "Escape") void finish(false);
 				}}

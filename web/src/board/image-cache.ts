@@ -1,6 +1,7 @@
 /** The subset of HTMLImageElement the cache uses (lets tests supply a fake). */
 export interface ImageLike {
 	src: string;
+	decoding?: "async" | "sync" | "auto";
 	complete: boolean;
 	naturalWidth: number;
 	naturalHeight: number;
@@ -63,7 +64,8 @@ export class ImageCache {
 				this.onLoad();
 			};
 			loading.onerror = () => this.failures.add(src);
-			loading.src = `/api/boards/${this.boardId}/images/${src}`;
+			loading.decoding = "async";
+			loading.src = `/api/boards/${this.boardId}/images/${encodeURIComponent(src)}`;
 		}
 		this.lastUsed.set(src, this.budget.now());
 		if (this.total > this.budget.maxPixels) this.evict();

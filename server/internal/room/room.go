@@ -5,9 +5,11 @@ package room
 import (
 	"encoding/json"
 	"errors"
+	"iter"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/maciekgangus/inkroom/server/internal/store"
@@ -18,10 +20,15 @@ const maxIDLen = 64
 // maxNameLen is the longest participant name kept, in characters.
 const maxNameLen = 40
 
-// Client is one connected participant. Messages for it are queued on Send.
+// Client is one connected participant. What goes out to it is queued in order and read with
+// Frames.
 type Client struct {
-	// Send carries outgoing JSON messages; it is closed when the client is dropped.
-	Send chan []byte
+	// send carries what goes out, in order; it is closed when the client is dropped.
+	send chan outgoing
+
+	// Chunks says the client takes the board in small frames (snapshot_start, snapshot_chunk,
+	// snapshot_end; R-120, ADR 0033) instead of one snapshot message. Set it before Join.
+	Chunks bool
 
 	// ID and Name say who is behind the connection; they are empty for an anonymous client.
 	// Only identified clients are listed to the others as participants (R-046).
@@ -40,8 +47,16 @@ type Client struct {
 	// Avatar is the picture of the account behind the connection (R-111), "" for its first letter.
 	Avatar string
 
+	// queued is how many bytes of messages wait in send; maxQueuedBytes bounds it.
+	queued atomic.Int64
+
 	once sync.Once
 }
+
+// maxQueuedBytes bounds the messages waiting for one client. The count of messages alone allowed
+// a slow client to hold 256 messages of maxMessageBytes each (security audit 2026-12); past this
+// the client is treated as too slow and dropped.
+const maxQueuedBytes = 16 << 20
 
 // Identify says who the client is. The name is trimmed and cut to maxNameLen characters; a
 // missing name or an id that is empty or too long leaves the client anonymous.
@@ -75,21 +90,65 @@ func (c *Client) SetPerson(person string, owner bool) {
 	c.Person, c.Owner = person, owner
 }
 
-// NewClient returns a client whose outgoing queue holds up to buffer messages.
+// outgoing is one item of a client's queue: a ready message, or a snapshot of the board that is
+// encoded only when it is sent, so a whole board takes one place in the queue.
+type outgoing struct {
+	msg  []byte
+	snap *snapshot
+}
+
+// NewClient returns a client whose outgoing queue holds up to buffer messages. A snapshot of the
+// board counts as one message, however big the board.
 func NewClient(buffer int) *Client {
-	return &Client{Send: make(chan []byte, buffer)}
+	return &Client{send: make(chan outgoing, buffer)}
+}
+
+// Frames yields the client's outgoing messages in the order they were queued, until the client
+// is dropped. A snapshot of the board is encoded here, outside the room's lock, one frame at a
+// time; a yielded slice is valid only until the next one is asked for.
+func (c *Client) Frames() iter.Seq[[]byte] {
+	return func(yield func([]byte) bool) {
+		for it := range c.send {
+			c.queued.Add(-int64(len(it.msg)))
+			if !c.emit(it, yield) {
+				return
+			}
+		}
+	}
+}
+
+// emit yields the frames of one queued item; it reports false once yield asks to stop.
+func (c *Client) emit(it outgoing, yield func([]byte) bool) bool {
+	switch {
+	case it.snap == nil:
+		return yield(it.msg)
+	case c.Chunks:
+		return it.snap.chunks(yield)
+	default:
+		return yield(it.snap.whole())
+	}
 }
 
 func (c *Client) drop() {
-	c.once.Do(func() { close(c.Send) })
+	c.once.Do(func() { close(c.send) })
 }
 
 // trySend queues msg without blocking; it reports false if the queue is full.
 func (c *Client) trySend(msg []byte) bool {
+	return c.queue(outgoing{msg: msg})
+}
+
+func (c *Client) queue(it outgoing) bool {
+	n := int64(len(it.msg))
+	if c.queued.Add(n) > maxQueuedBytes {
+		c.queued.Add(-n)
+		return false
+	}
 	select {
-	case c.Send <- msg:
+	case c.send <- it:
 		return true
 	default:
+		c.queued.Add(-n)
 		return false
 	}
 }
@@ -103,8 +162,9 @@ type entry struct {
 type Room struct {
 	mu      sync.Mutex
 	strokes map[string]entry
-	// size is what the strokes take in memory; it bounds a board at store.MaxBoardBytes even
-	// before the next flush (security audit 2026-11).
+	// size is what the strokes take in memory plus the board's images, counted as the store
+	// counts them; it bounds a board at store.MaxBoardBytes even before the next flush (security
+	// audit 2026-11), so a stroke the room accepts also fits when it is saved.
 	size    int64
 	seq     int
 	clients map[*Client]*presence
@@ -120,6 +180,8 @@ type Room struct {
 	pending []store.Op
 	flushMu sync.Mutex // serializes flushes so batches reach the store in order
 	closed  bool
+	// flushFailures counts saves that failed in a row; the hub gives up on an empty room at a limit.
+	flushFailures int
 
 	now func() time.Time // the clock; tests replace it
 }
@@ -149,11 +211,12 @@ func New() *Room {
 }
 
 // newPersisted returns a room holding the saved strokes and background, recording further
-// stroke changes for the store.
-func newPersisted(saved [][]byte, background string) *Room {
+// stroke changes for the store. imageBytes is what the board's images take.
+func newPersisted(saved [][]byte, background string, imageBytes int64) *Room {
 	r := New()
 	r.track = true
 	r.background = background
+	r.size = imageBytes
 	for _, raw := range saved {
 		id, err := strokeID(raw)
 		if err != nil {
@@ -166,9 +229,26 @@ func newPersisted(saved [][]byte, background string) *Room {
 	return r
 }
 
-// errBoardFull means the board reached store.MaxBoardBytes; the caller's connection is closed as
-// misbehaving (security audit 2026-11).
-var errBoardFull = errors.New("board is full")
+// addImageBytes counts an image uploaded to the board while the room is loaded.
+func (r *Room) addImageBytes(n int64) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.size += n
+}
+
+// refuseFullLocked tells c that its change did not fit on the board (store.MaxBoardBytes): it is
+// neither kept nor passed on. stroke is the element as the board still has it (nil for an add),
+// so the client can put it back; the others drop the live stroke c was showing for it.
+func (r *Room) refuseFullLocked(c *Client, id string, stroke json.RawMessage) {
+	b, _ := json.Marshal(map[string]any{"t": "full", "id": id, "stroke": stroke})
+	c.trySend(b)
+	if p := r.clients[c]; p != nil {
+		if _, ok := p.live[id]; ok {
+			delete(p.live, id)
+			r.broadcastLocked(dropMessage("live_drop", map[string]struct{}{id: {}}), c)
+		}
+	}
+}
 
 type message struct {
 	T      string          `json:"t"`
@@ -178,6 +258,31 @@ type message struct {
 	Draw   bool            `json:"draw"`
 	On     bool            `json:"on"`
 	Stroke json.RawMessage `json:"stroke"`
+}
+
+// decodeMessage reads the fields of a client message by their exact names. encoding/json matches
+// struct keys case-insensitively (and folds Unicode), but a browser's JSON.parse reads exactly
+// "t": a message like {"t":"snapshot","T":"laser"} would be checked as a laser pointer here and
+// executed as a snapshot by the other clients, which get the raw bytes. Reading the same keys the
+// browser reads removes that gap.
+func decodeMessage(raw []byte) (message, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return message{}, err
+	}
+	// The stroke is already its own raw copy: no second scan of what can be the biggest field.
+	m := message{Stroke: fields["stroke"]}
+	for key, dst := range map[string]any{
+		"t": &m.T, "id": &m.ID, "name": &m.Name, "hidden": &m.Hidden,
+		"draw": &m.Draw, "on": &m.On,
+	} {
+		if v, ok := fields[key]; ok {
+			if err := json.Unmarshal(v, dst); err != nil {
+				return message{}, err
+			}
+		}
+	}
+	return m, nil
 }
 
 // setRevoked loads the people who were saved as not allowed to draw.
@@ -199,7 +304,7 @@ func (r *Room) Join(c *Client) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.clients[c] = newPresence()
-	if !c.trySend(r.snapshotLocked()) {
+	if !c.queue(outgoing{snap: r.snapshotLocked()}) {
 		r.leaveLocked(c)
 		return
 	}
@@ -267,6 +372,25 @@ func (r *Room) SetOwner(person string, owner bool) {
 	}
 }
 
+// Broadcast sends a server message to everyone in the room (the AI chat, R-145).
+func (r *Room) Broadcast(msg []byte) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.broadcastLocked(msg, nil)
+}
+
+// hasUsers reports whether accounts a and b are both connected to this room.
+func (r *Room) hasUsers(a, b int64) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	foundA, foundB := false, false
+	for c := range r.clients {
+		foundA = foundA || c.UserID == a
+		foundB = foundB || c.UserID == b
+	}
+	return foundA && foundB
+}
+
 // SetSoleOwner sets person as the sole live owner on this board after an ownership transfer (R-122).
 func (r *Room) SetSoleOwner(person string) {
 	r.mu.Lock()
@@ -287,8 +411,8 @@ func (r *Room) SetSoleOwner(person string) {
 // Handle applies one message from c. An error means the client misbehaved. It takes ownership
 // of raw: the same bytes are queued for the other clients, so the caller must not reuse them.
 func (r *Room) Handle(c *Client, raw []byte) error {
-	var m message
-	if err := json.Unmarshal(raw, &m); err != nil {
+	m, err := decodeMessage(raw)
+	if err != nil {
 		return err
 	}
 	msg := raw
@@ -301,7 +425,7 @@ func (r *Room) Handle(c *Client, raw []byte) error {
 		if !r.canDraw(c) {
 			// Its screen already shows the change: send the truth back (not for live strokes).
 			if m.T != "live" {
-				c.trySend(r.snapshotLocked())
+				c.queue(outgoing{snap: r.snapshotLocked()})
 			}
 			return nil
 		}
@@ -343,7 +467,8 @@ func (r *Room) Handle(c *Client, raw []byte) error {
 		}
 		if _, ok := r.strokes[id]; !ok {
 			if r.size+int64(len(m.Stroke)) > store.MaxBoardBytes {
-				return errBoardFull
+				r.refuseFullLocked(c, id, nil)
+				return nil
 			}
 			r.seq++
 			r.size += int64(len(m.Stroke))
@@ -365,8 +490,9 @@ func (r *Room) Handle(c *Client, raw []byte) error {
 		if !ok {
 			return nil // deleted meanwhile: an update never brings an element back
 		}
-		if delta := int64(len(m.Stroke)) - int64(len(e.raw)); r.size+delta > store.MaxBoardBytes {
-			return errBoardFull
+		if delta := int64(len(m.Stroke)) - int64(len(e.raw)); delta > 0 && r.size+delta > store.MaxBoardBytes {
+			r.refuseFullLocked(c, id, e.raw)
+			return nil
 		}
 		r.size += int64(len(m.Stroke)) - int64(len(e.raw))
 		e.raw = m.Stroke // same place in the snapshot, new content
@@ -391,10 +517,29 @@ func (r *Room) Handle(c *Client, raw []byte) error {
 		if err := checkID(m.ID); err != nil {
 			return err
 		}
+		// A shape being dragged carries the whole element (R-141, ADR 0047): it must be the
+		// element this preview is for.
+		if len(m.Stroke) > 0 {
+			if id, err := strokeID(m.Stroke); err != nil || id != m.ID {
+				return errors.New("live stroke of another element")
+			}
+		}
 		if p := r.clients[c]; p != nil {
 			p.live[m.ID] = struct{}{}
 		}
 		r.broadcastLocked(msg, c)
+	case "live_end":
+		// The author let go of a preview without finishing it (R-141): the others drop it. Only
+		// its own preview, and taking it back needs no right to draw.
+		if err := checkID(m.ID); err != nil {
+			return err
+		}
+		if p := r.clients[c]; p != nil {
+			if _, ok := p.live[m.ID]; ok {
+				delete(p.live, m.ID)
+				r.broadcastLocked(dropMessage("live_drop", map[string]struct{}{m.ID: {}}), c)
+			}
+		}
 	case "cursor":
 		if err := checkID(m.ID); err != nil {
 			return err
@@ -604,20 +749,6 @@ func (r *Room) peersLocked() []byte {
 	return b
 }
 
-func (r *Room) snapshotLocked() []byte {
-	entries := make([]entry, 0, len(r.strokes))
-	for _, e := range r.strokes {
-		entries = append(entries, e)
-	}
-	sort.Slice(entries, func(i, j int) bool { return entries[i].seq < entries[j].seq })
-	strokes := make([]json.RawMessage, len(entries))
-	for i, e := range entries {
-		strokes[i] = e.raw
-	}
-	b, _ := json.Marshal(map[string]any{"t": "snapshot", "strokes": strokes, "background": r.background})
-	return b
-}
-
 // broadcastLocked queues msg for every client except skip. Clients with a full queue are dropped.
 func (r *Room) broadcastLocked(msg []byte, skip *Client) {
 	for c := range r.clients {
@@ -680,11 +811,15 @@ func checkID(id string) error {
 }
 
 func strokeID(raw json.RawMessage) (string, error) {
-	var s struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal(raw, &s); err != nil {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
 		return "", err
 	}
-	return s.ID, checkID(s.ID)
+	var id string
+	if v, ok := fields["id"]; ok {
+		if err := json.Unmarshal(v, &id); err != nil {
+			return "", err
+		}
+	}
+	return id, checkID(id)
 }

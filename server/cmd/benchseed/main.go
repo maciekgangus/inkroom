@@ -19,7 +19,7 @@ import (
 	"github.com/maciekgangus/inkroom/server/internal/store"
 )
 
-// World area the strokes are spread over: it fits a 1600x900 window at the smallest zoom (0.1), so
+// World area the strokes are spread over: it fits a 1600x900 window at zoom 0.1, so
 // "the whole board in view" is a state the benchmark can reach.
 const (
 	worldW = 15000.0

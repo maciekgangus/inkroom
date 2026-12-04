@@ -22,7 +22,9 @@ describe("lodTier", () => {
 	});
 
 	test("the tolerance is at most 0.4 px on the screen at the closest scale of its tier", () => {
-		for (const scale of [0.5, 0.33, 0.25, 0.2, 0.125, 0.1, 0.07, 0.0625]) {
+		for (const scale of [
+			0.5, 0.33, 0.25, 0.2, 0.125, 0.1, 0.07, 0.0625, 0.05,
+		]) {
 			const t = lodTier(scale);
 			expect(lodTolerance(t) * scale).toBeLessThanOrEqual(0.4 + 1e-9);
 		}
@@ -131,5 +133,78 @@ describe("decimate", () => {
 			[20, 0, 0.4],
 		];
 		for (const p of decimate(pts, 5, 1)) expect(pts).toContain(p);
+	});
+});
+
+/** The first implementation, kept as the reference the faster one must match point for point. */
+function reference<T extends number[]>(
+	points: T[],
+	tolerance: number,
+	size: number,
+): T[] {
+	const n = points.length;
+	if (tolerance <= 0 || n <= 2) return points;
+	const keep = new Uint8Array(n);
+	keep[0] = keep[n - 1] = 1;
+	const stack: [number, number][] = [[0, n - 1]];
+	while (stack.length) {
+		const [a, b] = stack.pop() as [number, number];
+		if (b - a < 2) continue;
+		const [ax, ay, ap = 0] = points[a];
+		const dx = points[b][0] - ax;
+		const dy = points[b][1] - ay;
+		const dp = (points[b][2] ?? 0) - ap;
+		const len2 = dx * dx + dy * dy;
+		let worst = -1;
+		let at = -1;
+		for (let i = a + 1; i < b; i++) {
+			const p = points[i];
+			const t = len2
+				? Math.max(0, Math.min(1, ((p[0] - ax) * dx + (p[1] - ay) * dy) / len2))
+				: 0;
+			const off = Math.hypot(p[0] - (ax + t * dx), p[1] - (ay + t * dy));
+			const width = Math.abs((p[2] ?? 0) - (ap + t * dp)) * size * 0.5;
+			const e = Math.max(off, width);
+			if (e > worst) {
+				worst = e;
+				at = i;
+			}
+		}
+		if (worst > tolerance) {
+			keep[at] = 1;
+			stack.push([a, at], [at, b]);
+		}
+	}
+	const out: T[] = [];
+	for (let i = 0; i < n; i++) if (keep[i]) out.push(points[i]);
+	return out;
+}
+
+describe("decimate, made faster (R-144: the first picture of a board seen from far away)", () => {
+	test("keeps the very same points as the first implementation", () => {
+		let seed = 7;
+		const rand = () => {
+			seed = (seed * 1103515245 + 12345) % 2 ** 31;
+			return seed / 2 ** 31;
+		};
+		for (let k = 0; k < 300; k++) {
+			const n = 2 + Math.floor(rand() * 400);
+			let x = rand() * 1000;
+			let y = rand() * 1000;
+			const pts: number[][] = [];
+			for (let i = 0; i < n; i++) {
+				x += (rand() - 0.5) * 12;
+				y += (rand() - 0.5) * 12;
+				// Every third stroke repeats points (a pen held still), some carry pressure.
+				if (k % 3 === 0 && rand() < 0.2)
+					pts.push([...(pts[pts.length - 1] ?? [x, y])]);
+				else pts.push(k % 2 ? [x, y, rand()] : [x, y]);
+			}
+			const tolerance = [0.4, 1.6, 6.4][k % 3];
+			const size = k % 4 === 0 ? 0 : 8;
+			expect(decimate(pts, tolerance, size)).toEqual(
+				reference(pts, tolerance, size),
+			);
+		}
 	});
 });

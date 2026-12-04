@@ -13,7 +13,7 @@ export const SIZES = [
 export function stepSize(current: number, dir: 1 | -1): number {
 	const now = Math.round(current);
 	if (dir === 1) return SIZES.find((s) => s > now) ?? SIZES[SIZES.length - 1];
-	return [...SIZES].reverse().find((s) => s < now) ?? SIZES[0];
+	return SIZES.findLast((s) => s < now) ?? SIZES[0];
 }
 
 const STYLES: { key: LineStyle; label: string }[] = [

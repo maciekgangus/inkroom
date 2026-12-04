@@ -64,7 +64,9 @@ export interface BoardList {
 	markers?: BoardMarker[];
 }
 
-async function request<T>(
+const REQUEST_TIMEOUT_MS = 30_000;
+
+export async function request<T>(
 	method: string,
 	path: string,
 	body?: unknown,
@@ -77,6 +79,8 @@ async function request<T>(
 		headers:
 			body === undefined ? undefined : { "Content-Type": "application/json" },
 		body: body === undefined ? undefined : JSON.stringify(body),
+		// A server that stops answering must not leave the page waiting for ever.
+		signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
 	});
 	if (res.status === 204) return undefined as T;
 	let data: { error?: string } = {};
@@ -98,6 +102,12 @@ export interface Account {
 	hasPassword?: boolean;
 	/** The picture shown instead of the first letter (R-111); "" or missing for none. */
 	avatar?: string;
+	/** True when an admin granted the teacher role: lesson recordings (R-130) and the calendar (R-135). */
+	teacher?: boolean;
+	/** False when the account turned the lesson e-mails off (R-137); missing means on. */
+	lessonMails?: boolean;
+	/** Path of the teacher's subscribed calendar, "/cal/<token>.ics"; "" or absent while off (R-138). */
+	calendarFeed?: string;
 }
 
 /** The logged-in account, or null when logged out. */
@@ -156,6 +166,22 @@ export const putShortcuts = (shortcuts: Record<string, string>) =>
 /** Sets the account's picture, or none with "" (R-111). */
 export const setAvatar = (avatar: string) =>
 	request<void>("PUT", "/api/account/avatar", { avatar });
+
+/** Turns the account's lesson notification e-mails on or off (R-137). */
+export const setLessonMails = (on: boolean) =>
+	request<void>("PUT", "/api/account/lesson-mails", { on });
+
+/** Turns the subscribed calendar on with a new secret link (the old one stops working, R-138). */
+/** What the account has left of its AI credits (R-148). */
+export const aiCredits = () =>
+	request<{ credits: number }>("GET", "/api/ai/credits");
+
+export const newCalendarFeed = () =>
+	request<{ calendarFeed: string }>("POST", "/api/account/calendar-feed", {});
+
+/** Turns the subscribed calendar off. */
+export const deleteCalendarFeed = () =>
+	request<void>("DELETE", "/api/account/calendar-feed");
 
 export const logout = () => request<void>("POST", "/api/logout", {});
 
@@ -255,11 +281,14 @@ export const removeContact = (userId: number) =>
 export const listBoardOwners = (id: string) =>
 	request<{ owners: BoardOwner[] }>("GET", `/api/boards/${id}/owners`);
 
-export const addBoardOwner = (id: string, login: string) =>
+/** Adds a co-owner by login, or by account id (the person card: the account the server vouches for). */
+export const addBoardOwner = (id: string, loginOrUserId: string | number) =>
 	request<{ added: BoardOwner; owners: BoardOwner[] }>(
 		"POST",
 		`/api/boards/${id}/owners`,
-		{ login },
+		typeof loginOrUserId === "number"
+			? { userId: loginOrUserId }
+			: { login: loginOrUserId },
 	);
 
 export const removeBoardOwner = (id: string, userId: number) =>
@@ -534,6 +563,10 @@ export interface Recording {
 	/** A percent while it is rendering. */
 	videoProgress: number;
 	videoBytes: number;
+	/** The same for the 2K video its owner asks for (R-142). */
+	video2k: VideoState;
+	video2kProgress: number;
+	video2kBytes: number;
 }
 
 export type VideoState = "" | "queued" | "rendering" | "ready" | "failed";
@@ -575,6 +608,10 @@ export const renameRecording = (boardId: string, id: string, name: string) =>
 
 export const deleteRecording = (boardId: string, id: string) =>
 	request<void>("DELETE", `/api/boards/${boardId}/recordings/${id}`);
+
+/** Queues the 2K video of a recording (R-142); only whoever manages the recording may. */
+export const requestVideo2K = (boardId: string, id: string) =>
+	request<void>("POST", `/api/boards/${boardId}/recordings/${id}/video2k`, {});
 
 export const listRecordings = (boardId: string) =>
 	request<Recording[]>("GET", `/api/boards/${boardId}/recordings`);

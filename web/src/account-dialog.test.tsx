@@ -6,6 +6,12 @@ import { AccountDialog } from "./account-dialog";
 describe("AccountDialog (R-085)", () => {
 	const root = document.createElement("div");
 	let fetchMock: ReturnType<typeof vi.fn>;
+	// The credits are asked for on opening (R-148); the other calls are what a test looks at.
+	const calls = () =>
+		fetchMock.mock.calls.filter(([url]) => url !== "/api/ai/credits") as [
+			string,
+			RequestInit & { body: string },
+		][];
 	let onClose: ReturnType<typeof vi.fn<() => void>>;
 	let onDeleted: ReturnType<typeof vi.fn<() => void>>;
 	const q = <T extends Element>(s: string) => root.querySelector(s) as T | null;
@@ -55,6 +61,21 @@ describe("AccountDialog (R-085)", () => {
 		expect(q("input[type=password]")).toBeNull();
 	});
 
+	test("shows the account's AI credits (R-148)", async () => {
+		fetchMock.mockImplementation(async (url: string) =>
+			url === "/api/ai/credits"
+				? new Response(JSON.stringify({ credits: 1250 }), {
+						status: 200,
+						headers: { "Content-Type": "application/json" },
+					})
+				: new Response(null, { status: 204 }),
+		);
+		await show();
+		await act(() => new Promise((r) => setTimeout(r, 0)));
+		expect(root.textContent).toContain("Kredyty AI");
+		expect(root.textContent).toContain("1250 kredytów");
+	});
+
 	test("deleting asks for the username and says it cannot be undone", async () => {
 		await show();
 		await act(async () => byText("Usuń konto")?.click());
@@ -69,7 +90,7 @@ describe("AccountDialog (R-085)", () => {
 			(byText("Usuń na zawsze") as HTMLButtonElement).click();
 			await new Promise((r) => setTimeout(r, 10));
 		});
-		const [url, init] = fetchMock.mock.calls[0];
+		const [url, init] = calls()[0];
 		expect(url).toBe("/api/account/delete");
 		expect(JSON.parse(init.body)).toEqual({ confirm: "ann" });
 		expect(onDeleted).toHaveBeenCalled();
@@ -80,7 +101,7 @@ describe("AccountDialog (R-085)", () => {
 		await act(async () => byText("Usuń konto")?.click());
 		await type("input[name=confirm]", "bob");
 		expect((byText("Usuń na zawsze") as HTMLButtonElement).disabled).toBe(true);
-		expect(fetchMock).not.toHaveBeenCalled();
+		expect(calls()).toEqual([]);
 	});
 
 	test("changes the password and says so", async () => {
@@ -93,7 +114,7 @@ describe("AccountDialog (R-085)", () => {
 			);
 			await new Promise((r) => setTimeout(r, 10));
 		});
-		const [url, init] = fetchMock.mock.calls[0];
+		const [url, init] = calls()[0];
 		expect(url).toBe("/api/account/password");
 		expect(JSON.parse(init.body)).toEqual({
 			current: "password1",
@@ -103,10 +124,11 @@ describe("AccountDialog (R-085)", () => {
 	});
 
 	test("shows the server's reason when the password is refused", async () => {
-		fetchMock.mockResolvedValue(
-			new Response('{"error":"Obecne hasło jest nieprawidłowe"}', {
-				status: 403,
-			}),
+		fetchMock.mockImplementation(
+			async () =>
+				new Response('{"error":"Obecne hasło jest nieprawidłowe"}', {
+					status: 403,
+				}),
 		);
 		await show();
 		await type("input[name=current]", "x");
@@ -168,7 +190,7 @@ describe("AccountDialog (R-085)", () => {
 		const fox = q<HTMLButtonElement>(".avatar-grid button[aria-label='Lis']");
 		expect(fox).not.toBeNull();
 		await act(async () => fox?.click());
-		const [url, init] = fetchMock.mock.calls[0];
+		const [url, init] = calls()[0];
 		expect(url).toBe("/api/account/avatar");
 		expect(init.method).toBe("PUT");
 		expect(JSON.parse(init.body)).toEqual({ avatar: "fox" });
@@ -204,7 +226,7 @@ describe("AccountDialog (R-085)", () => {
 				".avatar-grid button[aria-label='Bez awatara']",
 			)?.click(),
 		);
-		expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ avatar: "" });
+		expect(JSON.parse(calls()[0][1].body)).toEqual({ avatar: "" });
 		expect(onAvatar).toHaveBeenCalledWith("");
 	});
 
@@ -249,5 +271,147 @@ describe("AccountDialog (R-085)", () => {
 		const open = byText("Usuń konto") as HTMLButtonElement;
 		expect(open.textContent?.trim().length).toBeGreaterThan(0);
 		expect(open.classList.contains("danger")).toBe(false);
+	});
+
+	test("renders as a native dialog element and closes on cancel event", async () => {
+		await show();
+		const dialog = q<HTMLDialogElement>("dialog.account-dialog");
+		expect(dialog).not.toBeNull();
+		await act(async () => {
+			dialog?.dispatchEvent(new Event("cancel", { cancelable: true }));
+		});
+		expect(onClose).toHaveBeenCalledOnce();
+	});
+
+	test("lesson e-mails can be turned off and on, saved at once (R-137)", async () => {
+		await show();
+		const box = q<HTMLInputElement>(
+			'input[name="lesson-mails"]',
+		) as HTMLInputElement;
+		expect(box).not.toBeNull();
+		expect(box.checked).toBe(true); // on unless the account turned them off
+		await act(async () => {
+			// The test root is not in the document, so jsdom fires no change on click.
+			box.checked = false;
+			box.dispatchEvent(new Event("change", { bubbles: true }));
+			await new Promise((r) => setTimeout(r, 0));
+		});
+		const [url, init] = calls().at(-1) as [string, RequestInit];
+		expect(url).toBe("/api/account/lesson-mails");
+		expect(init.method).toBe("PUT");
+		expect(JSON.parse(String(init.body))).toEqual({ on: false });
+		expect(box.checked).toBe(false);
+		expect(root.textContent).toContain("E-maile o zajęciach wyłączone");
+	});
+
+	test("an account that turned the lesson e-mails off sees the box unchecked (R-137)", async () => {
+		await act(async () =>
+			render(
+				<AccountDialog
+					account={{
+						email: "ann@example.com",
+						username: "ann",
+						lessonMails: false,
+					}}
+					onClose={onClose}
+					onDeleted={onDeleted}
+				/>,
+				root,
+			),
+		);
+		expect(q<HTMLInputElement>('input[name="lesson-mails"]')?.checked).toBe(
+			false,
+		);
+	});
+	describe("phone calendar subscription (R-138)", () => {
+		const press = async (label: string) =>
+			act(async () => {
+				byText(label)?.click();
+				await new Promise((r) => setTimeout(r, 0));
+			});
+		const showTeacher = async (calendarFeed = "", onFeed = vi.fn()) => {
+			await act(async () =>
+				render(
+					<AccountDialog
+						account={{
+							email: "ann@example.com",
+							username: "ann",
+							teacher: true,
+							calendarFeed,
+						}}
+						onClose={onClose}
+						onDeleted={onDeleted}
+						onFeed={onFeed}
+					/>,
+					root,
+				),
+			);
+			return onFeed;
+		};
+
+		test("is not offered to an account without the teacher role", async () => {
+			await show();
+			expect(root.textContent).not.toContain("Kalendarz w telefonie");
+		});
+
+		test("turning it on shows the link with webcal and https forms", async () => {
+			fetchMock.mockImplementation(
+				async () =>
+					new Response(JSON.stringify({ calendarFeed: "/cal/abc.ics" }), {
+						status: 200,
+						headers: { "Content-Type": "application/json" },
+					}),
+			);
+			const onFeed = await showTeacher();
+			expect(root.textContent).toContain("Kalendarz w telefonie");
+			await press("Włącz subskrypcję");
+			const [url, init] = calls().at(-1) as [string, RequestInit];
+			expect(url).toBe("/api/account/calendar-feed");
+			expect(init.method).toBe("POST");
+			expect(onFeed).toHaveBeenCalledWith("/cal/abc.ics");
+			const link = q<HTMLInputElement>('input[name="calendar-feed"]');
+			expect(link?.value).toBe(`${location.origin}/cal/abc.ics`);
+			const add = q<HTMLAnchorElement>("a.feed-add");
+			expect(add?.getAttribute("href")).toBe(
+				`webcal://${location.host}/cal/abc.ics`,
+			);
+		});
+
+		test("a new link replaces the old one and off removes it", async () => {
+			fetchMock.mockImplementation(async (_url: string, init: RequestInit) =>
+				init.method === "DELETE"
+					? new Response(null, { status: 204 })
+					: new Response(JSON.stringify({ calendarFeed: "/cal/new.ics" }), {
+							status: 200,
+							headers: { "Content-Type": "application/json" },
+						}),
+			);
+			const onFeed = await showTeacher("/cal/old.ics");
+			expect(
+				q<HTMLInputElement>('input[name="calendar-feed"]')?.value,
+			).toContain("/cal/old.ics");
+			await press("Nowy link");
+			expect(
+				q<HTMLInputElement>('input[name="calendar-feed"]')?.value,
+			).toContain("/cal/new.ics");
+			await press("Wyłącz");
+			const [, init] = calls().at(-1) as [string, RequestInit];
+			expect(init.method).toBe("DELETE");
+			expect(onFeed).toHaveBeenLastCalledWith("");
+			expect(q('input[name="calendar-feed"]')).toBeNull();
+			expect(byText("Włącz subskrypcję")).toBeDefined();
+		});
+
+		test("copy puts the https link on the clipboard", async () => {
+			const writeText = vi.fn(async () => {});
+			Object.defineProperty(navigator, "clipboard", {
+				value: { writeText },
+				configurable: true,
+			});
+			await showTeacher("/cal/abc.ics");
+			await press("Kopiuj link");
+			expect(writeText).toHaveBeenCalledWith(`${location.origin}/cal/abc.ics`);
+			expect(root.textContent).toContain("Link skopiowany");
+		});
 	});
 });

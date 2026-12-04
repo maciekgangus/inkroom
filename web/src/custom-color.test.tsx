@@ -30,7 +30,7 @@ describe("CustomColor", () => {
 	let root: HTMLElement;
 	const calls = { input: vi.fn(), change: vi.fn() };
 
-	const mount = (current: string | null, open: boolean) => {
+	const mount = (current: string | null, open: boolean, popover = false) => {
 		const draw = (isOpen: boolean) =>
 			render(
 				<CustomColor
@@ -39,6 +39,7 @@ describe("CustomColor", () => {
 					own={current !== null}
 					display={(c) => c}
 					open={isOpen}
+					popover={popover}
 					onToggle={() => act(() => draw(!isOpen))}
 					onInput={calls.input}
 					onChange={calls.change}
@@ -111,5 +112,16 @@ describe("CustomColor", () => {
 		});
 		expect(calls.change).toHaveBeenCalledOnce();
 		expect(calls.change.mock.calls[0][0]).toMatch(/^#[0-9a-f]{6}$/);
+	});
+
+	test("ColorPopover does not schedule continuous requestAnimationFrame polling while idle", () => {
+		const raf = vi.fn(() => 1);
+		vi.stubGlobal("requestAnimationFrame", raf);
+		try {
+			mount("#d32f2f", true, true);
+			expect(raf).not.toHaveBeenCalled();
+		} finally {
+			vi.unstubAllGlobals();
+		}
 	});
 });

@@ -5,12 +5,14 @@ import (
 	"log/slog"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/maciekgangus/inkroom/server/internal/ai"
 	"github.com/maciekgangus/inkroom/server/internal/auth"
 	"github.com/maciekgangus/inkroom/server/internal/cfaccess"
 	"github.com/maciekgangus/inkroom/server/internal/logx"
+	"github.com/maciekgangus/inkroom/server/internal/mail"
 	"github.com/maciekgangus/inkroom/server/internal/recstore"
 	"github.com/maciekgangus/inkroom/server/internal/room"
 	"github.com/maciekgangus/inkroom/server/internal/store"
@@ -42,6 +44,10 @@ type app struct {
 	clientLimit, clientIPLimit *rateLimiter
 	// imageIPLimit keeps one address from flooding the image upload (security audit 2026-11).
 	imageIPLimit *rateLimiter
+	// feedbackIPLimit keeps one address from filling the database with notes by rotating guest cookies.
+	feedbackIPLimit *rateLimiter
+	// wsConns caps the open WebSocket connections of one address and of one board.
+	wsConns *connLimiter
 	// The stores of lesson recordings by name, the one that takes new recordings, the disk one in
 	// particular, and the origin of the bucket if there is one (the page's CSP must allow it).
 	recBackends  map[string]recstore.Backend
@@ -55,6 +61,19 @@ type app struct {
 	minRecording time.Duration
 	// ai runs the AI analysis of boards through segmentsvc (R-124, ADR 0034).
 	ai *ai.Service
+	// maxRecordingBytes caps what one recording may take on the disk (parts plus event log).
+	maxRecordingBytes int64
+	// mailer sends the lesson notification e-mails (R-137); Noop while RESEND_API_KEY is empty.
+	mailer mail.Mailer
+	// mailLimit caps the lesson e-mails one sender sends one recipient in an hour, and
+	// mailSenderLimit those to all recipients together.
+	mailLimit, mailSenderLimit *rateLimiter
+	// publicURL is the site's address for links in e-mails (PUBLIC_URL); "" leaves them out.
+	publicURL string
+	// feedLimit keeps one address from guessing feed tokens or flooding the subscribed calendar (R-138).
+	feedLimit *rateLimiter
+	// chat is the AI chat over a board selection (R-145).
+	chat *aiChat
 }
 
 // defaultSegmentsvcURL is where segmentsvc listens unless SEGMENTSVC_URL says otherwise.
@@ -63,17 +82,25 @@ const defaultSegmentsvcURL = "http://127.0.0.1:8090"
 // newApp wires the services together. Call Close before closing the store.
 func newApp(staticDir string, st *store.Store) *app {
 	a := &app{
-		st:            st,
-		auth:          auth.New(st),
-		hub:           room.NewHub(st, flushEvery),
-		staticDir:     staticDir,
-		version:       "dev",
-		minRecording:  minRecordingLength,
-		adminSecret:   newAdminSecret(),
-		clientLog:     logx.For("client"),
-		clientLimit:   newRateLimiter(time.Now, clientErrorsPerHour, time.Hour, clientLimiterKeys),
-		clientIPLimit: newRateLimiter(time.Now, clientIPsPerHour, time.Hour, clientLimiterKeys),
-		imageIPLimit:  newRateLimiter(time.Now, maxImageUploadsPerIP, imageUploadWindow, clientLimiterKeys),
+		chat:              newAIChat(st),
+		st:                st,
+		auth:              auth.New(st),
+		hub:               room.NewHub(st, flushEvery),
+		staticDir:         staticDir,
+		version:           "dev",
+		minRecording:      minRecordingLength,
+		maxRecordingBytes: maxRecordingBytes,
+		adminSecret:       newAdminSecret(),
+		clientLog:         logx.For("client"),
+		clientLimit:       newRateLimiter(time.Now, clientErrorsPerHour, time.Hour, clientLimiterKeys),
+		clientIPLimit:     newRateLimiter(time.Now, clientIPsPerHour, time.Hour, clientLimiterKeys),
+		imageIPLimit:      newRateLimiter(time.Now, maxImageUploadsPerIP, imageUploadWindow, clientLimiterKeys),
+		feedbackIPLimit:   newRateLimiter(time.Now, feedbackPerIPHour, time.Hour, clientLimiterKeys),
+		wsConns:           newConnLimiter(),
+		mailer:            mail.Noop{},
+		mailLimit:         newRateLimiter(time.Now, lessonMailsPerHour, time.Hour, clientLimiterKeys),
+		mailSenderLimit:   newRateLimiter(time.Now, lessonMailsPerSenderHour, time.Hour, clientLimiterKeys),
+		feedLimit:         newRateLimiter(time.Now, feedFetchesPerHour, time.Hour, clientLimiterKeys),
 	}
 	a.ai = ai.New(st, defaultSegmentsvcURL, a.ownedBoard)
 	return a
@@ -103,6 +130,7 @@ func (a *app) configureGoogle(clientID, secret, publicURL string) {
 // Close stops running AI analyses, saves pending board changes and disconnects everyone.
 func (a *app) Close() {
 	a.ai.Close()
+	a.chat.close()
 	a.hub.Close()
 }
 
@@ -124,6 +152,10 @@ func (a *app) Handler() http.Handler {
 	mux.HandleFunc("GET /api/account/shortcuts", a.getShortcuts)
 	mux.HandleFunc("PUT /api/account/shortcuts", a.putShortcuts)
 	mux.HandleFunc("PUT /api/account/avatar", a.putAvatar)
+	mux.HandleFunc("PUT /api/account/lesson-mails", a.putLessonMails)
+	mux.HandleFunc("POST /api/account/calendar-feed", a.teachersOnly(a.postCalendarFeed))
+	mux.HandleFunc("DELETE /api/account/calendar-feed", a.teachersOnly(a.deleteCalendarFeed))
+	mux.HandleFunc("GET /cal/{file}", a.getCalendarFeed)
 	mux.HandleFunc("POST /api/boards", a.createBoard)
 	mux.HandleFunc("GET /api/boards", a.listBoards)
 	mux.HandleFunc("POST /api/boards/organize", a.bulkOrganizeBoards)
@@ -156,6 +188,14 @@ func (a *app) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/boards/{id}", a.deleteBoard)
 	mux.HandleFunc("POST /api/boards/{id}/analyze", a.ai.Start)
 	mux.HandleFunc("GET /api/boards/{id}/analyze", a.ai.Status)
+	mux.HandleFunc("GET /api/ai/credits", a.getCredits)
+	mux.HandleFunc("GET /api/boards/{id}/chat", a.getChat)
+	mux.HandleFunc("PUT /api/boards/{id}/chat", a.setChat)
+	mux.HandleFunc("POST /api/boards/{id}/chat/threads", a.newThread)
+	mux.HandleFunc("PUT /api/boards/{id}/chat/threads/{thread}", a.confirmThread)
+	mux.HandleFunc("DELETE /api/boards/{id}/chat/threads/{thread}", a.deleteThread)
+	mux.HandleFunc("GET /api/boards/{id}/chat/threads/{thread}/image", a.threadImage)
+	mux.HandleFunc("POST /api/boards/{id}/chat/threads/{thread}/messages", a.askThread)
 	mux.HandleFunc("POST /api/boards/{id}/images", a.uploadImage)
 	mux.HandleFunc("GET /api/boards/{id}/images/{image}", a.getImage)
 	mux.HandleFunc("POST /api/boards/{id}/recordings", a.startRecording)
@@ -169,21 +209,23 @@ func (a *app) Handler() http.Handler {
 	mux.HandleFunc("POST /api/boards/{id}/recordings/{rec}/finish", a.finishRecording)
 	mux.HandleFunc("GET /api/boards/{id}/recordings/{rec}", a.downloadRecording)
 	mux.HandleFunc("GET /api/boards/{id}/recordings/{rec}/video", a.downloadVideo)
+	mux.HandleFunc("GET /api/boards/{id}/recordings/{rec}/video2k", a.downloadVideo2K)
+	mux.HandleFunc("POST /api/boards/{id}/recordings/{rec}/video2k", a.requestVideo2K)
 	mux.HandleFunc("PATCH /api/boards/{id}/recordings/{rec}", a.renameRecording)
 	mux.HandleFunc("DELETE /api/boards/{id}/recordings/{rec}", a.deleteRecording)
-	mux.HandleFunc("GET /api/calendar", a.getCalendar)
-	mux.HandleFunc("POST /api/lessons", a.createLesson)
-	mux.HandleFunc("PATCH /api/lessons/{id}", a.updateLesson)
-	mux.HandleFunc("DELETE /api/lessons/{id}", a.deleteLesson)
-	mux.HandleFunc("POST /api/lessons/{id}/board", a.linkBoard)
-	mux.HandleFunc("POST /api/lessons/{id}/requests", a.createRequest)
-	mux.HandleFunc("POST /api/requests/{id}/accept", a.resolveRequest("accepted"))
-	mux.HandleFunc("POST /api/requests/{id}/reject", a.resolveRequest("rejected"))
-	mux.HandleFunc("POST /api/requests/{id}/cancel", a.resolveRequest("cancelled"))
-	mux.HandleFunc("POST /api/series", a.createSeries)
-	mux.HandleFunc("DELETE /api/series/{id}", a.deleteSeries)
-	mux.HandleFunc("POST /api/unavailability", a.createUnavailable)
-	mux.HandleFunc("DELETE /api/unavailability/{id}", a.deleteUnavailable)
+	mux.HandleFunc("GET /api/calendar", a.teachersOnly(a.getCalendar))
+	mux.HandleFunc("POST /api/lessons", a.teachersOnly(a.createLesson))
+	mux.HandleFunc("PATCH /api/lessons/{id}", a.teachersOnly(a.updateLesson))
+	mux.HandleFunc("DELETE /api/lessons/{id}", a.teachersOnly(a.deleteLesson))
+	mux.HandleFunc("POST /api/lessons/{id}/board", a.teachersOnly(a.linkBoard))
+	mux.HandleFunc("POST /api/lessons/{id}/requests", a.teachersOnly(a.createRequest))
+	mux.HandleFunc("POST /api/requests/{id}/accept", a.teachersOnly(a.resolveRequest("accepted")))
+	mux.HandleFunc("POST /api/requests/{id}/reject", a.teachersOnly(a.resolveRequest("rejected")))
+	mux.HandleFunc("POST /api/requests/{id}/cancel", a.teachersOnly(a.resolveRequest("cancelled")))
+	mux.HandleFunc("POST /api/series", a.teachersOnly(a.createSeries))
+	mux.HandleFunc("DELETE /api/series/{id}", a.teachersOnly(a.deleteSeries))
+	mux.HandleFunc("POST /api/unavailability", a.teachersOnly(a.createUnavailable))
+	mux.HandleFunc("DELETE /api/unavailability/{id}", a.teachersOnly(a.deleteUnavailable))
 	mux.HandleFunc("POST /api/feedback", a.sendFeedback)
 	mux.HandleFunc("POST /api/client-error", a.clientError)
 	mux.HandleFunc("GET /admin", a.adminOnly(a.adminPage))
@@ -193,6 +235,8 @@ func (a *app) Handler() http.Handler {
 	mux.HandleFunc("GET /api/admin/users", a.adminOnly(a.adminListUsers))
 	mux.HandleFunc("POST /api/admin/users/{id}/rename", a.adminChange(a.adminRenameUser))
 	mux.HandleFunc("POST /api/admin/users/{id}/logout", a.adminChange(a.adminLogoutUser))
+	mux.HandleFunc("POST /api/admin/users/{id}/teacher", a.adminChange(a.adminSetTeacher))
+	mux.HandleFunc("POST /api/admin/users/{id}/credits", a.adminChange(a.adminGrantCredits))
 	mux.HandleFunc("DELETE /api/admin/users/{id}", a.adminChange(a.adminDeleteUser))
 	mux.HandleFunc("GET /api/admin/boards", a.adminOnly(a.adminListBoards))
 	mux.HandleFunc("POST /api/admin/boards/{id}/rename", a.adminChange(a.adminRenameBoard))
@@ -207,6 +251,7 @@ func (a *app) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /ws/{id}", a.serveWS)
 	index := func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache")
 		http.ServeFile(w, r, filepath.Join(a.staticDir, "index.html"))
 	}
 	mux.HandleFunc("GET /privacy", a.legalPage("privacy"))
@@ -216,8 +261,17 @@ func (a *app) Handler() http.Handler {
 	mux.HandleFunc("GET /b/{id}/r/{rec}", index) // the player of a recording (R-114)
 	mux.HandleFunc("GET /b/{id}/v/{rec}", index) // the player of its video (R-115)
 	mux.HandleFunc("GET /calendar", index)
-	mux.Handle("/", http.FileServer(http.Dir(a.staticDir)))
-	return secureHeaders(pageCSP(a.bucketOrigin), logx.Middleware(mux, logx.Options{}))
+	static := http.FileServer(http.Dir(a.staticDir))
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/" || r.URL.Path == "/index.html":
+			w.Header().Set("Cache-Control", "no-cache")
+		case strings.HasPrefix(r.URL.Path, "/assets/"):
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		}
+		static.ServeHTTP(w, r)
+	})
+	return a.hsts(secureHeaders(pageCSP(a.bucketOrigin), logx.Middleware(mux, logx.Options{})))
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

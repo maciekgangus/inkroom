@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -238,8 +239,18 @@ func TestTheViewIsSavedPerUser(t *testing.T) {
 	if got := status(call(t, srv, "PUT", path, `{"x":1,"y":2,"scale":0.5}`, &other)); got != http.StatusNoContent {
 		t.Errorf("visitor save: got %d", got)
 	}
+	// The whole range of the board's zoom is kept, 5% to 1000% (R-010).
+	for _, scale := range []float64{0.05, 10} {
+		body := fmt.Sprintf(`{"x":1,"y":2,"scale":%v}`, scale)
+		if got := status(call(t, srv, "PUT", path, body, &owner)); got != http.StatusNoContent {
+			t.Errorf("%s: got %d", body, got)
+		}
+		if m := decode(t, call(t, srv, "GET", path, "", &owner)); m["scale"] != scale {
+			t.Errorf("%s: read back %v", body, m)
+		}
+	}
 	// Nonsense is refused: a scale outside what the board allows, and NaN-like numbers.
-	for _, body := range []string{`{"x":1,"y":2,"scale":0}`, `{"x":1,"y":2,"scale":99}`, `{"x":1e300,"y":2,"scale":1}`, `{"x":"a"}`} {
+	for _, body := range []string{`{"x":1,"y":2,"scale":0}`, `{"x":1,"y":2,"scale":0.049}`, `{"x":1,"y":2,"scale":10.01}`, `{"x":1,"y":2,"scale":99}`, `{"x":1e300,"y":2,"scale":1}`, `{"x":"a"}`} {
 		if got := status(call(t, srv, "PUT", path, body, &owner)); got != http.StatusBadRequest {
 			t.Errorf("%s: got %d", body, got)
 		}
