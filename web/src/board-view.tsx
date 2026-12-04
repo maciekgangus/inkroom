@@ -82,6 +82,7 @@ import {
 import { ShortcutsDialog } from "./shortcuts-dialog";
 import { SpaceStrip } from "./space-strip";
 import { type Peer, type SocketLike, SyncClient } from "./sync/sync";
+import { TaskBar, TaskMarks } from "./task-marks";
 import type { TextFormat } from "./text-toolbar";
 import { BLACK, currentTheme, displayColor, useTheme } from "./theme";
 import { type CursorImage, penCursor, toolCursor } from "./tool-cursor";
@@ -155,6 +156,8 @@ const LOADING: LoadState = {
 };
 /** How long after the board shows the map is drawn (R-144). */
 const MAP_DELAY_MS = 300;
+/** How long the frame of a task stays after something has joined it (R-150). */
+const TASK_FLASH_MS = 1200;
 const LIVE = 2;
 const CURSORS = 4;
 
@@ -235,6 +238,8 @@ export function BoardView({
 	/** The selection whose menu is open: by default only the tile is there, the menu opens on it (R-060). */
 	const [menuOpenFor, setMenuOpenFor] = useState<string | null>(null);
 	const [, setTick] = useState(0); // bumped when the view changes, so the text field follows it
+	/** The task something has just joined by itself, framed for a moment (R-150). */
+	const [joinedTask, setJoinedTask] = useState<string | null>(null);
 	const bump = () => setTick((t) => t + 1);
 	/** Does something with the follow state and shows the result (R-093). */
 	const act = (fn: (f: FollowState) => void) => {
@@ -798,6 +803,13 @@ export function BoardView({
 		controller.onSelectionChange = () => {
 			bump();
 		};
+		controller.onTasksMoved = bump; // their frames and numbers are HTML above the canvas
+		let joinedTimer: ReturnType<typeof setTimeout> | undefined;
+		controller.onTaskJoin = (id) => {
+			setJoinedTask(id);
+			clearTimeout(joinedTimer);
+			joinedTimer = setTimeout(() => setJoinedTask(null), TASK_FLASH_MS);
+		};
 		// A right click (R-029): the menu, but only with a mouse; tablets have none (R-028).
 		controller.onRightClick = (e) => {
 			if (!hasFinePointer()) return;
@@ -1304,7 +1316,7 @@ export function BoardView({
 		/** Puts the selection on the system clipboard as JSON; false if nothing is selected. */
 		const copyToEvent = (e: ClipboardEvent): boolean => {
 			if (typing(e) || !controller.copySelected()) return false;
-			lastCopy = serializeSelection(controller.selection, boardId);
+			lastCopy = serializeSelection(controller.copied, boardId);
 			e.clipboardData?.setData("text/plain", lastCopy);
 			e.preventDefault();
 			return true;
@@ -1443,6 +1455,7 @@ export function BoardView({
 			cancelAnimationFrame(anim.raf);
 			cancelAnimationFrame(followRaf);
 			clearTimeout(noticeTimer);
+			clearTimeout(joinedTimer);
 			remote.cancel();
 			cancelAnimationFrame(laserRafId.current);
 			sync.close();
@@ -1627,7 +1640,7 @@ export function BoardView({
 					if (!ctrl.copySelected()) return;
 					// Also to the system clipboard, so it can be pasted on another board.
 					navigator.clipboard
-						?.writeText(serializeSelection(ctrl.selection, boardId))
+						?.writeText(serializeSelection(ctrl.copied, boardId))
 						.catch(() => {});
 				},
 			},
@@ -1939,6 +1952,23 @@ export function BoardView({
 				viewport={viewport}
 				colors={colors}
 			/>
+			<TaskMarks
+				tasks={ctl.current?.tasks() ?? []}
+				viewport={viewport}
+				selected={new Set((ctl.current?.selection ?? []).map((s) => s.id))}
+				flash={joinedTask}
+				active={settings.tool === "select" && !readOnly}
+				onPick={(id) => ctl.current?.selectTask(id)}
+			/>
+			{!readOnly && !strip && panelElements.length > 0 && ctl.current && (
+				<TaskBar
+					actions={ctl.current.taskActions()}
+					onCreate={() => ctl.current?.newTask()}
+					onAdd={() => ctl.current?.addToTask()}
+					onRelease={() => ctl.current?.leaveTask()}
+					onPrompt={(on) => ctl.current?.setPrompt(on)}
+				/>
+			)}
 			<img
 				class="pen-cursor"
 				ref={penMarkRef}
@@ -1975,6 +2005,7 @@ export function BoardView({
 							if (dropsSelection(settings.tool)) ctl.current?.select(null);
 							if (settings.tool !== "select") ctl.current?.clearHover();
 							applyCursor.current();
+							bump(); // the numbers of the tasks can be pressed in the select tool only
 						}}
 						hasSelection={(ctl.current?.selection.length ?? 0) > 0}
 						images={{

@@ -1,0 +1,177 @@
+/** The numbers and frames of tasks, and the buttons that change them (R-150). */
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import type { Task, TaskActions } from "./board/tasks";
+import { Viewport } from "./board/viewport";
+import { TaskBar, TaskMarks } from "./task-marks";
+
+const tasks: Task[] = [
+	{
+		id: "a",
+		number: 1,
+		ids: ["s1", "s2"],
+		box: { minX: 100, minY: 100, maxX: 300, maxY: 200 },
+	},
+	{
+		id: "b",
+		number: 2,
+		ids: ["s3"],
+		box: { minX: 5000, minY: 100, maxX: 5100, maxY: 200 },
+	},
+	{
+		id: "c",
+		number: 3,
+		ids: ["s4"],
+		box: { minX: 400, minY: 300, maxX: 500, maxY: 400 },
+	},
+];
+
+let root: HTMLElement;
+beforeEach(() => {
+	document.body.replaceChildren();
+	root = document.createElement("div");
+	document.body.append(root);
+});
+
+const chips = () => [...root.querySelectorAll<HTMLButtonElement>(".task-chip")];
+const frames = () => [...root.querySelectorAll<HTMLElement>(".task-frame")];
+
+describe("TaskMarks", () => {
+	const onPick = vi.fn();
+	const mount = (
+		extra: Partial<Parameters<typeof TaskMarks>[0]> = {},
+		viewport = new Viewport(),
+	) =>
+		act(() =>
+			render(
+				<TaskMarks
+					tasks={tasks}
+					viewport={viewport}
+					selected={new Set()}
+					flash={null}
+					active
+					onPick={onPick}
+					{...extra}
+				/>,
+				root,
+			),
+		);
+
+	test("each task in view has its number, and no frame while at rest", () => {
+		mount();
+		expect(chips().map((c) => c.textContent)).toEqual(["1", "3"]);
+		expect(chips()[0].getAttribute("aria-label")).toBe("Zadanie 1");
+		expect(frames()).toHaveLength(0);
+	});
+
+	test("the frame goes round the task as the view shows it", () => {
+		const viewport = new Viewport();
+		viewport.x = 50;
+		viewport.y = 40;
+		viewport.scale = 2;
+		mount({ flash: "a" }, viewport);
+		// The box on the screen is (100, 120) to (500, 320), with 10 px of room around it.
+		expect(frames()[0].style.cssText).toContain("left: 90px");
+		expect(frames()[0].style.cssText).toContain("top: 110px");
+		expect(frames()[0].style.cssText).toContain("width: 420px");
+		expect(frames()[0].style.cssText).toContain("height: 220px");
+		// The number is a tab just above the frame's left end.
+		expect(chips()[0].style.cssText).toContain("left: 116px");
+		expect(chips()[0].style.cssText).toContain("top: 96px");
+	});
+
+	test("a task with a selected element shows its frame", () => {
+		mount({ selected: new Set(["s4"]) });
+		expect(frames()).toHaveLength(1);
+		expect(frames()[0].dataset.task).toBe("c");
+	});
+
+	test("the number under the pointer shows its task's frame", () => {
+		mount();
+		act(() => {
+			chips()[0].dispatchEvent(new Event("pointerenter"));
+		});
+		expect(frames().map((f) => f.dataset.task)).toEqual(["a"]);
+		act(() => {
+			chips()[0].dispatchEvent(new Event("pointerleave"));
+		});
+		expect(frames()).toHaveLength(0);
+	});
+
+	test("a tap on the number picks the task", () => {
+		mount();
+		chips()[1].click();
+		expect(onPick).toHaveBeenCalledWith("c");
+	});
+
+	test("when not choosing, the numbers let the pointer through and pick nothing", () => {
+		onPick.mockClear();
+		mount({ active: false });
+		expect(chips()[0].dataset.active).toBe("false");
+		expect(chips()[0].tabIndex).toBe(-1);
+		chips()[0].click();
+		expect(onPick).not.toHaveBeenCalled();
+	});
+});
+
+describe("TaskBar", () => {
+	const none: TaskActions = {
+		create: false,
+		addTo: null,
+		release: null,
+		prompt: null,
+	};
+	const calls = {
+		onCreate: vi.fn(),
+		onAdd: vi.fn(),
+		onRelease: vi.fn(),
+		onPrompt: vi.fn(),
+	};
+	const mount = (actions: Partial<TaskActions>) =>
+		act(() =>
+			render(<TaskBar actions={{ ...none, ...actions }} {...calls} />, root),
+		);
+	const labels = () =>
+		[...root.querySelectorAll("button")].map((b) => b.textContent);
+	const press = (label: string) =>
+		[...root.querySelectorAll("button")]
+			.find((b) => b.textContent === label)
+			?.click();
+
+	test("is not there when there is nothing to do", () => {
+		mount({});
+		expect(root.childElementCount).toBe(0);
+	});
+
+	test("offers a new task for loose elements", () => {
+		mount({ create: true });
+		expect(labels()).toEqual(["Nowe zadanie"]);
+		press("Nowe zadanie");
+		expect(calls.onCreate).toHaveBeenCalled();
+	});
+
+	test("offers to add to the task that is in the selection", () => {
+		mount({ addTo: { id: "b", number: 2 } });
+		expect(labels()).toEqual(["Dodaj do zadania 2"]);
+		press("Dodaj do zadania 2");
+		expect(calls.onAdd).toHaveBeenCalled();
+	});
+
+	test("marks a part of a task as the prompt, or takes it out", () => {
+		mount({ release: "remove", prompt: true });
+		expect(labels()).toEqual(["To polecenie", "Wyjmij z zadania"]);
+		press("To polecenie");
+		expect(calls.onPrompt).toHaveBeenCalledWith(true);
+		press("Wyjmij z zadania");
+		expect(calls.onRelease).toHaveBeenCalled();
+		mount({ release: "remove", prompt: false });
+		press("To nie polecenie");
+		expect(calls.onPrompt).toHaveBeenCalledWith(false);
+	});
+
+	test("a whole task is ungrouped", () => {
+		mount({ release: "dissolve" });
+		expect(labels()).toEqual(["Rozgrupuj"]);
+	});
+});
