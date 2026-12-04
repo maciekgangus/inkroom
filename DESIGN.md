@@ -285,6 +285,9 @@ A container island at the right edge (a sheet from below on a phone), frosted li
 - **Its button** on the top bar is a tool button: pressed while the chat is open, a breathing graphite bar under the icon while the model works, an ink dot when an answer waits unseen.
 - **Cutting a rectangle** for the chat dims the board outside the frame as under a dialog (40% black), the frame in indigo (it is the chosen area), with a frosted hint island and "Anuluj" at the bottom.
 
+### Formula preview (R-103)
+While the caret stands in a formula of a board text, a small island under the field shows it set as the board will draw it, in the ink of the text: frosted like the text toolbar, 12px corners, one Island shadow, rising 6px in 180ms (no motion under reduced motion). It never takes the pointer. A formula that cannot be set shows a muted line saying why ("Brakuje nawiasu }"), never red.
+
 ### Minimap
 An island with a Sheet Hover canvas inside (14px corners) showing all strokes in miniature and the visible area as a Nib Indigo frame with a soft indigo fill.
 

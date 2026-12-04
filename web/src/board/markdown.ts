@@ -280,3 +280,92 @@ export function isPlain(blocks: MdBlock[]): boolean {
 export function plainText(blocks: MdBlock[]): string {
 	return blocks.map((b) => b.runs.map((r) => r.text).join("")).join("\n");
 }
+
+/** A formula found in the source; `open` while its closing $ is not written yet. */
+export interface FormulaAt {
+	tex: string;
+	display: boolean;
+	open?: boolean;
+}
+
+/**
+ * The formula the caret stands in, read by the same rules as parseMarkdown, for the live preview
+ * next to the editor (R-103). A formula still being written runs to the end of its line.
+ */
+export function formulaAt(text: string, caret: number): FormulaAt | null {
+	const lines = text.split("\n");
+	let start = 0;
+	for (let i = 0; i < lines.length; i++) {
+		const line = lines[i];
+		const end = start + line.length;
+		// A block between lines of $$: the caret anywhere from the opening line to the closing one.
+		if (line.trim() === "$$" && !DISPLAY.test(line)) {
+			const close = lines.findIndex((l, j) => j > i && l.trim() === "$$");
+			const last = close < 0 ? lines.length - 1 : close;
+			const blockEnd =
+				lines.slice(0, last + 1).reduce((n, l) => n + l.length + 1, 0) - 1;
+			if (caret > end && caret <= blockEnd) {
+				const tex = lines
+					.slice(i + 1, close < 0 ? undefined : close)
+					.join("\n")
+					.trim();
+				if (!tex) return null;
+				return close < 0
+					? { tex, display: true, open: true }
+					: { tex, display: true };
+			}
+			if (close < 0) return null;
+			start = blockEnd + 1;
+			i = last;
+			continue;
+		}
+		if (caret >= start && caret <= end) return inLine(line, caret - start);
+		start = end + 1;
+	}
+	return null;
+}
+
+function inLine(line: string, caret: number): FormulaAt | null {
+	const one = DISPLAY.exec(line);
+	if (one && !one[1].includes("$$")) {
+		const from = line.indexOf("$$") + 2;
+		const to = line.lastIndexOf("$$");
+		return caret >= from && caret <= to
+			? { tex: one[1].trim(), display: true }
+			: null;
+	}
+	let i = 0;
+	while (i < line.length) {
+		const c = line[i];
+		if (c === "\\" && i + 1 < line.length && ESCAPABLE.includes(line[i + 1])) {
+			i += 2;
+			continue;
+		}
+		if (c === "`") {
+			const end = line.indexOf("`", i + 1);
+			if (end > i + 1) {
+				i = end + 1;
+				continue;
+			}
+		}
+		if (c === "$") {
+			const double = line[i + 1] === "$";
+			const open = i + (double ? 2 : 1);
+			const opens = double || !isSpace(line[open]);
+			const close = opens ? findMathClose(line, open, double) : -1;
+			if (close > open) {
+				if (caret >= open && caret <= close)
+					return { tex: line.slice(open, close), display: double };
+				i = close + (double ? 2 : 1);
+				continue;
+			}
+			// Not closed: a formula being written, unless it is money ($5) or a lone sign.
+			if (opens && caret >= open && !/[0-9]/.test(line[open] ?? "")) {
+				const tex = line.slice(open).trim();
+				return tex ? { tex, display: double, open: true } : null;
+			}
+		}
+		i++;
+	}
+	return null;
+}

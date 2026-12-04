@@ -4819,6 +4819,47 @@ dialog.shortcuts-dialog::backdrop {
 }
 
 /* The toolbar over a text being typed, laid out like a word processor's (R-101) */
+/* The formula under the caret, set live under the text field (R-103): a small frosted island,
+   the ink as the text has it, rising like a toast. Never takes the pointer from the board. */
+.math-preview {
+	position: fixed;
+	z-index: 3;
+	box-sizing: border-box;
+	max-width: calc(100vw - 16px);
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	background: color-mix(in srgb, var(--surface) 92%, transparent);
+	-webkit-backdrop-filter: blur(12px);
+	backdrop-filter: blur(12px);
+	box-shadow: var(--shadow);
+	pointer-events: none;
+	animation: math-preview-rise 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.math-preview canvas {
+	/* not the board's canvas: in the flow, its size set by the formula */
+	position: static;
+	inset: auto;
+	display: block;
+	touch-action: auto;
+}
+.math-preview-note {
+	display: block;
+	padding: 8px 12px;
+	color: var(--muted);
+	font-size: 13px;
+}
+@keyframes math-preview-rise {
+	from {
+		opacity: 0;
+		translate: 0 6px;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.math-preview {
+		animation: none;
+	}
+}
+
 .text-toolbar {
 	position: fixed;
 	z-index: 3;

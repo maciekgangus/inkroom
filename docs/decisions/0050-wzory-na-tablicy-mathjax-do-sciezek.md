@@ -26,5 +26,5 @@ Opcja 2. `web/src/board/math-engine.ts` (MathJax 3.2.2, `mathjax-full`, dokładn
 ## Konsekwencje
 - Wzór jest wektorem, więc nie potrzeba pamięci podręcznej bitmap ani budżetu pamięci według koloru i skali, o którym mówiło R-103; pamiętamy tylko kształty według źródła.
 - Pierwszy wzór na tablicy kosztuje pobranie ok. 570 kB (gzip); tablica bez wzorów nic nie płaci.
-- W edytorze tekstu widać źródło wzoru; podglądu na żywo obok edytora jeszcze nie ma (wzór widać po zatwierdzeniu tekstu).
+- W edytorze tekstu widać źródło wzoru, a pod polem podgląd wzoru, w którym stoi kursor (`web/src/math-preview.tsx`, wzór pod kursorem znajduje `formulaAt` z `markdown.ts` według tych samych reguł co parser). Podgląd rysuje ten sam silnik i ten sam `drawMath` co tablica, więc wygląda jak wynik; wzorowi jeszcze niedomkniętemu dopisuje brakujące `}` tylko na potrzeby składu, a błędy MathJax (po angielsku) tłumaczy na kilka polskich komunikatów.
 - Serwer i baza bez zmian; starsi klienci pokażą źródło wzoru jako zwykły tekst.
