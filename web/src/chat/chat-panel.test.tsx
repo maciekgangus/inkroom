@@ -108,7 +108,7 @@ describe("ChatPanel (R-145)", () => {
 		const place = { x: 1, y: 2, w: 30, h: 40, task: "t" };
 		await show(() => ({ image: "data:image/png;base64,AA==", place }));
 		await click("Zaznaczenie");
-		// Where the picture was taken goes with it, for marks on the work (R-154).
+		// Where the picture was taken goes with it, for marks on the work (R-157).
 		expect(api.newThread).toHaveBeenCalledWith(
 			"b",
 			"data:image/png;base64,AA==",
@@ -569,7 +569,7 @@ describe("ChatPanel (R-145)", () => {
 		expect(button("Na tablicę")).toBeUndefined();
 	});
 
-	describe("drawings in an answer (R-154)", () => {
+	describe("drawings in an answer (R-157)", () => {
 		const plot =
 			'```inkroom\n{"type":"plot","x":[-1,5],"y":[-2,4],"fns":[{"f":"x^2"},{"f":"bad("}]}\n```';
 		const answer = (text: string, status: "done" | "pending" = "done") => ({

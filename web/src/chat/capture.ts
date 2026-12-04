@@ -27,7 +27,7 @@ function picture(
 const meets = (a: Rect, b: Rect) =>
 	a.minX <= b.maxX && b.minX <= a.maxX && a.minY <= b.maxY && b.minY <= a.maxY;
 
-/** A region of the board, with where it is and what it shows (R-154). */
+/** A region of the board, with where it is and what it shows (R-157). */
 export function captureRegion(
 	strokes: Stroke[],
 	region: Rect,

@@ -1,5 +1,5 @@
 /**
- * Drawings in an answer of the AI chat (R-154, ADR 0053): the model writes them as ```inkroom
+ * Drawings in an answer of the AI chat (R-157, ADR 0054): the model writes them as ```inkroom
  * blocks of JSON between its Markdown. This reads them as untrusted data: every part is rebuilt
  * from known fields with limits, a bad part is dropped (and counted), never run.
  */

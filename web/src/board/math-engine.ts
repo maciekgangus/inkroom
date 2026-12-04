@@ -29,7 +29,7 @@ const SCALE = 1.21;
 const adaptor = liteAdaptor();
 RegisterHTMLHandler(adaptor);
 // base and ams: fractions, roots, sums and integrals, matrices, systems of equations; color,
-// cancel and enclose: marks inside a formula (R-154). No package that defines macros or loads
+// cancel and enclose: marks inside a formula (R-157). No package that defines macros or loads
 // anything; an unknown command is shown as wrong, not run.
 const doc = mathjax.document("", {
 	InputJax: new TeX({

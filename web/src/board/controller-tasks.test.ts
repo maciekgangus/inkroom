@@ -551,7 +551,7 @@ describe("the background of a task (R-152)", () => {
 	});
 });
 
-describe("an AI answer put on the board (R-154)", () => {
+describe("an AI answer put on the board (R-157)", () => {
 	const el = { color: "#111", size: 2, kind: "rect" as const };
 	const answer = [
 		{ ...el, task: "ai", points: [pt(0, 0), pt(100, 50)] },

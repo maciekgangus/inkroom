@@ -1,7 +1,7 @@
 /**
  * A formula of x written by hand (R-155): `x^3 - 3x + 1`, `2sin(x)`, `|x| - 1`, `1/(x - 1)`.
  * Parsed by hand into a tree; nothing is ever run as code, so a formula from the clipboard or
- * from the AI (R-154) can only be a curve or a refusal.
+ * from the AI (R-157) can only be a curve or a refusal.
  */
 
 /** The longest formula accepted, in characters. */

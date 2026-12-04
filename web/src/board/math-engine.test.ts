@@ -37,7 +37,7 @@ describe("setting a formula (R-103)", () => {
 		);
 	});
 
-	test("marks inside a formula: cancel, enclose, colour, underline, box, brace (R-154)", () => {
+	test("marks inside a formula: cancel, enclose, colour, underline, box, brace (R-157)", () => {
 		for (const tex of [
 			"\\cancel{x}",
 			"\\enclose{circle}{x+1}",

@@ -300,7 +300,7 @@ func (s *Store) SetAIEnabled(boardID string, userID int64) error {
 // AIThread is one task discussed with the model. Image is the picture of the selection.
 type AIThread struct {
 	ID, BoardID, Status, Author, Task, Error, Mime string
-	// Place is where the picture was taken on the board, as the client sent it (R-154).
+	// Place is where the picture was taken on the board, as the client sent it (R-157).
 	Place     string
 	Image     []byte
 	CreatedAt time.Time

@@ -1,4 +1,4 @@
-# 0053. Asystent AI rysuje na tablicy: scena w odpowiedzi, wstawiana jako zadanie
+# 0054. Asystent AI rysuje na tablicy: scena w odpowiedzi, wstawiana jako zadanie
 
 - Status: accepted
 - Data: 2026-12-04
@@ -9,7 +9,7 @@ jako jedno pole tekstowe. Na korepetycjach z matematyki to za mało: odpowiedź 
 funkcji z zaznaczonymi miejscami zerowymi, rysunku geometrycznego z opisem boków i kątów, strzałek,
 podkreśleń i zakreśleń, a przy „Sprawdź rozwiązanie” najlepiej kółka wokół pierwszego błędu
 w piśmie ucznia. Takie rzeczy mają powstawać jako zwykłe obiekty tablicy, które prowadzący
-przesunie, zmieni i cofnie jak własne (R-154).
+przesunie, zmieni i cofnie jak własne (R-157).
 
 Tablica ma już zadania (R-150, ADR 0051): pole `task` na elementach, numer zadania, zaznaczanie,
 przesuwanie i skalowanie całości, tło-kartę (R-152, ADR 0052). Wklejenie przez `pasteSource`
@@ -18,8 +18,8 @@ stawia elementy wokół podanego punktu i nadaje każdemu wklejonemu zadaniu now
 pytano, wynika z zaznaczenia w chwili pytania (niżej).
 
 Ograniczenia:
-- ADR 0049: treść obrazka i wiadomości to dane, nie polecenia; model nie dostaje narzędzi, które
-  coś robią. Z czatu korzysta każdy z prawem rysowania, a pytanie kosztuje kredyty (R-148).
+- ADR 0049: treść obrazka i wiadomości to dane, nie polecenia. Jedyne narzędzie modelu to
+  obliczenia w zamkniętym kontenerze Pythona (R-154, ADR 0053): niczego nie zmienia na tablicy. Z czatu korzysta każdy z prawem rysowania, a pytanie kosztuje kredyty (R-148).
 - Model nie umie układać rzeczy we współrzędnych tablicy: nie wie, co już na niej jest, ani jak
   duży wyjdzie złożony wzór.
 - Działać ma z obydwoma modelami („Normal” i „Pro”, R-147), przez API zgodne z OpenAI, ze
@@ -29,8 +29,8 @@ Ograniczenia:
 
 ## Rozważane opcje
 1. **Narzędzia modelu (function calling), np. `add_plot`, `add_arrow`, wykonywane od razu.**
-   Wady: łamie zasadę „model nie ma narzędzi” (polecenie wstrzyknięte z obrazka rysuje bez
-   człowieka), każda tura narzędzi to kolejne wywołanie i rachunek, obsługa narzędzi ze
+   Wady: narzędzie zmieniałoby tablicę bez człowieka (polecenie wstrzyknięte z obrazka rysuje
+   samo), każda tura narzędzi to kolejne wywołanie i rachunek (już teraz płacimy za tury obliczeń), obsługa narzędzi ze
    strumieniowaniem różni się między modelami za OpenRouterem, a model i tak musiałby podawać
    współrzędne tablicy.
 2. **SVG w odpowiedzi, zamieniane na obiekty.** Modele dobrze piszą SVG, ale format jest ogromny do
@@ -168,7 +168,7 @@ i znaki przy „Sprawdź rozwiązanie”, dołączane do zadania ucznia:
 - Klient sprzed R-155 i R-156 pokaże linię bez grota, a funkcję o nieznanym rodzaju pominie, do
   odświeżenia strony (baner R-099).
 - Trafność znaków na zadaniu zależy od tego, jak model lokalizuje rzeczy na obrazku. Przed uznaniem
-  R-154 za gotowe mierzymy na 15–20 zadaniach (te same co w ADR 0049), jaki odsetek scen przechodzi
+  R-157 za gotowe mierzymy na 15–20 zadaniach (te same co w ADR 0049), jaki odsetek scen przechodzi
   walidację bez strat i jak często kółko obejmuje właściwe miejsce, osobno dla „Normal” i „Pro”.
 - Później, osobno: rysunek wstawiany „na żywo” kreska po kresce (warstwa na żywo z R-141), tabele
   (np. znaków pochodnej) i ten sam opis sceny podany modelowi jako schemat narzędzia, jeśli któryś

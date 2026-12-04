@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { parseScene, splitAnswer } from "./scene";
 
-describe("splitAnswer: text and drawings in an answer (R-154)", () => {
+describe("splitAnswer: text and drawings in an answer (R-157)", () => {
 	test("an answer without drawings is one text", () => {
 		expect(splitAnswer("Wynik to $x=2$.")).toEqual([
 			{ t: "text", md: "Wynik to $x=2$." },

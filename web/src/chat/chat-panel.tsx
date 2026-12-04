@@ -42,7 +42,7 @@ export interface ChatPanelProps {
 	capture: () => Shot | null;
 	subscribe: (on: (e: ChatEvent) => void) => () => void;
 	onClose: () => void;
-	/** Puts an answer, or a drawing of it, on the board (R-154). */
+	/** Puts an answer, or a drawing of it, on the board (R-157). */
 	onInsert: (parts: AnswerPart[], place?: Place) => void;
 	/** Hands the board over to cut a rectangle out of it. */
 	onCrop: () => void;

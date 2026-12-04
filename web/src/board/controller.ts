@@ -1225,7 +1225,7 @@ export class Controller {
 	}
 
 	/**
-	 * Puts an AI answer on the board (R-154): its elements as one new task centred at `at`, and
+	 * Puts an AI answer on the board (R-157): its elements as one new task centred at `at`, and
 	 * the marks as they are (they carry the task they join), in one undo step. The answer is
 	 * selected, so it can be moved at once.
 	 */

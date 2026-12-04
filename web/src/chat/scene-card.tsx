@@ -86,7 +86,7 @@ async function thumbnail(src: string, picture: string): Promise<string | null> {
 }
 
 /**
- * A drawing of an answer in the chat (R-154): its picture and "Na tablicę" for it alone, what was
+ * A drawing of an answer in the chat (R-157): its picture and "Na tablicę" for it alone, what was
  * left out of it, or that it could not be read, with its source.
  */
 export function SceneCard({

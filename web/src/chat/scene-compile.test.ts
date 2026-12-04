@@ -25,7 +25,7 @@ const compile = (md: string, ctx = {}) => compileAnswer(splitAnswer(md), ctx);
 const asStroke = (el: object) =>
 	({ id: "s", authorId: "a", z: 0, ...el }) as Stroke;
 
-describe("compileAnswer: an answer becomes one task (R-154)", () => {
+describe("compileAnswer: an answer becomes one task (R-157)", () => {
 	test("a plain answer is one text in the column, in ink", () => {
 		const out = compile("Wynik: $x=2$");
 		expect(out.task).toHaveLength(1);

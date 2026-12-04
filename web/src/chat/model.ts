@@ -29,7 +29,7 @@ export interface Thread {
 	author: string;
 	task: string;
 	error?: string;
-	/** Where its picture was taken on the board, for marks on the work (R-154). */
+	/** Where its picture was taken on the board, for marks on the work (R-157). */
 	place?: Place;
 	messages: Message[];
 }

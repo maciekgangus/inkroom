@@ -593,7 +593,7 @@
 		display: none;
 	}
 }
-/* A drawing of an answer (R-154): its picture on the board's white, and a button for it alone. */
+/* A drawing of an answer (R-157): its picture on the board's white, and a button for it alone. */
 .chat-drawing {
 	display: flex;
 	flex-direction: column;
