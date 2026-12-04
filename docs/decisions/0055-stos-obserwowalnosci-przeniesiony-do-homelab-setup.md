@@ -1,4 +1,4 @@
-# 0034. Stos obserwowalności przeniesiony do repo homelab-setup
+# 0055. Stos obserwowalności przeniesiony do repo homelab-setup
 
 - Status: accepted
 - Data: 2026-11-28
