@@ -24,7 +24,7 @@ var (
 	chatPrompt = strings.TrimSpace(chatPromptFile)
 	// promptVersion tells apart answers given under different wording, for comparing them.
 	promptVersion = func() string {
-		sum := sha256.Sum256([]byte(readPrompt + "\x00" + chatPrompt))
+		sum := sha256.Sum256([]byte(readPrompt + "\x00" + chatPrompt + "\x00" + calcPrompt))
 		return hex.EncodeToString(sum[:4])
 	}()
 )

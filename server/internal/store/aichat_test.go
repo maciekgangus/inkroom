@@ -160,7 +160,7 @@ func TestAIThreadsAndSpendOutliveNothingAndEverything(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.FinishAIMessage(mid, "", "odpowiedź", ""); err != nil {
+	if err := s.FinishAIMessage(mid, "", "odpowiedź", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	th, err := s.AIThread("b1", "t1")
@@ -316,5 +316,65 @@ func TestAICreditsOfADeletedAccountDoNotPassToTheNextOne(t *testing.T) {
 	// the month budget still counts what the deleted account spent
 	if _, err := s.ReserveAICall(AICall{Board: "b2", Person: "x", IP: "y", Cost: 1_000_000 - 2999}, l, aiT0); limitOf(t, err) != "budget" {
 		t.Fatalf("spend vanished with the account: %v", err)
+	}
+}
+
+// A calculation round (R-154) adds its worst cost to the call already reserved: the credits and
+// the month budget are checked again, the counting limits are not.
+func TestAICallIsExtendedForAnotherRound(t *testing.T) {
+	s := open(t)
+	u, err := s.CreateUser("r@example.com", "hash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GrantAICredits(u.ID, 10, aiT0); err != nil {
+		t.Fatal(err)
+	}
+	l := AILimits{PerPersonDay: 1, PerBoardDay: 1, PerDay: 1, MinGap: time.Hour, MonthBudget: 20000}
+	id, err := s.ReserveAICall(AICall{Board: "b", Person: "u", IP: "i", Cost: 4000, Payer: u.ID}, l, aiT0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ExtendAICall(id, 3000, l, aiT0); err != nil {
+		t.Fatalf("a round within the credits: %v", err)
+	}
+	if bal, _ := s.AIBalance(u.ID); bal != 3000 {
+		t.Fatalf("balance while running = %d", bal)
+	}
+	if err := s.ExtendAICall(id, 3001, l, aiT0); limitOf(t, err) != "credits" {
+		t.Fatalf("a round above the balance passed: %v", err)
+	}
+	l.MonthBudget = 9500
+	if err := s.ExtendAICall(id, 2600, l, aiT0); limitOf(t, err) != "budget" {
+		t.Fatalf("a round above the budget passed: %v", err)
+	}
+	if err := s.SettleAICall(id, 5000, 1, 1); err != nil {
+		t.Fatal(err)
+	}
+	if bal, _ := s.AIBalance(u.ID); bal != 5000 {
+		t.Fatalf("balance after settling = %d", bal)
+	}
+}
+
+func TestAIAnswerKeepsItsCalculations(t *testing.T) {
+	s := open(t)
+	u := user(t, s, "k@example.com")
+	if _, err := s.CreateBoard("b1", u.ID, "B"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateAIThread(AIThread{ID: "t1", BoardID: "b1", Status: AIThreadReady, CreatedAt: aiT0}, 5); err != nil {
+		t.Fatal(err)
+	}
+	mid, err := s.AddAIExchange("t1", "solve", "Ola", "", aiT0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	calc := `[{"code":"print(1+1)","output":"2\n"}]`
+	if err := s.FinishAIMessage(mid, "", "Wynik: 2", calc, ""); err != nil {
+		t.Fatal(err)
+	}
+	th, err := s.AIThread("b1", "t1")
+	if err != nil || th.Messages[1].Calc != calc || th.Messages[0].Calc != "" {
+		t.Fatalf("%+v %v", th.Messages, err)
 	}
 }

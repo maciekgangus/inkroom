@@ -82,3 +82,47 @@ func TestClaudeModelsAskForPromptCaching(t *testing.T) {
 		}
 	}
 }
+
+// A model that asks for a calculation (R-154): the tool goes in the body, the call comes back in
+// pieces across chunks, and the next round carries the call and its result.
+func TestOpenAIToolCalls(t *testing.T) {
+	var got map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Policzę.\"}}]}\n\n"+
+			"data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"type\":\"function\",\"function\":{\"name\":\"calc\",\"arguments\":\"{\\\"code\\\": \\\"print(\"}}]}}]}\n\n"+
+			"data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"1+1)\\\"}\"}}]}}]}\n\n"+
+			"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":2}}\n\n"+
+			"data: [DONE]\n\n")
+	}))
+	defer srv.Close()
+	p := &OpenAI{BaseURL: srv.URL, Model: "m"}
+	tool := Tool{Name: "calc", Description: "liczy", Params: map[string]any{"type": "object"}}
+	req := Request{System: "s", MaxTokens: 50, Tools: []Tool{tool}, Messages: []Message{{Role: "user", Text: "ile?"}}}
+	u, err := p.Stream(context.Background(), req, func(string) {})
+	if err != nil || len(u.Calls) != 1 || u.Calls[0] != (ToolCall{ID: "c1", Name: "calc", Args: `{"code": "print(1+1)"}`}) {
+		t.Fatalf("%+v %v", u, err)
+	}
+	body, _ := json.Marshal(got)
+	if !strings.Contains(string(body), `"tools":[{"function":{"description":"liczy","name":"calc","parameters":{"type":"object"}},"type":"function"}]`) || got["tool_choice"] != nil {
+		t.Fatalf("tools: %s", body)
+	}
+	// The next round: the call and its result, and no more calculations allowed.
+	req.Messages = append(req.Messages,
+		Message{Role: "assistant", Calls: u.Calls},
+		Message{Role: "tool", CallID: "c1", Text: "2\n"})
+	req.NoTools = true
+	if _, err := p.Stream(context.Background(), req, func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	body, _ = json.Marshal(got)
+	for _, want := range []string{
+		`{"content":null,"role":"assistant","tool_calls":[{"function":{"arguments":"{\"code\": \"print(1+1)\"}","name":"calc"},"id":"c1","type":"function"}]}`,
+		`{"content":"2\n","role":"tool","tool_call_id":"c1"}`,
+		`"tool_choice":"none"`,
+	} {
+		if !strings.Contains(string(body), want) {
+			t.Fatalf("no %s in %s", want, body)
+		}
+	}
+}

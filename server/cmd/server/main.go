@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/maciekgangus/inkroom/server/internal/calc"
 	"github.com/maciekgangus/inkroom/server/internal/logx"
 	"github.com/maciekgangus/inkroom/server/internal/mail"
 	"github.com/maciekgangus/inkroom/server/internal/metrics"
@@ -104,6 +105,11 @@ func main() {
 	a.configureBetterAI(betterFromEnv(os.Getenv, aiCfg))
 	if a.chat.model == nil {
 		slog.Warn("AI_API_KEY is not set: the AI chat is off")
+	}
+	if sock := os.Getenv("CALC_SOCKET"); sock != "" {
+		a.configureCalc(calc.New(sock))
+	} else if a.chat.model != nil {
+		slog.Warn("CALC_SOCKET is not set: the AI chat calculates without Python")
 	}
 	seedDevUser(a)
 	a.auth.TrustProxyHeaders = os.Getenv("TRUST_PROXY_HEADERS") == "1"

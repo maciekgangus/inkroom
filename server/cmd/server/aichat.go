@@ -45,7 +45,8 @@ const (
 	// maxAnswerBytes stops an endpoint that ignores max_tokens.
 	maxAnswerBytes = 48 << 10
 
-	chatCallTimeout = 90 * time.Second
+	// chatCallTimeout covers a whole answer, calculation rounds included (R-154).
+	chatCallTimeout = 180 * time.Second
 	deltaEvery      = 150 * time.Millisecond
 )
 
@@ -139,6 +140,7 @@ func betterFromEnv(getenv func(string) string, cfg aiConfig) llm.Provider {
 type aiChat struct {
 	model  llm.Provider // nil: the chat is off
 	better llm.Provider // nil: no choice of model
+	calc   calcRunner   // nil: the model calculates on its own (R-154)
 	cfg    aiConfig
 	log    *slog.Logger
 	ctx    context.Context
@@ -191,6 +193,8 @@ type chatMessageJSON struct {
 	Text   string `json:"text"`
 	Status string `json:"status"`
 	Error  string `json:"error,omitempty"`
+	// Calc is the calculations behind an answer (R-154).
+	Calc json.RawMessage `json:"calc,omitempty"`
 }
 
 type chatThreadJSON struct {
@@ -205,7 +209,11 @@ type chatThreadJSON struct {
 func threadJSON(t store.AIThread) chatThreadJSON {
 	out := chatThreadJSON{ID: t.ID, Status: t.Status, Author: t.Author, Task: t.Task, Error: t.Error, Messages: []chatMessageJSON{}}
 	for _, m := range t.Messages {
-		out.Messages = append(out.Messages, chatMessageJSON{m.ID, m.Role, m.Mode, m.Author, m.Text, m.Status, m.Err})
+		msg := chatMessageJSON{m.ID, m.Role, m.Mode, m.Author, m.Text, m.Status, m.Err, nil}
+		if m.Calc != "" {
+			msg.Calc = json.RawMessage(m.Calc)
+		}
+		out.Messages = append(out.Messages, msg)
 	}
 	return out
 }
@@ -437,6 +445,21 @@ func limitMessage(e *store.AILimitError, better bool) string {
 	return "Wyczerpany miesięczny budżet czatu AI. Wróci pierwszego dnia miesiąca"
 }
 
+// worstCost is the most a request can cost: its text and pictures in, its longest answer out.
+func worstCost(m chatModel, req llm.Request) int64 {
+	in := len(req.System) / 2
+	for _, msg := range req.Messages {
+		in += len(msg.Text) / 2
+		for _, c := range msg.Calls {
+			in += len(c.Args) / 2
+		}
+		if msg.Image != nil {
+			in += imageTokens
+		}
+	}
+	return int64(math.Ceil(float64(in)*m.priceIn + float64(req.MaxTokens)*m.priceOut))
+}
+
 // reserve books a call against every limit before anything is sent; when a limit refuses it,
 // it has already answered.
 func (a *app) reserve(w http.ResponseWriter, r *http.Request, boardID string, c chatCaller, m chatModel, req llm.Request) (int64, bool) {
@@ -444,15 +467,7 @@ func (a *app) reserve(w http.ResponseWriter, r *http.Request, boardID string, c 
 		writeError(w, http.StatusUnauthorized, "Zaloguj się, żeby pytać AI: pytania są płatne kredytami z konta")
 		return 0, false
 	}
-	in := len(req.System) / 2
-	for _, msg := range req.Messages {
-		in += len(msg.Text) / 2
-		if msg.Image != nil {
-			in += imageTokens
-		}
-	}
-	worst := int64(math.Ceil(float64(in)*m.priceIn + float64(req.MaxTokens)*m.priceOut))
-	id, err := a.st.ReserveAICall(store.AICall{Board: boardID, Person: c.person, IP: a.auth.ClientIP(r), Cost: worst, Better: m.better, Payer: c.user.ID}, a.chat.cfg.limits, time.Now())
+	id, err := a.st.ReserveAICall(store.AICall{Board: boardID, Person: c.person, IP: a.auth.ClientIP(r), Cost: worstCost(m, req), Better: m.better, Payer: c.user.ID}, a.chat.cfg.limits, time.Now())
 	var le *store.AILimitError
 	if errors.As(err, &le) {
 		writeError(w, http.StatusTooManyRequests, limitMessage(le, m.better))
@@ -466,13 +481,15 @@ func (a *app) reserve(w http.ResponseWriter, r *http.Request, boardID string, c 
 }
 
 // ask sends a reserved call to the model, streams the answer to the board and settles the cost.
-// It returns the answer without its style tag, the style the model picked for a free question
-// (R-151), and a message for people ("" on success).
-func (a *app) ask(boardID, threadID string, messageID, callID int64, m chatModel, req llm.Request, mode string) (string, string, string) {
+// When the model asks for calculations (R-154) it runs them and asks again, each round reserved
+// on the same call first. It returns the answer without its style tag, the style the model picked
+// for a free question (R-151), the calculations as JSON and a message for people ("" on success).
+func (a *app) ask(boardID, threadID string, messageID, callID int64, m chatModel, req llm.Request, mode string) (string, string, string, string) {
 	ctx, cancel := context.WithTimeout(a.chat.ctx, chatCallTimeout)
 	defer cancel()
-	var text, pending strings.Builder
+	var text, pending, round strings.Builder
 	var tag styleTag
+	var runs calcRuns
 	sent := time.Now()
 	flush := func() {
 		if pending.Len() == 0 {
@@ -482,29 +499,73 @@ func (a *app) ask(boardID, threadID string, messageID, callID int64, m chatModel
 		pending.Reset()
 		sent = time.Now()
 	}
-	usage, err := m.Stream(ctx, req, func(d string) {
-		if text.Len() >= maxAnswerBytes {
-			cancel()
-			return
-		}
-		d = tag.feed(d)
+	show := func(d string) {
 		text.WriteString(d)
 		pending.WriteString(d)
-		if time.Since(sent) >= deltaEvery {
-			flush()
+	}
+	calculating := func(on bool) {
+		a.chatBroadcast(boardID, map[string]any{"t": "chat_calc", "threadId": threadID, "messageId": messageID, "running": on})
+	}
+	var cost float64
+	known, rounds := true, 0
+	var in, out int
+	var err error
+	note := ""
+	for {
+		round.Reset()
+		var usage llm.Usage
+		usage, err = m.Stream(ctx, req, func(d string) {
+			if text.Len() >= maxAnswerBytes {
+				cancel()
+				return
+			}
+			round.WriteString(d)
+			// The words before a round's calculations and those after them are two paragraphs.
+			if rounds > 0 && round.Len() == len(d) && text.Len() > 0 && !strings.HasSuffix(text.String(), "\n") {
+				show("\n\n")
+			}
+			show(tag.feed(d))
+			if time.Since(sent) >= deltaEvery {
+				flush()
+			}
+		})
+		rounds++
+		in, out = in+usage.In, out+usage.Out
+		switch {
+		case !usage.Known:
+			known = false
+		case usage.CostUSD < 0:
+			cost += float64(usage.In)*m.priceIn + float64(usage.Out)*m.priceOut
+		default:
+			cost += usage.CostUSD * 1e6
 		}
-	})
-	rest := tag.rest()
+		if err != nil || len(usage.Calls) == 0 || a.chat.calc == nil || req.NoTools {
+			break
+		}
+		show(tag.rest())
+		flush()
+		calculating(true)
+		answers := runs.run(ctx, a.chat.calc, usage.Calls)
+		calculating(false)
+		req.Messages = append(req.Messages, llm.Message{Role: "assistant", Text: round.String(), Calls: usage.Calls})
+		req.Messages = append(req.Messages, answers...)
+		req.NoTools = len(runs.steps) >= maxCalcRuns
+		var le *store.AILimitError
+		if lerr := a.st.ExtendAICall(callID, worstCost(m, req), a.chat.cfg.limits, time.Now()); errors.As(lerr, &le) {
+			note = "\n\n_Zabrakło kredytów albo budżetu na dalsze obliczenia, więc odpowiedź jest niepełna._"
+			break
+		} else if lerr != nil {
+			err = lerr
+			break
+		}
+	}
+	rest := tag.rest() + note
 	text.WriteString(rest)
 	pending.WriteString(rest)
 	flush()
 	// Without a figure from the provider the reservation stays as the cost.
-	if usage.Known {
-		cost := usage.CostUSD * 1e6
-		if usage.CostUSD < 0 {
-			cost = float64(usage.In)*m.priceIn + float64(usage.Out)*m.priceOut
-		}
-		if serr := a.st.SettleAICall(callID, int64(math.Ceil(cost)), usage.In, usage.Out); serr != nil {
+	if known {
+		if serr := a.st.SettleAICall(callID, int64(math.Ceil(cost)), in, out); serr != nil {
 			a.chat.log.Error("settling an ai call", "err", serr)
 		}
 	} else if serr := a.st.EndAICall(callID); serr != nil {
@@ -514,14 +575,16 @@ func (a *app) ask(boardID, threadID string, messageID, callID int64, m chatModel
 	if mode == askMode && tag.style != "" {
 		style = tag.style
 	}
-	// What was asked stays out of the log: only how, so wordings can be compared (R-151).
+	// What was asked stays out of the log: only how, so wordings can be compared (R-151); the
+	// calculations by their number, time and failures, never their code (R-154).
 	a.chat.log.Info("ai call", "board", logx.Ref(boardID), "mode", mode, "style", style,
-		"prompts", promptVersion, "better", m.better, "in", usage.In, "out", usage.Out)
+		"prompts", promptVersion, "better", m.better, "in", in, "out", out, "rounds", rounds,
+		"calc_runs", len(runs.steps), "calc_ms", runs.took.Milliseconds(), "calc_failed", runs.failed)
 	if err == nil && strings.TrimSpace(text.String()) != "" {
-		return text.String(), style, ""
+		return text.String(), style, runs.json(), ""
 	}
 	a.chat.log.Warn("ai call failed", "board", logx.Ref(boardID), "err", err)
-	return text.String(), style, "Model nie odpowiedział. Spróbuj ponownie za chwilę"
+	return text.String(), style, runs.json(), "Model nie odpowiedział. Spróbuj ponownie za chwilę"
 }
 
 func (a *app) background(f func()) {
@@ -572,7 +635,7 @@ func (a *app) newThread(w http.ResponseWriter, r *http.Request) {
 	}
 	a.chatChanged(b.ID, t.ID)
 	a.background(func() {
-		text, _, problem := a.ask(b.ID, t.ID, 0, callID, m, req, "read")
+		text, _, _, problem := a.ask(b.ID, t.ID, 0, callID, m, req, "read")
 		if err := a.st.SetAIThread(t.ID, store.AIThreadDraft, truncateRunes(text, maxChatTask), problem); err != nil {
 			a.chat.log.Error("saving a transcription", "err", err)
 		}
@@ -672,7 +735,7 @@ func (a *app) askThread(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "Ten wątek jest już długi. Zaznacz fragment i zacznij nowy")
 		return
 	}
-	req := conversation(t, body.Mode, text)
+	req := a.withCalc(conversation(t, body.Mode, text))
 	m := a.chat.pick(body.Better)
 	callID, ok := a.reserve(w, r, b.ID, c, m, req)
 	if !ok {
@@ -686,8 +749,8 @@ func (a *app) askThread(w http.ResponseWriter, r *http.Request) {
 	}
 	a.chatChanged(b.ID, t.ID)
 	a.background(func() {
-		answer, style, problem := a.ask(b.ID, t.ID, msgID, callID, m, req, body.Mode)
-		if err := a.st.FinishAIMessage(msgID, style, answer, problem); err != nil {
+		answer, style, calcs, problem := a.ask(b.ID, t.ID, msgID, callID, m, req, body.Mode)
+		if err := a.st.FinishAIMessage(msgID, style, answer, calcs, problem); err != nil {
 			a.chat.log.Error("saving an answer", "err", err)
 		}
 		a.chatChanged(b.ID, t.ID)
