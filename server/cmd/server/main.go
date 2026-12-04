@@ -98,6 +98,7 @@ func main() {
 	if v := os.Getenv("IMAGE_UPLOADS_PER_IP"); v != "" {
 		a.imageIPLimit = newRateLimiter(time.Now, imageUploadLimit(v), imageUploadWindow, clientLimiterKeys)
 	}
+	a.ai.SetURL(getenv("SEGMENTSVC_URL", defaultSegmentsvcURL))
 	aiCfg := aiConfigFromEnv(os.Getenv)
 	a.configureAI(providerFromEnv(os.Getenv, aiCfg), aiCfg)
 	a.configureBetterAI(betterFromEnv(os.Getenv, aiCfg))

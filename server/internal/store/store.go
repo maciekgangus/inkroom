@@ -190,6 +190,8 @@ var migrations = []migration{
 	stmt("CREATE INDEX IF NOT EXISTS lessons_start ON lessons(start_at) WHERE status = 'scheduled'"),
 	// The AI chat over a board selection and the log of its calls (R-145, R-146, ADR 0049).
 	stmt(aiChatSchema),
+	// AI analysis of a board: the latest job and its recognized segments (R-124, ADR 0034).
+	stmt(aiSchema),
 }
 
 func addGoogleSub(tx *sql.Tx) error {

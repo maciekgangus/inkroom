@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/maciekgangus/inkroom/server/internal/ai"
 	"github.com/maciekgangus/inkroom/server/internal/auth"
 	"github.com/maciekgangus/inkroom/server/internal/cfaccess"
 	"github.com/maciekgangus/inkroom/server/internal/logx"
@@ -58,6 +59,8 @@ type app struct {
 	renderToken string
 	// minRecording is the shortest recording worth keeping; a shorter one is dropped when it ends.
 	minRecording time.Duration
+	// ai runs the AI analysis of boards through segmentsvc (R-124, ADR 0034).
+	ai *ai.Service
 	// maxRecordingBytes caps what one recording may take on the disk (parts plus event log).
 	maxRecordingBytes int64
 	// mailer sends the lesson notification e-mails (R-137); Noop while RESEND_API_KEY is empty.
@@ -73,9 +76,12 @@ type app struct {
 	chat *aiChat
 }
 
+// defaultSegmentsvcURL is where segmentsvc listens unless SEGMENTSVC_URL says otherwise.
+const defaultSegmentsvcURL = "http://127.0.0.1:8090"
+
 // newApp wires the services together. Call Close before closing the store.
 func newApp(staticDir string, st *store.Store) *app {
-	return &app{
+	a := &app{
 		chat:              newAIChat(st),
 		st:                st,
 		auth:              auth.New(st),
@@ -96,6 +102,8 @@ func newApp(staticDir string, st *store.Store) *app {
 		mailSenderLimit:   newRateLimiter(time.Now, lessonMailsPerSenderHour, time.Hour, clientLimiterKeys),
 		feedLimit:         newRateLimiter(time.Now, feedFetchesPerHour, time.Hour, clientLimiterKeys),
 	}
+	a.ai = ai.New(st, defaultSegmentsvcURL, a.ownedBoard)
+	return a
 }
 
 // configureCaptcha turns on the Cloudflare Turnstile check for registration (R-054, ADR 0013).
@@ -119,8 +127,9 @@ func (a *app) configureGoogle(clientID, secret, publicURL string) {
 	a.auth.Google = &auth.Google{ClientID: clientID, ClientSecret: secret, PublicURL: publicURL}
 }
 
-// Close saves pending board changes and disconnects everyone.
+// Close stops running AI analyses, saves pending board changes and disconnects everyone.
 func (a *app) Close() {
+	a.ai.Close()
 	a.chat.close()
 	a.hub.Close()
 }
@@ -177,6 +186,8 @@ func (a *app) Handler() http.Handler {
 	mux.HandleFunc("GET /api/boards/{id}/preview.png", a.boardPreviewPicture)
 	mux.HandleFunc("PUT /api/boards/{id}/preview.png", a.setBoardPreviewPicture)
 	mux.HandleFunc("DELETE /api/boards/{id}", a.deleteBoard)
+	mux.HandleFunc("POST /api/boards/{id}/analyze", a.ai.Start)
+	mux.HandleFunc("GET /api/boards/{id}/analyze", a.ai.Status)
 	mux.HandleFunc("GET /api/ai/credits", a.getCredits)
 	mux.HandleFunc("GET /api/boards/{id}/chat", a.getChat)
 	mux.HandleFunc("PUT /api/boards/{id}/chat", a.setChat)
