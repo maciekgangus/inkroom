@@ -5,7 +5,7 @@
 
 ## Kontekst
 R-150: elementy tablicy mają się dać grupować w zadania (polecenie i obliczenia), a później czat AI
-(R-151) ma wiedzieć, co należy do którego zadania. Serwer traktuje element jako nieprzezroczysty
+(R-153) ma wiedzieć, co należy do którego zadania. Serwer traktuje element jako nieprzezroczysty
 JSON, z którego czyta tylko `id` (ADR 0004, 0006), a cofanie, synchronizacja, zapis, kopia tablicy
 i oś zdarzeń nagrania działają na elementach.
 
@@ -33,7 +33,7 @@ Opcja 3.
 - Schowek (R-035) odrzuca nieznane pola, więc musi przenosić `task` i `prompt` i nadawać nowy
   identyfikator zadania przy wklejaniu całości.
 - Nazwy zadań wymagałyby później osobnego miejsca na dane zadania.
-- Numer zadania może się zmienić po usunięciu wcześniejszego; czat AI (R-151) przypina wątek do
+- Numer zadania może się zmienić po usunięciu wcześniejszego; czat AI (R-153) przypina wątek do
   identyfikatora, nie do numeru.
 - Jednoczesna zmiana elementu i jego przynależności: wygrywa ostatnia operacja (ADR 0004).
-- Czat AI dla R-151 nie potrzebuje czytać tablicy na serwerze: klient rysuje elementy zadania.
+- Czat AI dla R-153 nie potrzebuje czytać tablicy na serwerze: klient rysuje elementy zadania.
