@@ -84,14 +84,20 @@ export function applyChatEvent(threads: Thread[], e: ChatEvent): Thread[] {
 	}
 }
 
-/** The ready-made requests; the words sent to the model live on the server. */
+/**
+ * The ready-made requests and the style each answers in (R-151); the words sent to the model live
+ * on the server. A free question ("ask") gets the style the model picked for it.
+ */
 export const MODES = [
-	{ id: "hint", label: "Naprowadź" },
-	{ id: "next", label: "Następny krok" },
-	{ id: "check", label: "Sprawdź rozwiązanie" },
-	{ id: "solve", label: "Rozwiąż" },
-	{ id: "note", label: "Notatka z tematu" },
+	{ id: "hint", label: "Naprowadź", style: "Naprowadzanie" },
+	{ id: "next", label: "Następny krok", style: "Partiami" },
+	{ id: "check", label: "Sprawdź rozwiązanie", style: "Ocena ostra" },
+	{ id: "solve", label: "Rozwiąż", style: "Pełne rozwiązanie" },
+	{ id: "note", label: "Notatka z tematu", style: "Czysta teoria" },
 ] as const;
 
 export const modeLabel = (mode: string): string =>
 	MODES.find((m) => m.id === mode)?.label ?? "";
+
+export const styleLabel = (mode: string): string =>
+	MODES.find((m) => m.id === mode)?.style ?? "";

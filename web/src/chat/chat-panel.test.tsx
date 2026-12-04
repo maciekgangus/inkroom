@@ -432,6 +432,59 @@ describe("ChatPanel (R-145)", () => {
 		expect(again.style.getPropertyValue("--chat-w")).toBe("580px");
 	});
 
+	test("labels the style of an answer and asks again in another (R-151)", async () => {
+		const done: Thread = {
+			...draft,
+			status: "ready",
+			messages: [
+				{
+					id: 1,
+					role: "user",
+					mode: "ask",
+					author: "Ola",
+					text: "Co to jest delta?",
+					status: "done",
+				},
+				{
+					id: 2,
+					role: "assistant",
+					mode: "note",
+					author: "",
+					text: "Wyróżnik.",
+					status: "done",
+				},
+			],
+		};
+		vi.mocked(api.getChat).mockResolvedValue(info({ threads: [done] }));
+		vi.mocked(api.askThread).mockResolvedValue();
+		await show();
+		expect(root.querySelector(".chat-style")?.textContent).toBe(
+			"Czysta teoria",
+		);
+		expect(button("Pełne rozwiązanie")).toBeUndefined();
+		await click("Inaczej");
+		// The style it already has is not offered again.
+		expect(
+			[...root.querySelectorAll(".chat-again button")].map(
+				(b) => b.textContent,
+			),
+		).toEqual([
+			"Naprowadzanie",
+			"Partiami",
+			"Ocena ostra",
+			"Pełne rozwiązanie",
+		]);
+		await click("Pełne rozwiązanie");
+		expect(api.askThread).toHaveBeenCalledWith(
+			"b",
+			"t1",
+			"solve",
+			"Co to jest delta?",
+			"Ola",
+			false,
+		);
+	});
+
 	test("offers no copy of an answer still on its way", async () => {
 		const pending: Thread = {
 			...draft,
