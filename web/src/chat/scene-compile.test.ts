@@ -2,13 +2,13 @@ import { describe, expect, test } from "vitest";
 import type { Stroke } from "../board/board";
 import { evalFn, planeFrame } from "../board/functions";
 import { textBox } from "../board/text";
+import { placeOf } from "./capture";
 import { splitAnswer } from "./scene";
 import {
 	answerSpot,
 	compileAnswer,
 	INK,
 	type Place,
-	placeOf,
 	SCENE_HEX,
 } from "./scene-compile";
 

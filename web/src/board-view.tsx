@@ -25,6 +25,7 @@ import { ImageCache } from "./board/image-cache";
 import { defaultSize, placeCentered } from "./board/image-geometry";
 import { prepareImage, uploadImage } from "./board/image-upload";
 import { LaserTrails } from "./board/laser";
+import { loadMath } from "./board/math";
 import { contentBounds, fitView } from "./board/minimap";
 import { PanInertia } from "./board/pan-inertia";
 import { loadShape } from "./board/shapes";
@@ -51,7 +52,6 @@ import { BoardTitle } from "./board-title";
 import { BrandLink } from "./brand-link";
 import { captureRegion, captureSelection } from "./chat/capture";
 import { ChatEntry, chatBus } from "./chat/chat-entry";
-import { answerSpot, compileAnswer } from "./chat/scene-compile";
 import { ContextMenu, type MenuItem } from "./context-menu";
 import { assignColors } from "./cursor-colors";
 import { Cursors } from "./cursors";
@@ -2059,7 +2059,10 @@ export function BoardView({
 						}
 						onInsert={async (parts, place) => {
 							// Formulas are measured before the answer is laid out.
-							await (await import("./board/math")).loadMath();
+							const { answerSpot, compileAnswer } = await import(
+								"./chat/scene-compile"
+							);
+							await loadMath();
 							const board = boardRef.current;
 							const c = ctl.current;
 							if (!board || !c) return;

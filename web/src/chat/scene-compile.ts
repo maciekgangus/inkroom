@@ -557,22 +557,3 @@ export function answerSpot(
 	}
 	return [left + size.w / 2, place.y + size.h / 2];
 }
-
-/**
- * The place of a picture of `region` showing `els`: the task they show when every one of them
- * that has a task shares it, and the first of them to follow when it moves.
- */
-export function placeOf(region: Rect, els: Stroke[]): Place {
-	const place: Place = {
-		x: region.minX,
-		y: region.minY,
-		w: region.maxX - region.minX,
-		h: region.maxY - region.minY,
-	};
-	const tasks = new Set(els.flatMap((e) => (e.task ? [e.task] : [])));
-	if (tasks.size === 1) place.task = [...tasks][0];
-	const first = els[0];
-	if (first)
-		place.ref = { id: first.id, x: first.points[0][0], y: first.points[0][1] };
-	return place;
-}

@@ -10,6 +10,7 @@ import {
 	newFn,
 	type PlaneFn,
 } from "./board/functions";
+import { drawMath, loadMath, mathShape } from "./board/math";
 import type { StylePatch } from "./board/style";
 import { ColorRow } from "./color-row";
 import { Icon } from "./icon";
@@ -106,26 +107,21 @@ function CoefField({
 /** A formula set as LaTeX (the board's own engine, loaded on first use); the text until then. */
 function Formula({ tex, text }: { tex: string; text: string }) {
 	const canvas = useRef<HTMLCanvasElement>(null);
-	const [engine, setEngine] = useState<typeof import("./board/math") | null>(
-		null,
-	);
+	const [ready, setReady] = useState(false);
 	useEffect(() => {
 		let live = true;
-		void import("./board/math").then(async (m) => {
-			await m.loadMath();
-			if (live) setEngine(m);
-		});
+		void loadMath().then(() => live && setReady(true));
 		return () => {
 			live = false;
 		};
 	}, []);
-	const shape = engine?.mathShape(tex, false) ?? null;
+	const shape = ready ? mathShape(tex, false) : null;
 	const px = 15;
 	const w = shape ? Math.ceil((shape.w * px) / 1000) + 2 : 0;
 	const h = shape ? Math.ceil(((shape.h + shape.d) * px) / 1000) + 2 : 0;
 	useLayoutEffect(() => {
 		const c = canvas.current;
-		if (!c || !shape || shape.error || !engine) return;
+		if (!c || !shape || shape.error) return;
 		const dpr = devicePixelRatio || 1;
 		c.width = Math.round(w * dpr);
 		c.height = Math.round(h * dpr);
@@ -133,7 +129,7 @@ function Formula({ tex, text }: { tex: string; text: string }) {
 		if (!ctx) return;
 		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 		ctx.fillStyle = getComputedStyle(c).color;
-		engine.drawMath(ctx, shape, 1, 1 + (shape.h * px) / 1000, px);
+		drawMath(ctx, shape, 1, 1 + (shape.h * px) / 1000, px);
 	});
 	if (!shape || shape.error) return <span>{text}</span>;
 	return (
