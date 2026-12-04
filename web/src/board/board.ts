@@ -2,6 +2,7 @@ import { intersects, strokeBounds } from "./bounds";
 import type { PlaneFn } from "./functions";
 import { packStroke, pointCount } from "./points";
 import type { SpaceCam, SpaceSolid } from "./space";
+import type { Mark } from "./fig-marks";
 import type { Con } from "./space-cons";
 import { cellSpan, SpatialIndex } from "./spatial-index";
 import type { Rect } from "./viewport";
@@ -114,6 +115,8 @@ export interface Stroke {
 	faces?: boolean;
 	/** For a 3D sheet (R-133, ADR 0038): the constructions on its solid, as references to it. */
 	cons?: Con[];
+	/** For a flat figure (R-157, ADR 0054): points, letters and segments, as references to it. */
+	marks?: Mark[];
 	/** Width of a text area in board units: the text wraps to it (R-044); missing for a text at a point. */
 	width?: number;
 	/** The task the element belongs to (R-150, ADR 0051); missing when it is in none. */

@@ -3,9 +3,20 @@ import { fontSizeOf, textBox } from "./text";
 import { centerOf, pointsBox, rotatePoint } from "./transform";
 import type { Rect } from "./viewport";
 
+/** How far the letters and labels of a figure may reach beyond it. */
+const MARKS_ROOM = 64;
+
 /** Box around an element as it appears on the board: its padded box, turned by its rotation. */
 export function strokeBounds(stroke: Stroke): Rect {
-	const r = plainBounds(stroke);
+	const plain = plainBounds(stroke);
+	// The letters of a figure stand outside it (R-157).
+	const room = stroke.marks?.length ? MARKS_ROOM : 0;
+	const r = {
+		minX: plain.minX - room,
+		minY: plain.minY - room,
+		maxX: plain.maxX + room,
+		maxY: plain.maxY + room,
+	};
 	if (!stroke.rot) return r;
 	const c = centerOf(stroke);
 	const corners = [
