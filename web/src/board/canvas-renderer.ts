@@ -1069,6 +1069,12 @@ export class CanvasRenderer implements Renderer {
 		this.schedule(true, true, true);
 	}
 
+	/** Called after the next paint of the board layer (R-144: the loader goes once the board shows). */
+	private whenPainted: (() => void)[] = [];
+	afterPaint(fn: () => void): void {
+		this.whenPainted.push(fn);
+	}
+
 	/** Repaints everything from `strokes` with the current view (once per frame at most). */
 	redraw(strokes: Stroke[]): void {
 		this.strokes = strokes;
@@ -1263,6 +1269,9 @@ export class CanvasRenderer implements Renderer {
 			const at = !committed && this.shiftCommitted(snap);
 			if (!at) this.paintCommitted();
 			this.settled("committed", at || undefined);
+			const waiting = this.whenPainted;
+			this.whenPainted = [];
+			for (const fn of waiting) fn();
 		}
 		if (bg || committed || shift) this.paintBg(bg);
 		if (live) {

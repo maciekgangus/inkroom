@@ -70,6 +70,12 @@ interface Options {
 	onLive?: () => void;
 	/** Called when the server refused one of our changes because the board is full. */
 	onFull?: () => void;
+	/** Called as a chunked snapshot arrives: how many elements came of `total` (R-144). */
+	onLoading?: (got: number, total: number) => void;
+	/** Called when a snapshot (whole or chunked) has been put on the board (R-144). */
+	onLoaded?: () => void;
+	/** Called when the connection drops (it is opened again by itself). */
+	onDropped?: () => void;
 	/** Runs `fn` on the next frame; used to send live strokes at most once per frame. */
 	schedule?: (fn: () => void) => void;
 }
@@ -104,6 +110,8 @@ interface IncomingSnapshot {
 	background: unknown;
 	strokes: Stroke[];
 	ops: ServerOp[];
+	/** How many elements the server said it would send (R-144). */
+	total: number;
 }
 
 const CURSOR_INTERVAL_MS = 33; // about 30 updates per second
@@ -607,10 +615,18 @@ export class SyncClient {
 				this.snapshotIn = null; // the whole board in one message (older servers)
 				this.finishSnapshot(m.background, m.strokes ?? [], []);
 				break;
-			case "snapshot_start":
+			case "snapshot_start": {
 				// A start while another snapshot is incomplete begins it again.
-				this.snapshotIn = { background: m.background, strokes: [], ops: [] };
+				const total = (m as { total?: unknown }).total;
+				this.snapshotIn = {
+					background: m.background,
+					strokes: [],
+					ops: [],
+					total: typeof total === "number" ? total : 0,
+				};
+				this.opts.onLoading?.(0, this.snapshotIn.total);
 				return;
+			}
 			case "snapshot_chunk": {
 				const s = this.snapshotIn;
 				if (!s || !Array.isArray(m.strokes)) return;
@@ -619,6 +635,7 @@ export class SyncClient {
 					packStroke(stroke);
 					s.strokes.push(stroke);
 				}
+				this.opts.onLoading?.(s.strokes.length, s.total);
 				return;
 			}
 			case "snapshot_end": {
@@ -757,6 +774,7 @@ export class SyncClient {
 				this.board.applyRemote({ t: "update", stroke: op.stroke });
 			this.send(op);
 		}
+		this.opts.onLoaded?.();
 	}
 
 	/** Applies an add, update or remove from the server; true when the board needs repainting. */
@@ -871,6 +889,7 @@ export class SyncClient {
 		this.liveIn.clear();
 		this.liveOut.clear();
 		this.opts.onUpdate();
+		this.opts.onDropped?.();
 		if (this.closed) return;
 		const delay = Math.min(BASE_DELAY_MS * 2 ** this.attempts, MAX_DELAY_MS);
 		this.attempts++;
