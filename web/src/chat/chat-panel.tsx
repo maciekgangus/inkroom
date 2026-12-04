@@ -11,6 +11,7 @@ import {
 	isBusy,
 	MODES,
 	modeLabel,
+	styleLabel,
 	type Thread,
 } from "./model";
 import { readPhoto } from "./photo";
@@ -481,15 +482,23 @@ async function copyText(text: string): Promise<void> {
 	if (!ok) throw new Error("copy refused");
 }
 
-/** What can be done with a finished answer: put it on the board, or copy its Markdown. */
+/**
+ * What can be done with a finished answer: put it on the board, copy its Markdown, or have the
+ * question answered again in another style (R-151).
+ */
 function AnswerActions({
 	text,
+	style,
 	onInsert,
+	onAgain,
 }: {
 	text: string;
+	style: string;
 	onInsert: (markdown: string) => void;
+	onAgain?: (mode: string) => void;
 }) {
 	const [copied, setCopied] = useState(false);
+	const [again, setAgain] = useState(false);
 	useEffect(() => {
 		if (!copied) return;
 		const timer = setTimeout(() => setCopied(false), 1500);
@@ -510,6 +519,31 @@ function AnswerActions({
 			>
 				<Icon name="copy" /> {copied ? "Skopiowano" : "Kopiuj"}
 			</button>
+			{onAgain && (
+				<button
+					type="button"
+					aria-expanded={again}
+					onClick={() => setAgain(!again)}
+				>
+					Inaczej
+				</button>
+			)}
+			{onAgain && again && (
+				<div class="chat-again">
+					{MODES.filter((m) => m.id !== style).map((m) => (
+						<button
+							type="button"
+							key={m.id}
+							onClick={() => {
+								setAgain(false);
+								onAgain(m.id);
+							}}
+						>
+							{m.style}
+						</button>
+					))}
+				</div>
+			)}
 		</div>
 	);
 }
@@ -550,18 +584,19 @@ function ThreadView(props: ThreadProps) {
 	}, [length]);
 
 	const locked = props.sending || isBusy(thread) || !info.canAsk;
-	const ask = async (mode: string) => {
+	/** Asks with what is in the box, or again with an earlier question's words. */
+	const ask = async (mode: string, earlier?: string) => {
 		const sent = await run(() =>
 			api.askThread(
 				boardId,
 				thread.id,
 				mode,
-				question.trim(),
+				earlier ?? question.trim(),
 				author,
 				props.better,
 			),
 		);
-		if (sent) setQuestion("");
+		if (sent && earlier === undefined) setQuestion("");
 	};
 
 	return (
@@ -606,7 +641,7 @@ function ThreadView(props: ThreadProps) {
 						)}
 					</div>
 				)}
-				{thread.messages.map((m) =>
+				{thread.messages.map((m, i) =>
 					m.role === "user" ? (
 						<div key={m.id} class="chat-question">
 							<small>{m.author}</small>
@@ -619,13 +654,25 @@ function ThreadView(props: ThreadProps) {
 							class="chat-answer"
 							aria-busy={m.status === "pending"}
 						>
+							{styleLabel(m.mode) && (
+								<span class="chat-style">{styleLabel(m.mode)}</span>
+							)}
 							<RichText source={m.text} />
 							{m.status === "pending" && !m.text && (
 								<Skeleton label="Bot pisze" />
 							)}
 							{m.error && <p class="chat-error">{m.error}</p>}
 							{m.status === "done" && m.text && (
-								<AnswerActions text={m.text} onInsert={props.onInsert} />
+								<AnswerActions
+									text={m.text}
+									style={m.mode}
+									onInsert={props.onInsert}
+									onAgain={
+										thread.status === "ready" && info.canAsk && !locked
+											? (mode) => ask(mode, thread.messages[i - 1]?.text ?? "")
+											: undefined
+									}
+								/>
 							)}
 						</div>
 					),

@@ -290,8 +290,24 @@
 }
 .chat-answer-actions {
 	display: flex;
+	flex-wrap: wrap;
 	gap: 6px;
 	margin-top: 8px;
+}
+/* The style an answer was given in (R-151): a quiet label above it, like a card's headings. */
+.chat-style {
+	display: block;
+	margin-bottom: 4px;
+	color: var(--muted);
+	font-size: 12px;
+	font-weight: 600;
+}
+/* The other styles to ask in again, on a row of their own under the actions. */
+.chat-again {
+	display: flex;
+	flex-basis: 100%;
+	flex-wrap: wrap;
+	gap: 6px;
 }
 .chat .chat-answer-actions button {
 	height: 36px;

@@ -393,13 +393,14 @@ func (s *Store) AddAIExchange(threadID, mode, author, text string, at time.Time)
 	return id, tx.Commit()
 }
 
-// FinishAIMessage stores an answer; a non-empty errMsg marks it failed.
-func (s *Store) FinishAIMessage(id int64, text, errMsg string) error {
+// FinishAIMessage stores an answer in the style it was given in (R-151); an empty mode keeps
+// the one it was asked in, and a non-empty errMsg marks it failed.
+func (s *Store) FinishAIMessage(id int64, mode, text, errMsg string) error {
 	status := AIDone
 	if errMsg != "" {
 		status = AIFailed
 	}
-	_, err := s.db.Exec("UPDATE ai_messages SET text = ?, status = ?, error = ? WHERE id = ?", text, status, errMsg, id)
+	_, err := s.db.Exec("UPDATE ai_messages SET mode = COALESCE(NULLIF(?, ''), mode), text = ?, status = ?, error = ? WHERE id = ?", mode, text, status, errMsg, id)
 	return err
 }
 

@@ -22,6 +22,8 @@ type stubModel struct {
 	mu    sync.Mutex
 	calls []llm.Request
 	fail  error
+	// out is what the model says, in pieces; by default a short answer.
+	out []string
 }
 
 func (m *stubModel) Stream(_ context.Context, req llm.Request, on func(string)) (llm.Usage, error) {
@@ -31,7 +33,12 @@ func (m *stubModel) Stream(_ context.Context, req llm.Request, on func(string)) 
 	if m.fail != nil {
 		return llm.Usage{Known: true}, m.fail
 	}
-	on("odpowiedź $x$")
+	if m.out == nil {
+		on("odpowiedź $x$")
+	}
+	for _, d := range m.out {
+		on(d)
+	}
 	return llm.Usage{In: 1000, Out: 100, CostUSD: -1, Known: true}, nil
 }
 
@@ -364,5 +371,95 @@ func TestBetterModelFromEnv(t *testing.T) {
 	// the default name only means something at OpenRouter
 	if betterFromEnv(get(map[string]string{"AI_API_KEY": "k", "AI_BASE_URL": "http://x"}), cfg) != nil {
 		t.Fatal("a default model at another endpoint")
+	}
+}
+
+// confirmedThread is a thread read and confirmed, ready for questions.
+func confirmedThread(t *testing.T, srv *httptest.Server, owner *user, id string) string {
+	t.Helper()
+	base := "/api/boards/" + id + "/chat/threads"
+	r := call(t, srv, "POST", base, `{"image":"`+pngData(t, 20, 10)+`"}`, owner)
+	tid := decode(t, r)["id"].(string)
+	waitThread(t, srv, id, owner, isDraft)
+	if got := status(call(t, srv, "PUT", base+"/"+tid, `{"task":"Zadanie"}`, owner)); got != http.StatusNoContent {
+		t.Fatalf("confirm: %d", got)
+	}
+	return base + "/" + tid + "/messages"
+}
+
+// answered waits for the n-th answer of the first thread to be done and returns it.
+func answered(t *testing.T, srv *httptest.Server, id string, owner *user, n int) map[string]any {
+	t.Helper()
+	th := waitThread(t, srv, id, owner, func(th map[string]any) bool {
+		l, _ := th["messages"].([]any)
+		return len(l) >= 2*n && l[2*n-1].(map[string]any)["status"] != "pending"
+	})
+	return th["messages"].([]any)[2*n-1].(map[string]any)
+}
+
+func TestChatStylesShareTheCachedStart(t *testing.T) {
+	srv, _, m, owner, id := chatBoard(t)
+	msgs := confirmedThread(t, srv, &owner, id)
+	for i, body := range []string{`{"mode":"hint"}`, `{"mode":"solve"}`, `{"mode":"ask","text":"Co to jest delta?"}`} {
+		if got := status(call(t, srv, "POST", msgs, body, &owner)); got != http.StatusAccepted {
+			t.Fatalf("%s: %d", body, got)
+		}
+		answered(t, srv, id, &owner, i+1)
+	}
+	hint, solve, ask := m.calls[1], m.calls[2], m.calls[3]
+	// The rules and every style sit in the one system prompt, so the cache holds across styles.
+	if hint.System != solve.System || hint.System != ask.System {
+		t.Fatal("styles change the system prompt, which breaks the prompt cache")
+	}
+	for _, name := range []string{"Naprowadzanie", "Partiami", "Pełne rozwiązanie", "Czysta teoria", "Ocena ostra", "zrozumienie"} {
+		if !strings.Contains(hint.System, name) {
+			t.Fatalf("system prompt lacks %q", name)
+		}
+	}
+	last := func(r llm.Request) string { return r.Messages[len(r.Messages)-1].Text }
+	if !strings.Contains(last(hint), "Naprowadzanie") || !strings.Contains(last(solve), "Pełne rozwiązanie") || !strings.Contains(last(ask), "wybierz") {
+		t.Fatalf("the question names its style: %q / %q / %q", last(hint), last(solve), last(ask))
+	}
+	if hint.MaxTokens >= solve.MaxTokens {
+		t.Fatalf("a hint is shorter than a solution: %d >= %d", hint.MaxTokens, solve.MaxTokens)
+	}
+}
+
+func TestChatPicksAStyleForAFreeQuestion(t *testing.T) {
+	srv, _, m, owner, id := chatBoard(t)
+	msgs := confirmedThread(t, srv, &owner, id)
+	m.mu.Lock()
+	m.out = []string{"[sty", "l: teoria]\n", "Delta to wyróżnik."}
+	m.mu.Unlock()
+	if got := status(call(t, srv, "POST", msgs, `{"mode":"ask","text":"Co to jest delta?"}`, &owner)); got != http.StatusAccepted {
+		t.Fatalf("ask: %d", got)
+	}
+	a := answered(t, srv, id, &owner, 1)
+	if a["text"] != "Delta to wyróżnik." || a["mode"] != "note" {
+		t.Fatalf("the style tag is taken off and kept as the style: %v", a)
+	}
+}
+
+func TestStyleTagIsCutFromTheStream(t *testing.T) {
+	for _, c := range []struct {
+		in    []string
+		text  string
+		style string
+	}{
+		{[]string{"[styl: ocena]", " Błąd w linii 2."}, "Błąd w linii 2.", "check"},
+		{[]string{"  [STYL: Partiami]\n\nKrok 1"}, "Krok 1", "next"},
+		{[]string{"Bez znacznika."}, "Bez znacznika.", ""},
+		{[]string{"[styl: nieznany] Tekst"}, "Tekst", ""},
+		{[]string{"[x]"}, "[x]", ""},
+	} {
+		var tag styleTag
+		var out strings.Builder
+		for _, d := range c.in {
+			out.WriteString(tag.feed(d))
+		}
+		out.WriteString(tag.rest())
+		if out.String() != c.text || tag.style != c.style {
+			t.Errorf("%q: got %q, %q", c.in, out.String(), tag.style)
+		}
 	}
 }

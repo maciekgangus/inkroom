@@ -66,6 +66,7 @@ Kalendarz jest w tej samej bazie SQLite i na tym samym koncie co tablice. Widzi 
 ## Czat AI nad fragmentem tablicy (R-145, R-146, ADR 0049)
 - Serwer: `server/internal/llm` (dostawca zgodny z API OpenAI, atrapa `AI_PROVIDER=fake`), `server/cmd/server/aichat.go`, `server/internal/store/aichat.go` (wątki i twarde limity: koszt rezerwowany przed każdym wywołaniem). Bez `AI_API_KEY` czat jest wyłączony.
 - Klient: moduł `web/src/chat/` (panel ładowany leniwie, wzory KaTeX).
+- Instrukcje modelu: `server/cmd/server/prompts/` (odczyt i wspólna instrukcja ze stylami R-151), wbudowane w serwer; zmiana treści zmienia wersję `prompts` w logu `ai call`.
 
 ## graphify
 
