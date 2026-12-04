@@ -13,10 +13,17 @@ import {
 	modeLabel,
 	type Thread,
 } from "./model";
+import { readPhoto } from "./photo";
 import { RichText } from "./rich-text";
 
 const NOTICE_KEY = "inkroom.chat.notice";
 const BETTER_KEY = "inkroom.chat.better";
+const SIZE_KEY = "inkroom.chat.size";
+/** The window keeps clear of the top bar and the screen's edges. */
+const MIN_W = 340;
+const MIN_H = 360;
+const TOP_GAP = 76;
+const EDGE_GAP = 24;
 /** While an answer is on its way the state is asked for too, in case a message was missed. */
 const POLL_MS = 5000;
 
@@ -54,6 +61,76 @@ const store = (key: string, on: boolean) => {
 		// private window: kept only while the panel lives
 	}
 };
+
+interface Size {
+	w: number;
+	h: number;
+}
+
+const storedSize = (): Size | null => {
+	try {
+		const [w, h] = (localStorage.getItem(SIZE_KEY) ?? "")
+			.split(",")
+			.map(Number);
+		return w > 0 && h > 0 ? { w, h } : null;
+	} catch {
+		return null;
+	}
+};
+
+/**
+ * The window's size, changed by dragging its top-left corner (the bottom-right one stays put)
+ * and remembered in the browser.
+ */
+function useResize() {
+	const [size, setSize] = useState(storedSize);
+	const drag = useRef<{ x: number; y: number; w: number; h: number } | null>(
+		null,
+	);
+	const last = useRef<Size | null>(null);
+	const grip = {
+		onPointerDown: (e: PointerEvent) => {
+			const el = e.currentTarget as HTMLElement;
+			const panel = el.closest(".chat");
+			if (!panel) return;
+			const box = panel.getBoundingClientRect();
+			drag.current = {
+				x: e.clientX,
+				y: e.clientY,
+				w: box.width,
+				h: box.height,
+			};
+			el.setPointerCapture?.(e.pointerId);
+			e.preventDefault();
+		},
+		onPointerMove: (e: PointerEvent) => {
+			const d = drag.current;
+			if (!d) return;
+			const clamp = (v: number, min: number, max: number) =>
+				Math.round(Math.max(min, Math.min(max, v)));
+			const next = {
+				w: clamp(d.w + d.x - e.clientX, MIN_W, innerWidth - EDGE_GAP),
+				h: clamp(d.h + d.y - e.clientY, MIN_H, innerHeight - TOP_GAP),
+			};
+			last.current = next;
+			setSize(next);
+		},
+		onPointerUp: () => {
+			drag.current = null;
+			const done = last.current;
+			if (!done) return;
+			try {
+				localStorage.setItem(SIZE_KEY, `${done.w},${done.h}`);
+			} catch {
+				// private window: kept only while the panel lives
+			}
+		},
+	};
+	const style = size
+		? { "--chat-w": `${size.w}px`, "--chat-h": `${size.h}px` }
+		: undefined;
+	return { style, grip };
+}
 
 export function ChatPanel(props: ChatPanelProps) {
 	const { boardId, author } = props;
@@ -134,16 +211,27 @@ export function ChatPanel(props: ChatPanelProps) {
 
 	const thread = threads.find((t) => t.id === active) ?? threads.at(-1);
 
+	const create = async (image: string) => {
+		const made = await api.newThread(boardId, image, author, better);
+		// The room may have told us about it already, further along.
+		setThreads((list) =>
+			list.some((t) => t.id === made.id) ? list : [...list, made],
+		);
+		setActive(made.id);
+	};
 	const start = (image: string | null) =>
 		run(async () => {
 			if (!image) throw new Error("Najpierw zaznacz fragment tablicy");
-			const made = await api.newThread(boardId, image, author, better);
-			// The room may have told us about it already, further along.
-			setThreads((list) =>
-				list.some((t) => t.id === made.id) ? list : [...list, made],
-			);
-			setActive(made.id);
+			await create(image);
 		});
+	/** A photo from the device starts a task like a piece of the board (R-149). */
+	const photoInput = useRef<HTMLInputElement>(null);
+	const startPhoto = (input: HTMLInputElement) => {
+		const file = input.files?.[0];
+		input.value = "";
+		if (file) void run(async () => create(await readPhoto(file)));
+	};
+	const { style: sizeStyle, grip } = useResize();
 
 	useEffect(() => {
 		if (!props.send || !accepted || !info?.canAsk) return;
@@ -167,7 +255,9 @@ export function ChatPanel(props: ChatPanelProps) {
 			aria-label="Czat AI"
 			data-open={props.open ? "true" : "false"}
 			inert={!props.open}
+			style={sizeStyle}
 		>
+			<div class="chat-resize" aria-hidden="true" {...grip} />
 			<header class="chat-head">
 				<h3>Czat AI</h3>
 				{info?.enabled && info.better && info.loggedIn && (
@@ -290,20 +380,36 @@ export function ChatPanel(props: ChatPanelProps) {
 								type="button"
 								class="chat-new"
 								disabled={sending}
-								onClick={props.onCrop}
+								title={
+									props.hasSelection
+										? "Wyślij zaznaczone elementy"
+										: "Wytnij prostokąt z tablicy"
+								}
+								onClick={() =>
+									props.hasSelection ? start(props.capture()) : props.onCrop()
+								}
 							>
-								+ Prostokąt
+								+ Zaznaczenie
 							</button>
 						)}
-						{info.canAsk && props.hasSelection && (
+						{info.canAsk && (
 							<button
 								type="button"
 								class="chat-new"
 								disabled={sending}
-								onClick={() => start(props.capture())}
+								onClick={() => photoInput.current?.click()}
 							>
-								+ Zaznaczenie
+								+ Zdjęcie
 							</button>
+						)}
+						{info.canAsk && (
+							<input
+								ref={photoInput}
+								type="file"
+								accept="image/*"
+								hidden
+								onChange={(e) => startPhoto(e.currentTarget)}
+							/>
 						)}
 					</nav>
 					{thread ? (
@@ -355,6 +461,26 @@ export function ChatPanel(props: ChatPanelProps) {
 	);
 }
 
+/**
+ * Puts text on the clipboard. Browsers hide the clipboard API outside HTTPS (a test server on
+ * the LAN), so there the older copy command over a hidden text area does the job.
+ */
+async function copyText(text: string): Promise<void> {
+	if (navigator.clipboard?.writeText)
+		return navigator.clipboard.writeText(text);
+	const area = document.createElement("textarea");
+	area.value = text;
+	area.setAttribute("readonly", "");
+	area.style.position = "fixed";
+	area.style.opacity = "0";
+	document.body.append(area);
+	area.focus();
+	area.select();
+	const ok = document.execCommand("copy");
+	area.remove();
+	if (!ok) throw new Error("copy refused");
+}
+
 /** What can be done with a finished answer: put it on the board, or copy its Markdown. */
 function AnswerActions({
 	text,
@@ -377,8 +503,7 @@ function AnswerActions({
 			<button
 				type="button"
 				onClick={() =>
-					navigator.clipboard
-						?.writeText(text)
+					copyText(text)
 						.then(() => setCopied(true))
 						.catch(() => {})
 				}
