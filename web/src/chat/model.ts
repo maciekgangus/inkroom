@@ -8,6 +8,17 @@ export interface Message {
 	text: string;
 	status: "pending" | "done" | "failed";
 	error?: string;
+	/** The Python calculations behind an answer (R-154). */
+	calc?: CalcStep[];
+	/** Python is calculating for this answer right now. */
+	calculating?: boolean;
+}
+
+/** One run of the calc tool: the code the model wrote and what it printed. */
+export interface CalcStep {
+	code: string;
+	output: string;
+	error?: string;
 }
 
 export interface Thread {
@@ -52,6 +63,7 @@ export function creditsLabel(n: number): string {
 export type ChatEvent =
 	| { t: "chat"; thread: Thread }
 	| { t: "chat_delta"; threadId: string; messageId: number; delta: string }
+	| { t: "chat_calc"; threadId: string; messageId: number; running: boolean }
 	| { t: "chat_gone"; threadId: string }
 	| { t: "chat_settings" };
 
@@ -77,6 +89,17 @@ export function applyChatEvent(threads: Thread[], e: ChatEvent): Thread[] {
 					),
 				};
 			});
+		case "chat_calc":
+			return threads.map((t) =>
+				t.id !== e.threadId
+					? t
+					: {
+							...t,
+							messages: t.messages.map((m) =>
+								m.id === e.messageId ? { ...m, calculating: e.running } : m,
+							),
+						},
+			);
 		case "chat_gone":
 			return threads.filter((t) => t.id !== e.threadId);
 		default:

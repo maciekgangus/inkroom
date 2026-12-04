@@ -485,6 +485,58 @@ describe("ChatPanel (R-145)", () => {
 		);
 	});
 
+	test("says it calculates and shows the calculations under the answer (R-154)", async () => {
+		const asking: Thread = {
+			...draft,
+			status: "ready",
+			messages: [
+				{
+					id: 1,
+					role: "user",
+					mode: "solve",
+					author: "Ola",
+					text: "",
+					status: "done",
+				},
+				{
+					id: 2,
+					role: "assistant",
+					mode: "solve",
+					author: "",
+					text: "Policzę.",
+					status: "pending",
+					calculating: true,
+				},
+			],
+		};
+		vi.mocked(api.getChat).mockResolvedValue(info({ threads: [asking] }));
+		await show();
+		expect(root.querySelector("[role='status']")?.textContent).toContain(
+			"Liczę",
+		);
+		const done: Thread = {
+			...asking,
+			messages: [
+				asking.messages[0],
+				{
+					...asking.messages[1],
+					text: "Pierwiastki to $2$ i $3$.",
+					status: "done",
+					calculating: false,
+					calc: [{ code: "print(solve(x**2-5*x+6))", output: "[2, 3]\n" }],
+				},
+			],
+		};
+		await act(() => listener({ t: "chat", thread: done }));
+		expect(root.textContent).not.toContain("Liczę");
+		const details = root.querySelector("details.chat-calc") as HTMLElement;
+		expect(details.querySelector("summary")?.textContent).toContain(
+			"Obliczenia",
+		);
+		expect(details.textContent).toContain("print(solve(x**2-5*x+6))");
+		expect(details.textContent).toContain("[2, 3]");
+	});
+
 	test("offers no copy of an answer still on its way", async () => {
 		const pending: Thread = {
 			...draft,

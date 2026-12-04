@@ -211,6 +211,42 @@ func (s *Store) GrantAICredits(userID, credits int64, at time.Time) (int64, erro
 	return b, tx.Commit()
 }
 
+// ExtendAICall adds another round's worst cost to a running call (R-154): the credits of its
+// payer and the month budget are checked again in one transaction; the counting limits are not,
+// since it is still one question.
+func (s *Store) ExtendAICall(id, extra int64, l AILimits, at time.Time) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	at = at.UTC()
+	month := time.Date(at.Year(), at.Month(), 1, 0, 0, 0, 0, time.UTC)
+	var payer, spent int64
+	if err := tx.QueryRow("SELECT payer FROM ai_calls WHERE id = ?", id).Scan(&payer); err != nil {
+		return notFound(err)
+	}
+	if err := tx.QueryRow("SELECT COALESCE(SUM(cost), 0) FROM ai_calls WHERE created_at >= ?", unix(month)).Scan(&spent); err != nil {
+		return err
+	}
+	if spent+extra > l.MonthBudget {
+		return &AILimitError{"budget", month.AddDate(0, 1, 0)}
+	}
+	if payer != 0 {
+		balance, err := aiBalance(tx, payer)
+		if err != nil {
+			return err
+		}
+		if balance < extra {
+			return &AILimitError{Limit: "credits"}
+		}
+	}
+	if _, err := tx.Exec("UPDATE ai_calls SET cost = cost + ? WHERE id = ?", extra, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // SettleAICall ends a call and replaces its reserved cost with the real one.
 func (s *Store) SettleAICall(id, cost int64, in, out int) error {
 	_, err := s.db.Exec("UPDATE ai_calls SET running = 0, cost = ?, tokens_in = ?, tokens_out = ? WHERE id = ?", cost, in, out, id)
@@ -273,6 +309,8 @@ type AIThread struct {
 type AIMessage struct {
 	ID                                    int64
 	Role, Mode, Author, Text, Status, Err string
+	// Calc is the calculations behind an answer as JSON (R-154), "" when there were none.
+	Calc string
 }
 
 // CreateAIThread stores a new thread and drops the board's oldest ones above keep.
@@ -355,7 +393,7 @@ func (s *Store) AIThreads(boardID string) ([]AIThread, error) {
 }
 
 func (s *Store) aiMessages(threadID string) ([]AIMessage, error) {
-	rows, err := s.db.Query("SELECT id, role, mode, author, text, status, error FROM ai_messages WHERE thread_id = ? ORDER BY id", threadID)
+	rows, err := s.db.Query("SELECT id, role, mode, author, text, status, error, calc FROM ai_messages WHERE thread_id = ? ORDER BY id", threadID)
 	if err != nil {
 		return nil, err
 	}
@@ -363,7 +401,7 @@ func (s *Store) aiMessages(threadID string) ([]AIMessage, error) {
 	var out []AIMessage
 	for rows.Next() {
 		var m AIMessage
-		if err := rows.Scan(&m.ID, &m.Role, &m.Mode, &m.Author, &m.Text, &m.Status, &m.Err); err != nil {
+		if err := rows.Scan(&m.ID, &m.Role, &m.Mode, &m.Author, &m.Text, &m.Status, &m.Err, &m.Calc); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
@@ -394,13 +432,14 @@ func (s *Store) AddAIExchange(threadID, mode, author, text string, at time.Time)
 }
 
 // FinishAIMessage stores an answer in the style it was given in (R-151); an empty mode keeps
-// the one it was asked in, and a non-empty errMsg marks it failed.
-func (s *Store) FinishAIMessage(id int64, mode, text, errMsg string) error {
+// the one it was asked in, calc holds the calculations behind it (R-154), and a non-empty errMsg
+// marks it failed.
+func (s *Store) FinishAIMessage(id int64, mode, text, calc, errMsg string) error {
 	status := AIDone
 	if errMsg != "" {
 		status = AIFailed
 	}
-	_, err := s.db.Exec("UPDATE ai_messages SET mode = COALESCE(NULLIF(?, ''), mode), text = ?, status = ?, error = ? WHERE id = ?", mode, text, status, errMsg, id)
+	_, err := s.db.Exec("UPDATE ai_messages SET mode = COALESCE(NULLIF(?, ''), mode), text = ?, calc = ?, status = ?, error = ? WHERE id = ?", mode, text, calc, status, errMsg, id)
 	return err
 }
 

@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"image"
 	"image/png"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -14,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/maciekgangus/inkroom/server/internal/calc"
 	"github.com/maciekgangus/inkroom/server/internal/llm"
 	"github.com/maciekgangus/inkroom/server/internal/store"
 )
@@ -24,6 +27,9 @@ type stubModel struct {
 	fail  error
 	// out is what the model says, in pieces; by default a short answer.
 	out []string
+	// rounds are the tool calls of the next answers that offer tools, one list per round
+	// (R-154); a request that forbids tools gets none.
+	rounds [][]llm.ToolCall
 }
 
 func (m *stubModel) Stream(_ context.Context, req llm.Request, on func(string)) (llm.Usage, error) {
@@ -39,7 +45,25 @@ func (m *stubModel) Stream(_ context.Context, req llm.Request, on func(string)) 
 	for _, d := range m.out {
 		on(d)
 	}
-	return llm.Usage{In: 1000, Out: 100, CostUSD: -1, Known: true}, nil
+	u := llm.Usage{In: 1000, Out: 100, CostUSD: -1, Known: true}
+	if len(req.Tools) > 0 && !req.NoTools && len(m.rounds) > 0 {
+		u.Calls, m.rounds = m.rounds[0], m.rounds[1:]
+	}
+	return u, nil
+}
+
+// stubCalc runs nothing: it answers every code with its output, and records the code.
+type stubCalc struct {
+	mu    sync.Mutex
+	codes []string
+	out   calc.Result
+}
+
+func (c *stubCalc) Run(_ context.Context, code string) (calc.Result, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.codes = append(c.codes, code)
+	return c.out, nil
 }
 
 func (m *stubModel) n() int { m.mu.Lock(); defer m.mu.Unlock(); return len(m.calls) }
@@ -461,5 +485,96 @@ func TestStyleTagIsCutFromTheStream(t *testing.T) {
 		if out.String() != c.text || tag.style != c.style {
 			t.Errorf("%q: got %q, %q", c.in, out.String(), tag.style)
 		}
+	}
+}
+
+func calcCall(id, code string) llm.ToolCall {
+	return llm.ToolCall{ID: id, Name: "calc", Args: `{"code": ` + strconvQuote(code) + `}`}
+}
+
+func strconvQuote(s string) string { b, _ := json.Marshal(s); return string(b) }
+
+// The model has every sum done in Python (R-154): the tool and its rules are offered, the result
+// goes back as the tool's answer, the calculations are kept with the answer, and every round is
+// paid for.
+func TestChatCalculatesWithPython(t *testing.T) {
+	srv, a, m, owner, id := chatBoard(t)
+	c := &stubCalc{out: calc.Result{Output: "[2, 3]\n"}}
+	a.configureCalc(c)
+	msgs := confirmedThread(t, srv, &owner, id)
+	payer, err := a.st.UserByEmail("a@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, _ := a.st.AIBalance(payer.ID)
+	m.mu.Lock()
+	m.rounds = [][]llm.ToolCall{{calcCall("c1", "print(solve(x**2-5*x+6))")}}
+	m.mu.Unlock()
+	if got := status(call(t, srv, "POST", msgs, `{"mode":"solve"}`, &owner)); got != http.StatusAccepted {
+		t.Fatalf("ask: %d", got)
+	}
+	ans := answered(t, srv, id, &owner, 1)
+	m.mu.Lock()
+	first, second := m.calls[1], m.calls[2]
+	m.mu.Unlock()
+	if len(first.Tools) != 1 || first.Tools[0].Name != "calc" || !strings.Contains(first.System, "SymPy") {
+		t.Fatalf("the tool and its rules are offered: %+v", first.Tools)
+	}
+	if len(c.codes) != 1 || c.codes[0] != "print(solve(x**2-5*x+6))" {
+		t.Fatalf("codes run: %q", c.codes)
+	}
+	n := len(second.Messages)
+	if n < 2 || len(second.Messages[n-2].Calls) != 1 || second.Messages[n-1].Role != "tool" ||
+		second.Messages[n-1].CallID != "c1" || !strings.Contains(second.Messages[n-1].Text, "[2, 3]") {
+		t.Fatalf("the result goes back to the model: %+v", second.Messages)
+	}
+	steps, _ := ans["calc"].([]any)
+	if len(steps) != 1 || steps[0].(map[string]any)["output"] != "[2, 3]\n" {
+		t.Fatalf("the calculations are kept with the answer: %v", ans)
+	}
+	cfg := defaultAIConfig()
+	after, _ := a.st.AIBalance(payer.ID)
+	if spent, want := before-after, int64(math.Ceil(2*(1000*cfg.priceIn+100*cfg.priceOut))); spent != want {
+		t.Fatalf("both rounds are paid for: spent %d, want %d", spent, want)
+	}
+}
+
+// After six runs the model must finish without more calculations.
+func TestChatCalculationsAreLimited(t *testing.T) {
+	srv, a, m, owner, id := chatBoard(t)
+	a.configureCalc(&stubCalc{out: calc.Result{Output: "1\n"}})
+	msgs := confirmedThread(t, srv, &owner, id)
+	m.mu.Lock()
+	for i := 0; i < 10; i++ {
+		m.rounds = append(m.rounds, []llm.ToolCall{calcCall("c", "print(1)")})
+	}
+	m.mu.Unlock()
+	if got := status(call(t, srv, "POST", msgs, `{"mode":"solve"}`, &owner)); got != http.StatusAccepted {
+		t.Fatalf("ask: %d", got)
+	}
+	ans := answered(t, srv, id, &owner, 1)
+	if steps, _ := ans["calc"].([]any); len(steps) != maxCalcRuns {
+		t.Fatalf("runs: %d", len(steps))
+	}
+	m.mu.Lock()
+	last := m.calls[len(m.calls)-1]
+	m.mu.Unlock()
+	if !last.NoTools {
+		t.Fatal("the last round forbids more calculations")
+	}
+}
+
+func TestChatWithoutCalcOffersNoTool(t *testing.T) {
+	srv, _, m, owner, id := chatBoard(t)
+	msgs := confirmedThread(t, srv, &owner, id)
+	if got := status(call(t, srv, "POST", msgs, `{"mode":"solve"}`, &owner)); got != http.StatusAccepted {
+		t.Fatalf("ask: %d", got)
+	}
+	answered(t, srv, id, &owner, 1)
+	if q := m.calls[1]; len(q.Tools) != 0 || strings.Contains(q.System, "SymPy") {
+		t.Fatal("no tool without the calc server")
+	}
+	if len(m.calls[0].Tools) != 0 {
+		t.Fatal("reading never calculates")
 	}
 }

@@ -16,26 +16,45 @@ import (
 	"time"
 )
 
-// Message is one turn; Image, when set, goes before the text.
+// Message is one turn; Image, when set, goes before the text. An assistant turn may carry the
+// tool calls it made, and a "tool" turn answers the call CallID with its Text (R-154).
 type Message struct {
 	Role, Text string
 	Image      []byte
 	Mime       string
+	Calls      []ToolCall
+	CallID     string
 }
 
-// Request is one completion.
+// Tool is a function the model may call; Params is its JSON schema.
+type Tool struct {
+	Name, Description string
+	Params            map[string]any
+}
+
+// ToolCall is the model asking for a tool; Args is JSON.
+type ToolCall struct {
+	ID, Name, Args string
+}
+
+// Request is one completion. NoTools keeps the tools described but forbids calling them, so a
+// conversation that already has calls can be closed.
 type Request struct {
 	System    string
 	Messages  []Message
 	MaxTokens int
+	Tools     []Tool
+	NoTools   bool
 }
 
-// Usage is what a call cost. Known is false when the provider may have billed the call but did
-// not say how much; CostUSD is negative when it gave tokens but no price.
+// Usage is what a call cost and the tools it asked for. Known is false when the provider may
+// have billed the call but did not say how much; CostUSD is negative when it gave tokens but no
+// price.
 type Usage struct {
 	In, Out int
 	CostUSD float64
 	Known   bool
+	Calls   []ToolCall
 }
 
 // Provider answers a request, passing the text on as it arrives.
@@ -64,23 +83,63 @@ type imageURL struct {
 }
 
 type chatMessage struct {
-	Role    string `json:"role"`
-	Content any    `json:"content"`
+	Role    string     `json:"role"`
+	Content any        `json:"content"`
+	Calls   []wireCall `json:"tool_calls,omitempty"`
+	CallID  string     `json:"tool_call_id,omitempty"`
+}
+
+type wireCall struct {
+	ID       string       `json:"id"`
+	Type     string       `json:"type"`
+	Function wireFunction `json:"function"`
+}
+
+type wireFunction struct {
+	Name      string `json:"name"`
+	Arguments string `json:"arguments"`
+}
+
+type wireTool struct {
+	Type     string         `json:"type"`
+	Function map[string]any `json:"function"`
 }
 
 func (o *OpenAI) body(req Request) ([]byte, error) {
 	msgs := []chatMessage{{Role: "system", Content: req.System}}
 	for _, m := range req.Messages {
-		if m.Image == nil {
-			msgs = append(msgs, chatMessage{m.Role, m.Text})
-			continue
+		switch {
+		case len(m.Calls) > 0:
+			// Some providers refuse an empty text next to the calls: no text is null.
+			var text any
+			if m.Text != "" {
+				text = m.Text
+			}
+			msg := chatMessage{Role: m.Role, Content: text}
+			for _, c := range m.Calls {
+				msg.Calls = append(msg.Calls, wireCall{c.ID, "function", wireFunction{c.Name, c.Args}})
+			}
+			msgs = append(msgs, msg)
+		case m.Image == nil:
+			msgs = append(msgs, chatMessage{Role: m.Role, Content: m.Text, CallID: m.CallID})
+		default:
+			url := "data:" + m.Mime + ";base64," + base64.StdEncoding.EncodeToString(m.Image)
+			msgs = append(msgs, chatMessage{Role: m.Role, Content: []part{{Type: "image_url", ImageURL: &imageURL{url}}, {Type: "text", Text: m.Text}}})
 		}
-		url := "data:" + m.Mime + ";base64," + base64.StdEncoding.EncodeToString(m.Image)
-		msgs = append(msgs, chatMessage{m.Role, []part{{Type: "image_url", ImageURL: &imageURL{url}}, {Type: "text", Text: m.Text}}})
 	}
 	body := map[string]any{
 		"model": o.Model, "messages": msgs, "max_tokens": req.MaxTokens,
 		"stream": true, "stream_options": map[string]bool{"include_usage": true},
+	}
+	if len(req.Tools) > 0 {
+		var tools []wireTool
+		for _, t := range req.Tools {
+			tools = append(tools, wireTool{"function", map[string]any{"name": t.Name, "description": t.Description, "parameters": t.Params}})
+		}
+		body["tools"] = tools
+		if req.NoTools {
+			body["tool_choice"] = "none"
+		}
 	}
 	if strings.Contains(o.BaseURL, "openrouter.ai") {
 		body["usage"] = map[string]bool{"include": true}
@@ -140,6 +199,14 @@ func (o *OpenAI) Stream(ctx context.Context, req Request, onDelta func(string)) 
 			Choices []struct {
 				Delta struct {
 					Content string `json:"content"`
+					Calls   []struct {
+						Index    int    `json:"index"`
+						ID       string `json:"id"`
+						Function struct {
+							Name      string `json:"name"`
+							Arguments string `json:"arguments"`
+						} `json:"function"`
+					} `json:"tool_calls"`
 				} `json:"delta"`
 			} `json:"choices"`
 			Usage *struct {
@@ -159,6 +226,23 @@ func (o *OpenAI) Stream(ctx context.Context, req Request, onDelta func(string)) 
 		}
 		if len(chunk.Choices) > 0 && chunk.Choices[0].Delta.Content != "" {
 			onDelta(chunk.Choices[0].Delta.Content)
+		}
+		// A tool call comes in pieces: its id and name first, its arguments spread over chunks.
+		if len(chunk.Choices) > 0 {
+			for _, c := range chunk.Choices[0].Delta.Calls {
+				if c.Index < 0 || c.Index > 16 {
+					continue
+				}
+				for len(usage.Calls) <= c.Index {
+					usage.Calls = append(usage.Calls, ToolCall{})
+				}
+				call := &usage.Calls[c.Index]
+				if c.ID != "" {
+					call.ID = c.ID
+				}
+				call.Name += c.Function.Name
+				call.Args += c.Function.Arguments
+			}
 		}
 		if u := chunk.Usage; u != nil {
 			usage.In, usage.Out, usage.Known = u.In, u.Out, true
@@ -193,6 +277,15 @@ func (f Fake) Stream(ctx context.Context, req Request, onDelta func(string)) (Us
 	// A free question (R-151): the model names the style it picked, as a real one is told to.
 	if n := len(req.Messages); n > 0 && strings.Contains(req.Messages[n-1].Text, "Styl: wybierz sam") {
 		answer = "[styl: teoria]\n**Atrapa modelu, czysta teoria.** Wyróżnik $\\Delta = b^2-4ac$ mówi, ile pierwiastków ma równanie kwadratowe."
+	}
+	// With the calc tool (R-154) it asks for one calculation, then answers from its result.
+	if len(req.Tools) > 0 && !req.NoTools && len(req.Messages) > 0 && req.Messages[len(req.Messages)-1].Role != "tool" {
+		onDelta("Policzę pierwiastki.")
+		return Usage{In: 100, Out: 20, Known: true, Calls: []ToolCall{{ID: "fake-1", Name: req.Tools[0].Name,
+			Args: `{"code": "x = symbols('x')\nprint(solve(x**2 - 5*x + 6, x))"}`}}}, nil
+	}
+	if n := len(req.Messages); n > 0 && req.Messages[n-1].Role == "tool" {
+		answer = "**Atrapa modelu z obliczeniami.** Python policzył pierwiastki $x^2-5x+6=0$: `" + strings.TrimSpace(req.Messages[n-1].Text) + "`. Sprawdź, podstawiając je do równania."
 	}
 	if strings.Contains(req.System, "TRANSKRYPCJA") {
 		answer = "## Treść zadania\n(atrapa) Rozwiąż równanie $x^2 - 5x + 6 = 0$.\n\n## Dane\n$a = 1,\\ b = -5,\\ c = 6$\n\n## Szukane\n$x_1, x_2$\n\n## Rozwiązanie z tablicy\n$\\Delta = 25 - 24 = 1$\n\n## Niepewne\nbrak"

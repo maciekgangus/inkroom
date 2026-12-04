@@ -49,6 +49,35 @@ describe("chat events", () => {
 		expect(list[0].messages[0].text).toBe("Spróbuj");
 	});
 
+	it("marks an answer while Python calculates (R-154)", () => {
+		const start = thread({
+			messages: [
+				{
+					id: 7,
+					role: "assistant",
+					mode: "solve",
+					author: "",
+					text: "",
+					status: "pending",
+				},
+			],
+		});
+		const on = applyChatEvent([start], {
+			t: "chat_calc",
+			threadId: "t1",
+			messageId: 7,
+			running: true,
+		});
+		expect(on[0].messages[0].calculating).toBe(true);
+		const off = applyChatEvent(on, {
+			t: "chat_calc",
+			threadId: "t1",
+			messageId: 7,
+			running: false,
+		});
+		expect(off[0].messages[0].calculating).toBe(false);
+	});
+
 	it("removes a deleted thread and ignores what it does not know", () => {
 		const list = [thread()];
 		expect(applyChatEvent(list, { t: "chat_gone", threadId: "t1" })).toEqual(

@@ -12,3 +12,6 @@ services:
     security_opt: ["label=disable"]
   shell:
     security_opt: ["label=disable"]
+  # The calc container shares its socket's volume with the app (R-154); no-new-privileges stays.
+  calc:
+    security_opt: ["label=disable"]

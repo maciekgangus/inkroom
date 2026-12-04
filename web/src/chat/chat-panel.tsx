@@ -5,6 +5,7 @@ import { Icon } from "../icon";
 import * as api from "./api";
 import {
 	applyChatEvent,
+	type CalcStep,
 	type ChatEvent,
 	type ChatInfo,
 	creditsLabel,
@@ -548,6 +549,26 @@ function AnswerActions({
 	);
 }
 
+/** The Python behind an answer, folded away, for whoever wants to check it (R-154). */
+function Calculations({ steps }: { steps: CalcStep[] }) {
+	return (
+		<details class="chat-calc">
+			<summary>Obliczenia ({steps.length})</summary>
+			{steps.map((s, i) => (
+				<div key={i} class="chat-calc-step">
+					<pre>
+						<code>{s.code}</code>
+					</pre>
+					<pre class="chat-calc-out">
+						{s.output.trim() || (s.error ? "" : "(nic nie wypisano)")}
+						{s.error && <span class="chat-calc-error">{s.error}</span>}
+					</pre>
+				</div>
+			))}
+		</details>
+	);
+}
+
 /** Stands where words are about to appear. */
 function Skeleton({ label }: { label: string }) {
 	return (
@@ -658,8 +679,16 @@ function ThreadView(props: ThreadProps) {
 								<span class="chat-style">{styleLabel(m.mode)}</span>
 							)}
 							<RichText source={m.text} />
-							{m.status === "pending" && !m.text && (
+							{m.status === "pending" && m.calculating && (
+								<p class="chat-calculating" role="status">
+									Liczę…
+								</p>
+							)}
+							{m.status === "pending" && !m.text && !m.calculating && (
 								<Skeleton label="Bot pisze" />
+							)}
+							{m.status !== "pending" && m.calc && m.calc.length > 0 && (
+								<Calculations steps={m.calc} />
 							)}
 							{m.error && <p class="chat-error">{m.error}</p>}
 							{m.status === "done" && m.text && (
