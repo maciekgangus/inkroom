@@ -85,7 +85,9 @@ export function AccountDialog({
 	// The AI credits the admin gave the account, less what its questions cost (R-148).
 	useEffect(() => {
 		api.aiCredits().then(
-			(r) => setCredits(r.credits),
+			(r) => {
+				if (typeof r?.credits === "number") setCredits(r.credits);
+			},
 			() => {},
 		);
 	}, []);
