@@ -7132,12 +7132,11 @@ dialog.shortcuts-dialog::backdrop {
 body:has(.chat-pill) .task-bar {
 	bottom: calc(64px + env(safe-area-inset-bottom));
 }
-/* On a narrow screen the bottom corners reach the middle: the buttons go above them. */
+/* On a narrow screen the bottom corners reach the middle, in two rows (the zoom above the
+   background): the buttons go above both. */
 @media (max-width: 760px) {
-	.task-bar {
-		bottom: calc(80px + env(safe-area-inset-bottom));
-	}
+	.task-bar,
 	body:has(.chat-pill) .task-bar {
-		bottom: calc(128px + env(safe-area-inset-bottom));
+		bottom: calc(126px + env(safe-area-inset-bottom));
 	}
 }
