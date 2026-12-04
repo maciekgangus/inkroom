@@ -17,7 +17,7 @@ test("the top bar never runs under the logo", async ({ page }) => {
 	const logo = await page.locator("a.brand-corner").boundingBox();
 	if (!logo) throw new Error("no logo");
 	for (const sel of [
-		".topbar .board-title",
+		".topbar .board-title, .topbar .board-title-fold",
 		".topbar .toolbar",
 		".topbar .participants",
 		".topbar .board-menu",

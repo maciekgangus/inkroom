@@ -57,22 +57,23 @@ test.describe("a touch screen: a slim bar with targets for a finger and a pen (R
 			expect((await box(page, sel)).width, sel).toBe(ISLAND);
 	});
 
-	test("the people and the buttons beside them never part into two rows", async ({
+	test("the people and the buttons beside them never part into two columns (R-110)", async ({
 		page,
 	}) => {
-		// an older iPad held across: the shorter bar leaves room for the people alone beside it
+		// an older iPad held across: they stand in one column under the mark
 		await page.setViewportSize({ width: 1024, height: 768 });
 		// an upright project: wait until the column has become the bar across
 		await expect(page.locator(".toolbar.rail")).toHaveCount(0);
 		// all read in one go, so a layout still settling cannot be caught half way
-		const rows = await page.evaluate(
+		const middles = await page.evaluate(
 			(sels) =>
-				sels.map(
-					(sel) => document.querySelector(sel)?.getBoundingClientRect().y,
-				),
+				sels.map((sel) => {
+					const r = document.querySelector(sel)?.getBoundingClientRect();
+					return r && r.x + r.width / 2;
+				}),
 			islands,
 		);
-		expect(new Set(rows).size, rows.join(", ")).toBe(1);
+		expect(new Set(middles).size, middles.join(", ")).toBe(1);
 	});
 
 	test("upright, the column stands right under the mark in the corner", async ({

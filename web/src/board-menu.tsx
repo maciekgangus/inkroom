@@ -51,7 +51,12 @@ export function BoardMenuButton({ onOpen }: { onOpen: (at: MenuAt) => void }) {
 			title="Menu tablicy"
 			onClick={(e) => {
 				const r = e.currentTarget.getBoundingClientRect();
-				onOpen({ x: r.right - 220, y: r.bottom + 8 });
+				// In the column of a tablet held across (R-110) the menu opens beside the button.
+				onOpen(
+					e.currentTarget.closest(".l-column")
+						? { x: r.right + 8, y: r.top }
+						: { x: r.right - 220, y: r.bottom + 8 },
+				);
 			}}
 		>
 			<Icon name="more" />
