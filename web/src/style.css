@@ -4255,6 +4255,63 @@ dialog.shortcuts-dialog::backdrop {
 .topbar.compact .board-title {
 	width: 200px;
 }
+/*
+ * A tablet (R-110): the buttons make an L round the mark in the corner, as little of the board
+ * covered as can be. Held upright the tools are the rail down the left edge, so the name (folded
+ * into a button), the people and the other buttons stand in a row along the top beside the mark.
+ */
+.topbar.l-row {
+	left: 60px;
+	right: 12px;
+	width: auto;
+	max-width: none;
+	margin: 0;
+	flex-wrap: nowrap;
+	justify-content: flex-start;
+}
+/* Held across the tools take the top, starting beside the mark, and the rest stand under the mark. */
+.topbar.l-column {
+	top: 60px;
+	left: 12px;
+	width: auto;
+	max-width: none;
+	flex-direction: column;
+	flex-wrap: nowrap;
+	align-items: flex-start;
+	transform: none;
+}
+.topbar.l-column .toolbar,
+.topbar.l-column .toolbar-note {
+	position: fixed;
+	top: 12px;
+	left: 60px;
+	max-width: calc(100vw - 72px);
+}
+.topbar.l-column .topbar-side,
+.topbar.l-column .participants {
+	flex-direction: column;
+	align-items: flex-start;
+}
+.topbar.l-column .participants {
+	align-items: center;
+	width: 40px;
+	height: auto;
+	padding: 5px 0;
+}
+/* What hangs from a button of the column opens on its right, not off the left edge. */
+.topbar.l-column .board-title-pop,
+.topbar.l-column .share-said {
+	top: 0;
+	left: calc(100% + 8px);
+	right: auto;
+}
+.topbar.l-column .participant::after,
+.topbar.l-column .participants-more::after {
+	top: 50%;
+	left: calc(100% + 10px);
+	right: auto;
+	transform: translateY(-50%);
+}
 
 /*
  * The account window (R-085): the frame of the shortcuts window, restyled like the object menus and

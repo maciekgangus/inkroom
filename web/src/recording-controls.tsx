@@ -290,11 +290,16 @@ export function RecordingControls({
 					// Outside the top bar, which is transformed and would clip or move it.
 					const r = e.currentTarget.getBoundingClientRect();
 					const width = Math.min(360, innerWidth - 16);
+					// In the column of a tablet held across (R-110) it opens beside the button.
+					const beside = !!e.currentTarget.closest(".l-column");
 					const left = Math.max(
 						8,
-						Math.min(r.right - width, innerWidth - width - 8),
+						Math.min(
+							beside ? r.right + 8 : r.right - width,
+							innerWidth - width - 8,
+						),
 					);
-					setAt({ top: r.bottom + 8, left, width });
+					setAt({ top: beside ? r.top : r.bottom + 8, left, width });
 					setConfirming("");
 					setOpen(!open);
 				}}

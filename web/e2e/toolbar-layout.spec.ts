@@ -26,8 +26,8 @@ test("upright, the tools stand in a column down the left edge (R-082)", async ({
 	const eraser = await box(page, ".toolbar [aria-label='eraser']");
 	expect(eraser.y).toBeGreaterThan(pen.y + pen.height - 1);
 	expect(Math.abs(eraser.x - pen.x)).toBeLessThan(2);
-	// the name stays in the top bar, clear of the rail
-	const title = await box(page, ".topbar .board-title");
+	// the name (a button on a tablet, R-110) stays in the top bar, clear of the rail
+	const title = await box(page, ".topbar [aria-label='Nazwa tablicy']");
 	expect(title.x).toBeGreaterThan(rail.x + rail.width);
 });
 
@@ -81,23 +81,29 @@ test("across, the narrow bar is one row with one settings button (R-082)", async
 	await expect(page.locator("[aria-label='pen settings']")).toBeVisible();
 	await expect(page.locator("[aria-label='size 1']")).toHaveCount(0);
 	const tb = await box(page, ".toolbar");
-	const title = await box(page, ".topbar .board-title");
-	expect(Math.abs(tb.y - title.y)).toBeLessThan(20); // the same row
+	const mark = await box(page, ".brand-corner");
+	expect(Math.abs(tb.y - mark.y)).toBeLessThan(20); // the row of the mark (R-110)
 	await page.locator("[aria-label='pen settings']").tap();
 	const list = await box(page, ".settings-list");
 	expect(list.x + list.width).toBeLessThanOrEqual(width);
 	expect(list.y + list.height).toBeLessThanOrEqual(height);
 });
 
-test("a wide window keeps the full bar as it is (R-082)", async ({ page }) => {
-	await page.setViewportSize({ width: 1700, height: 900 });
-	// a PC: not an upright tablet, wide enough for everything in one row
-	await expect(page.locator("[aria-label='pen settings']")).toHaveCount(0);
-	await expect(page.locator("[aria-label='size 1']")).toBeVisible();
-	await expect(page.locator(".toolbar.rail")).toHaveCount(0);
-	const tb = await box(page, ".toolbar");
-	const title = await box(page, ".topbar .board-title");
-	expect(Math.abs(tb.y - title.y)).toBeLessThan(20);
+test.describe("a computer", () => {
+	test.use({ hasTouch: false, isMobile: false });
+
+	test("a wide window keeps the full bar as it is (R-082)", async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 1700, height: 900 });
+		// a PC: not an upright tablet, wide enough for everything in one row
+		await expect(page.locator("[aria-label='pen settings']")).toHaveCount(0);
+		await expect(page.locator("[aria-label='size 1']")).toBeVisible();
+		await expect(page.locator(".toolbar.rail")).toHaveCount(0);
+		const tb = await box(page, ".toolbar");
+		const title = await box(page, ".topbar .board-title");
+		expect(Math.abs(tb.y - title.y)).toBeLessThan(20);
+	});
 });
 
 test("on a wide window the palette shuts after a colour from the bar, from the fourth place and from itself", async ({
