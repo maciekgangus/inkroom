@@ -14,6 +14,7 @@ import type { ImageCache } from "./image-cache";
 import { imageRect } from "./image-geometry";
 import type { LaserLine } from "./laser";
 import { lodTier } from "./lod";
+import { drawMath } from "./math";
 import { outlinePolygon } from "./outline-lod";
 import {
 	currentBgPixelRatio,
@@ -638,7 +639,10 @@ function drawText(
 	};
 	for (const line of layoutOf(s).lines) {
 		const top = y + line.y;
-		const base = top + firstOf(line.fs, line.h);
+		// A line made taller for a formula keeps its text where it would be, below the extra room.
+		const above = line.above ?? 0;
+		const base =
+			top + above + firstOf(line.fs, line.h - above - (line.below ?? 0));
 		if (line.quote) {
 			ctx.save();
 			ctx.globalAlpha *= 0.3;
@@ -651,6 +655,23 @@ function drawText(
 			ctx.fillText(line.marker.text, x + line.marker.x, base);
 		}
 		for (const run of line.runs) {
+			const shape = run.math?.shape;
+			if (shape) {
+				drawMath(ctx, shape, x + run.x, base, line.fs);
+				continue;
+			}
+			if (run.math?.error) {
+				// A formula that cannot be set shows its source over a red line (R-103).
+				ctx.save();
+				ctx.fillStyle = "#e5484d";
+				ctx.fillRect(
+					x + run.x,
+					base + line.fs * 0.12,
+					run.w,
+					Math.max(1, line.fs / 14),
+				);
+				ctx.restore();
+			}
 			if (run.code) {
 				ctx.save();
 				ctx.globalAlpha *= 0.09;

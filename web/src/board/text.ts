@@ -1,6 +1,7 @@
 import type { Stroke } from "./board";
 import { maxOf } from "./extent";
 import { isPlain, type MdBlock, parseMarkdown, plainText } from "./markdown";
+import { type MathShape, mathShape, setMathReadyHandler } from "./math";
 import {
 	CHAR_WIDTH,
 	estimateWidth,
@@ -45,6 +46,12 @@ function measureRun(text: string, fontSize: number, font: string): number {
 let fontEpoch = 0;
 const layouts = new WeakMap<Stroke, { epoch: number; layout: TextLayout }>();
 
+// The formula engine came (R-103): texts laid out with formulas as their source are laid out again.
+setMathReadyHandler(() => {
+	fontEpoch++;
+	onFontReady?.();
+});
+
 /** Tells the layout that the board's font has loaded, so the widths it measured are out of date. */
 export function fontsChanged(): void {
 	fontEpoch++;
@@ -88,6 +95,11 @@ export interface LaidRun {
 	font: string;
 	strike?: boolean;
 	code?: boolean;
+	/**
+	 * A formula (R-103): its shape once set; without one (the engine still coming, or the
+	 * formula wrong) the run is its source, drawn in the code face.
+	 */
+	math?: { display: boolean; shape?: MathShape; error?: boolean };
 }
 
 /** One line of a text, as it is drawn. */
@@ -103,6 +115,9 @@ export interface LaidLine {
 	marker?: { text: string; x: number; font: string };
 	/** A line of a quote: drawn with a bar at its left. */
 	quote?: boolean;
+	/** Room added above and below the line for a tall formula (R-103): `h` includes it. */
+	above?: number;
+	below?: number;
 }
 
 /** A text laid out: its lines, and its size when it has no width of its own (R-102). */
@@ -117,6 +132,13 @@ export interface TextLayout {
 }
 
 const HEADING_SCALE = { h1: 1.7, h2: 1.4, h3: 1.18 } as const;
+/**
+ * How far a line of text reaches above and below its baseline, as parts of the font size (Inter,
+ * centred in its line): a formula taller than that gets room of its own, plus a little air.
+ */
+const ROOM_ABOVE = LINE_HEIGHT / 2 + 0.36;
+const ROOM_BELOW = LINE_HEIGHT / 2 - 0.36;
+const MATH_AIR = 0.12;
 const CODE_SCALE = 0.9;
 /** The step of a list level, and the indent of a quote, as multiples of the font size. */
 const INDENT = 1.3;
@@ -131,12 +153,44 @@ interface Piece {
 	strike?: boolean;
 	code?: boolean;
 	style: Style;
+	math?: LaidRun["math"];
+	/** The width of a set formula. */
+	w?: number;
 }
 
 function pieces(block: MdBlock, fs: number, family: FontKey): Piece[] {
 	const heading = block.kind in HEADING_SCALE;
 	const out: Piece[] = [];
 	for (const r of block.runs) {
+		if (r.math) {
+			const display = block.kind === "math";
+			const shape = mathShape(r.text, display);
+			const font = textFont(fs * CODE_SCALE, "mono");
+			const fence = display ? "$$" : "$";
+			const source = `${fence}${r.text.replace(/\s*\n\s*/g, " ")}${fence}`;
+			if (shape && !shape.error) {
+				out.push({
+					text: source,
+					space: false,
+					font,
+					px: fs,
+					style: {},
+					math: { display, shape },
+					w: (shape.w * fs) / 1000,
+				});
+			} else {
+				ensureFont("mono");
+				out.push({
+					text: source,
+					space: false,
+					font,
+					px: fs * CODE_SCALE,
+					style: {},
+					math: shape ? { display, error: true } : { display },
+				});
+			}
+			continue;
+		}
 		const style: Style = { bold: r.bold || heading, italic: r.italic };
 		const px = r.code ? fs * CODE_SCALE : fs;
 		const fam = r.code ? "mono" : family;
@@ -168,6 +222,8 @@ function flow(ps: Piece[], left: number, avail: number): LaidRun[][] {
 		const last = line[line.length - 1];
 		if (
 			last &&
+			!last.math &&
+			!p.math &&
 			last.font === p.font &&
 			!last.strike === !p.strike &&
 			!last.code === !p.code
@@ -178,6 +234,7 @@ function flow(ps: Piece[], left: number, avail: number): LaidRun[][] {
 			const run: LaidRun = { text, x: left + x, w, font: p.font };
 			if (p.strike) run.strike = true;
 			if (p.code) run.code = true;
+			if (p.math) run.math = p.math;
 			line.push(run);
 		}
 		x += w;
@@ -188,7 +245,7 @@ function flow(ps: Piece[], left: number, avail: number): LaidRun[][] {
 	};
 	let pending = null as { p: Piece; w: number; text: string } | null;
 	for (const p of ps) {
-		const w = measureRun(p.text, p.px, p.font);
+		const w = p.w ?? measureRun(p.text, p.px, p.font);
 		if (p.space) {
 			pending = {
 				p,
@@ -204,7 +261,8 @@ function flow(ps: Piece[], left: number, avail: number): LaidRun[][] {
 			add(pending.p, pending.text, gap);
 		}
 		pending = null;
-		if (w <= avail || avail <= 0) {
+		// A formula is never cut: one wider than the area sticks out of it.
+		if (w <= avail || avail <= 0 || p.math) {
 			add(p, p.text, w);
 			continue;
 		}
@@ -243,6 +301,21 @@ function styledLayout(s: Stroke, blocks: MdBlock[]): TextLayout {
 		const flowed = flow(pieces(block, bfs, family), left, avail);
 		flowed.forEach((runs, i) => {
 			const line: LaidLine = { y, h, fs: bfs, runs };
+			let up = 0;
+			let down = 0;
+			for (const r of runs) {
+				const shape = r.math?.shape;
+				if (!shape) continue;
+				up = Math.max(up, (shape.h / 1000 + MATH_AIR - ROOM_ABOVE) * bfs);
+				down = Math.max(down, (shape.d / 1000 + MATH_AIR - ROOM_BELOW) * bfs);
+			}
+			if (up > 0) line.above = up;
+			if (down > 0) line.below = down;
+			line.h = h + Math.max(0, up) + Math.max(0, down);
+			// A formula of its own line stands in the middle of an area.
+			const only = runs.length === 1 ? runs[0] : null;
+			if (only?.math?.display && s.width !== undefined)
+				only.x = Math.max(0, (s.width - only.w) / 2);
 			if (i === 0 && block.marker) {
 				const font = textFont(bfs, family, {});
 				const mw = measureRun(block.marker, bfs, font);
@@ -253,7 +326,7 @@ function styledLayout(s: Stroke, blocks: MdBlock[]): TextLayout {
 			texts.push(runs.map((r) => r.text).join(""));
 			const last = runs[runs.length - 1];
 			if (last) width = Math.max(width, last.x + last.w);
-			y += h;
+			y += line.h;
 		});
 	}
 	return { lines, width, height: y, plain: false, texts };

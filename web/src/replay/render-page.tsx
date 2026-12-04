@@ -1,5 +1,6 @@
 import { useEffect } from "preact/hooks";
 import { ImageCache } from "../board/image-cache";
+import { loadMath } from "../board/math";
 import { fitCamera } from "./camera";
 import type { ReplayEngine } from "./engine";
 import { avcCodec, frameCount, frameTimeMs, keyframeEvery } from "./frames";
@@ -81,6 +82,8 @@ export function RenderPage({
 				const { index, engine } = await loaded;
 				const images = new ImageCache(boardId, () => {});
 				await warmImages(engine, images);
+				// Formulas (R-103) are set before the first frame, not shown as source in it.
+				await loadMath();
 				const canvas = document.createElement("canvas");
 				canvas.width = o.width;
 				canvas.height = o.height;
