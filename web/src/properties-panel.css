@@ -604,7 +604,11 @@
 	overflow-x: auto;
 }
 .fn-tex {
+	/* not the board's canvas: in the flow, its size set by the formula */
+	position: static;
+	inset: auto;
 	display: block;
+	touch-action: auto;
 	color: var(--text);
 }
 .fn-own-error {

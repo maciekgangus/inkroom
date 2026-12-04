@@ -433,21 +433,24 @@ export function PropertiesPanel({
 									<Icon name={s.icon} />
 								</button>
 							))}
-						{can.arrow && (can.dash || can.size) && <span class="prop-sep" />}
-						{can.arrow &&
-							ARROW_CHOICES.map((a) => (
-								<button
-									type="button"
-									key={a.arrow}
-									title={a.label}
-									aria-label={`prop arrow ${a.arrow}`}
-									aria-pressed={now.arrow === a.arrow}
-									class={`icon ${on(now.arrow === a.arrow)}`}
-									onClick={() => onChange({ arrow: a.arrow })}
-								>
-									<Icon name={a.icon} />
-								</button>
-							))}
+					</Group>
+				)}
+				{/* The heads have a row of their own: with the widths and styles they do not fit. */}
+				{can.arrow && (
+					<Group options>
+						{ARROW_CHOICES.map((a) => (
+							<button
+								type="button"
+								key={a.arrow}
+								title={a.label}
+								aria-label={`prop arrow ${a.arrow}`}
+								aria-pressed={now.arrow === a.arrow}
+								class={`icon ${on(now.arrow === a.arrow)}`}
+								onClick={() => onChange({ arrow: a.arrow })}
+							>
+								<Icon name={a.icon} />
+							</button>
+						))}
 					</Group>
 				)}
 				{!can.plane && <Group sliders>{sizeAndOpacity}</Group>}
