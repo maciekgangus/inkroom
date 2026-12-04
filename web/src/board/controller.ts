@@ -1224,6 +1224,43 @@ export class Controller {
 		);
 	}
 
+	/**
+	 * Puts an AI answer on the board (R-154): its elements as one new task centred at `at`, and
+	 * the marks as they are (they carry the task they join), in one undo step. The answer is
+	 * selected, so it can be moved at once.
+	 */
+	pasteAnswer(
+		answer: ClipElement[],
+		at: [number, number],
+		marks: ClipElement[],
+	): string[] {
+		if (this.readOnly || answer.length + marks.length === 0) return [];
+		const own = (el: ClipElement): Stroke => ({
+			...el,
+			id: this.newId(),
+			authorId: this.authorId,
+			z: this.nextZ(),
+		});
+		let copies: Stroke[] = [];
+		if (answer.length > 0) {
+			let box: Rect | null = null;
+			const els = answer.map(own);
+			for (const s of els) box = unionRect(box, worldBounds(s));
+			const { minX, minY, maxX, maxY } = box as Rect;
+			const dx = at[0] - (minX + maxX) / 2;
+			const dy = at[1] - (minY + maxY) / 2;
+			copies = retask(
+				els.map((s) => translateEl(s, dx, dy)),
+				() => this.newTaskId(),
+			);
+		}
+		const added = marks.map(own);
+		this.board.addMany(this.authorId, [...copies, ...added]);
+		this.renderer.redraw(this.board.strokes);
+		this.select((copies.length ? copies : added).map((s) => s.id));
+		return [...copies, ...added].map((s) => s.id);
+	}
+
 	/** Copies the selection a little below and right of it and selects the copies. */
 	duplicateSelected(): boolean {
 		if (this.readOnly) return false;

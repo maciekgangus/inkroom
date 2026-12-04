@@ -550,3 +550,34 @@ describe("the background of a task (R-152)", () => {
 		expect(cards()[0].anchor).toEqual([200, 500]);
 	});
 });
+
+describe("an AI answer put on the board (R-154)", () => {
+	const el = { color: "#111", size: 2, kind: "rect" as const };
+	const answer = [
+		{ ...el, task: "ai", points: [pt(0, 0), pt(100, 50)] },
+		{ ...el, task: "ai", points: [pt(0, 60), pt(100, 120)] },
+	];
+
+	test("is a new task centred at the point, with marks joined to the student's task, in one step", () => {
+		const student = group("calc");
+		const ids = c.pasteAnswer(answer, [600, 600], [
+			{ ...el, task: student, points: [pt(150, 210), pt(160, 220)] },
+		]);
+		expect(ids).toHaveLength(3);
+		const [a, b, mark] = ids.map(get);
+		expect(a.task).toBe(b.task);
+		expect(a.task).not.toBe("ai");
+		expect(a.task).not.toBe(student);
+		expect(a.points[0][0]).toBe(550); // 600 - 100 / 2
+		expect(mark.task).toBe(student);
+		expect(mark.points[0][0]).toBe(150); // the marks stay where they were put
+		expect(c.selection.map((s) => s.id)).toEqual(ids.slice(0, 2));
+		c.undo();
+		for (const id of ids) expect(get(id)).toBeUndefined();
+	});
+
+	test("without a draw right it adds nothing", () => {
+		c.readOnly = true;
+		expect(c.pasteAnswer(answer, [0, 0], [])).toEqual([]);
+	});
+});
