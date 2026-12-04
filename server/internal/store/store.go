@@ -188,6 +188,8 @@ var migrations = []migration{
 	addRecordingVideo2K,
 	// The reminder sweep (every 5 min) looks only at scheduled lessons by start (R-137).
 	stmt("CREATE INDEX IF NOT EXISTS lessons_start ON lessons(start_at) WHERE status = 'scheduled'"),
+	// The AI chat over a board selection and the log of its calls (R-145, R-146, ADR 0049).
+	stmt(aiChatSchema),
 }
 
 func addGoogleSub(tx *sql.Tx) error {
