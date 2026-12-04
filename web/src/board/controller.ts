@@ -1,3 +1,4 @@
+import type { Arrow } from "./arrow";
 import type { Board, Point, Stroke } from "./board";
 import { contains, intersects } from "./bounds";
 import { type Card, type CardLook, cardValue } from "./card";
@@ -133,6 +134,8 @@ export interface Settings {
 	shape?: ShapeChoice;
 	/** The line style of new elements (R-038): what fits the tool is used, the rest is ignored. */
 	lineStyle?: Dash;
+	/** The heads of new lines (R-156); none if missing. */
+	arrow?: Arrow | "none";
 	/** Opacity of new elements, 0 to 1; full if none (R-038). */
 	opacity?: number;
 	/** Holding the pen still at the end of a stroke straightens it into a shape (R-095). */
@@ -905,7 +908,11 @@ export class Controller {
 	}
 
 	/** The line style and opacity new elements get from the settings, where they fit the tool. */
-	private newLook(tool: Settings["tool"]): { dash?: Dash; opacity?: number } {
+	private newLook(tool: Settings["tool"]): {
+		dash?: Dash;
+		opacity?: number;
+		arrow?: Arrow;
+	} {
 		const style = this.settings.lineStyle;
 		let dash: Dash | undefined;
 		if (isFreehandTool(tool) && style && style !== "solid") dash = style;
@@ -915,8 +922,10 @@ export class Controller {
 		)
 			dash = style;
 		const opacity = this.settings.opacity;
+		const arrow = this.settings.arrow;
 		return {
 			...(dash ? { dash } : {}),
+			...(tool === "line" && arrow && arrow !== "none" ? { arrow } : {}),
 			...(opacity !== undefined && opacity < 1 ? { opacity } : {}),
 		};
 	}

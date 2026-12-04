@@ -1,3 +1,4 @@
+import { ARROWS, type Arrow } from "./arrow";
 import type { Stroke } from "./board";
 import { clamp } from "./clamp";
 import { type PlaneFn, sanitizeFns } from "./functions";
@@ -29,6 +30,8 @@ export interface StylePatch {
 	/** Width of a text area in board units (R-101); makes a text at a point an area. */
 	width?: number;
 	dash?: Dash;
+	/** The heads of a line (R-156); "none" takes them away. */
+	arrow?: Arrow | "none";
 	/** A colour, or null to remove the fill. */
 	fill?: string | null;
 	opacity?: number;
@@ -103,6 +106,10 @@ export function applyStyle(el: Stroke, patch: StylePatch): Stroke {
 		if (patch.dash === "solid") delete out.dash;
 		else out.dash = patch.dash;
 	}
+	if (patch.arrow !== undefined && el.kind === "line") {
+		if (ARROWS.includes(patch.arrow as Arrow)) out.arrow = patch.arrow as Arrow;
+		else delete out.arrow;
+	}
 	if (patch.fill !== undefined && isShape(el) && hasInside(el.kind)) {
 		if (patch.fill === null) delete out.fill;
 		else out.fill = patch.fill;
@@ -170,6 +177,8 @@ export function capabilities(els: Stroke[]) {
 		color: els.some((e) => e.kind !== "image" && e.kind !== "space"),
 		size: els.some((e) => e.kind !== "image" && e.kind !== "space"),
 		dash: dashOptions(els).length > 1,
+		/** A line is selected: its heads can be set (R-156). */
+		arrow: els.some((e) => e.kind === "line"),
 		fill: els.some((e) => isShape(e) && hasInside(e.kind)),
 		text: els.some((e) => e.kind === "text"),
 		/** A coordinate system is selected: its marks can be numbered. */
@@ -190,6 +199,7 @@ export function styleOf(els: Stroke[]): {
 	fontSize: number;
 	font: FontKey;
 	dash: Dash;
+	arrow: Arrow | "none";
 	fill: string | null;
 	opacity: number;
 	numbered: boolean;
@@ -201,6 +211,7 @@ export function styleOf(els: Stroke[]): {
 		fontSize: e.kind === "text" ? fontSizeOf(e) : 0,
 		font: fontKeyOf(e.font),
 		dash: e.dash ?? "solid",
+		arrow: els.find((x) => x.kind === "line")?.arrow ?? "none",
 		fill: e.fill ?? null,
 		opacity: e.opacity ?? 1,
 		numbered: e.numbered === true,

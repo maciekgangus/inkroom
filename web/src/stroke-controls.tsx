@@ -1,4 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
+import type { Arrow } from "./board/arrow";
 import type { Settings } from "./board/controller";
 import type { Dash } from "./board/style";
 import { closeOnDismiss } from "./dismiss";
@@ -36,6 +37,17 @@ export const LINE_STYLES: {
 	{ style: "solid", label: "Ciągła", icon: "style-solid" },
 	{ style: "dashed", label: "Kreskowana", icon: "style-dashed" },
 	{ style: "dotted", label: "Kropkowana", icon: "style-dotted" },
+];
+
+/** The heads a line can have, with the icon of each (R-156). */
+export const ARROW_CHOICES: {
+	arrow: Arrow | "none";
+	label: string;
+	icon: "line" | "arrow-end" | "arrow-both";
+}[] = [
+	{ arrow: "none", label: "Bez grota", icon: "line" },
+	{ arrow: "end", label: "Grot na końcu", icon: "arrow-end" },
+	{ arrow: "both", label: "Groty na obu końcach", icon: "arrow-both" },
 ];
 
 interface Props {
@@ -86,6 +98,28 @@ export function StrokeControls({ settings, onChange, inline }: Props) {
 				Idealne kształty
 			</button>
 		) : null;
+
+	// The line tool also picks the heads of its lines, in the same list as the style (R-156).
+	const isLine = settings.tool === "line";
+	const arrowNow = settings.arrow ?? "none";
+	const arrowButtons = (menu: boolean) =>
+		ARROW_CHOICES.map((a) => (
+			<button
+				type="button"
+				key={a.arrow}
+				role={menu ? "menuitem" : undefined}
+				aria-label={`arrow ${a.arrow}`}
+				aria-pressed={menu ? undefined : a.arrow === arrowNow}
+				class={on(a.arrow === arrowNow)}
+				onClick={() => {
+					onChange({ arrow: a.arrow });
+					if (menu) setOpen(null);
+				}}
+			>
+				<Icon name={a.icon} />
+				{a.label}
+			</button>
+		));
 
 	const isHighlighter = settings.tool === "highlighter";
 	const sizes = isHighlighter ? HIGHLIGHTER_SIZES : SIZES;
@@ -156,6 +190,12 @@ export function StrokeControls({ settings, onChange, inline }: Props) {
 						</button>
 					))}
 				</div>
+				{isLine && (
+					<>
+						<span class="settings-title">Grot</span>
+						<div class="settings-styles">{arrowButtons(false)}</div>
+					</>
+				)}
 				{snapToggle}
 			</>
 		);
@@ -210,6 +250,12 @@ export function StrokeControls({ settings, onChange, inline }: Props) {
 								{s.label}
 							</button>
 						))}
+						{isLine && (
+							<>
+								<hr class="style-list-sep" />
+								{arrowButtons(true)}
+							</>
+						)}
 					</div>
 				)}
 			</div>

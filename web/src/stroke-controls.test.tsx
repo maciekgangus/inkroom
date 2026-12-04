@@ -34,6 +34,32 @@ describe("StrokeControls (R-038)", () => {
 		mount();
 	});
 
+	describe("the heads of the line tool (R-156)", () => {
+		test("are in the line style list of the line tool only", () => {
+			press("line style");
+			expect(el("arrow end")).toBeNull();
+			press("line style"); // shut it again
+			settings.tool = "line";
+			mount();
+			press("line style");
+			press("arrow end");
+			expect(onChange).toHaveBeenCalledWith({ arrow: "end" });
+		});
+
+		test("are in the settings list too, with the chosen one marked", () => {
+			settings.tool = "line";
+			settings.arrow = "both";
+			act(() =>
+				render(
+					<StrokeControls inline settings={settings} onChange={onChange} />,
+					root,
+				),
+			);
+			expect(el("arrow both")?.getAttribute("aria-pressed")).toBe("true");
+			expect(el("arrow none")?.getAttribute("aria-pressed")).toBe("false");
+		});
+	});
+
 	describe("quick settings: the three ready widths", () => {
 		test("show the current width and set another with one click", () => {
 			expect(el("size 2")?.classList.contains("active")).toBe(true);

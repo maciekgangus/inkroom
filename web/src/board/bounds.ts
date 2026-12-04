@@ -1,3 +1,4 @@
+import { headLength } from "./arrow";
 import type { Stroke } from "./board";
 import { fontSizeOf, textBox } from "./text";
 import { centerOf, pointsBox, rotatePoint } from "./transform";
@@ -52,7 +53,8 @@ function plainBounds(stroke: Stroke): Rect {
 		return { minX: c[0] - r, minY: c[1] - r, maxX: c[0] + r, maxY: c[1] + r };
 	}
 	const { minX, minY, maxX, maxY } = pointsBox(stroke);
-	const pad = stroke.size;
+	// The wings of a head reach out to the side of the line (R-156).
+	const pad = stroke.size + (stroke.arrow ? headLength(stroke) : 0);
 	return {
 		minX: minX - pad,
 		minY: minY - pad,

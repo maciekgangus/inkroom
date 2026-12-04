@@ -71,6 +71,18 @@ describe("PropertiesPanel", () => {
 		expect(has("prop fill none")).toBe(false);
 	});
 
+	test("a line offers its heads: none, at the end, at both ends (R-156)", () => {
+		const line = { ...rect, kind: "line", arrow: "end" } as Stroke;
+		mount([line]);
+		expect(btn("prop arrow end")?.getAttribute("aria-pressed")).toBe("true");
+		btn("prop arrow both")?.click();
+		expect(onChange).toHaveBeenLastCalledWith({ arrow: "both" });
+		btn("prop arrow none")?.click();
+		expect(onChange).toHaveBeenLastCalledWith({ arrow: "none" });
+		mount([rect]);
+		expect(has("prop arrow end")).toBe(false);
+	});
+
 	test("a coordinate system offers a switch for the numbers on its marks", () => {
 		const axes = { ...rect, kind: "axes" } as Stroke;
 		mount([axes]);

@@ -513,3 +513,26 @@ describe("tasks in the clipboard (R-150)", () => {
 		expect(read({ card: "red.stars" })).toBeUndefined();
 	});
 });
+
+describe("arrow heads in the clipboard (R-156)", () => {
+	const line: Stroke = {
+		...base,
+		id: "l",
+		kind: "line",
+		arrow: "both",
+		points: [pt(0, 0), pt(10, 10)],
+	};
+	test("a line keeps its heads", () => {
+		const clip = parseClipboard(serializeSelection([line], "b"));
+		expect(clip?.elements[0].arrow).toBe("both");
+	});
+	test("heads on anything else or of an unknown kind are refused", () => {
+		const bad = (el: object) =>
+			parseClipboard(
+				JSON.stringify({ inkroom: 1, board: "b", elements: [el] }),
+			);
+		const { id: _i, authorId: _a, z: _z, ...plain } = line;
+		expect(bad({ ...plain, arrow: "sideways" })).toBeNull();
+		expect(bad({ ...plain, kind: "rect", arrow: "end" })).toBeNull();
+	});
+});

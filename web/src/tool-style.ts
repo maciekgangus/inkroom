@@ -1,3 +1,4 @@
+import { ARROWS, type Arrow } from "./board/arrow";
 import type { Settings } from "./board/controller";
 import type { Dash } from "./board/style";
 
@@ -46,6 +47,8 @@ interface Kept {
 	colors: Partial<Record<StyledTool, string>>;
 	sizes: Partial<Record<StyledTool, number>>;
 	opacities: Partial<Record<StyledTool, number>>;
+	/** The heads of the line tool (R-156). */
+	arrow?: Arrow;
 	/** The drawing tool the page was left with. */
 	last?: StyledTool;
 }
@@ -87,6 +90,7 @@ function load(): Kept {
 		}
 		if (typeof saved?.last === "string" && isStyled(saved.last))
 			k.last = saved.last;
+		if (ARROWS.includes(saved?.arrow)) k.arrow = saved.arrow;
 	} catch {
 		// nothing usable stored: the defaults apply
 	}
@@ -101,6 +105,7 @@ function save(): void {
 	if (Object.keys(k.sizes).length) out.sizes = k.sizes;
 	if (Object.keys(k.opacities).length) out.opacities = k.opacities;
 	if (k.last) out.last = k.last;
+	if (k.arrow) out.arrow = k.arrow;
 	try {
 		localStorage.setItem(KEY, JSON.stringify(out));
 	} catch {
@@ -117,6 +122,19 @@ export function lineStyleFor(tool: StyledTool): Dash {
 export function rememberLineStyle(tool: string, dash: Dash): void {
 	if (!isStyled(tool) || !fits(tool, dash)) return;
 	load().dashes[tool] = dash;
+	save();
+}
+
+/** The heads the line tool had last on this device (R-156). */
+export function arrowFor(): Arrow | "none" {
+	return load().arrow ?? "none";
+}
+
+/** Remembers the heads chosen for the line tool, on this device. */
+export function rememberArrow(arrow: Arrow | "none"): void {
+	const k = load();
+	if (arrow !== "none" && !ARROWS.includes(arrow)) return;
+	k.arrow = arrow === "none" ? undefined : arrow;
 	save();
 }
 
@@ -175,6 +193,7 @@ function wear(
 	fromHighlighter = false,
 ): void {
 	settings.lineStyle = lineStyleFor(tool);
+	if (tool === "line") settings.arrow = arrowFor();
 	if (tool === "highlighter") {
 		settings.color = colorFor(tool) ?? HIGHLIGHTER_QUICK_COLORS[0];
 		settings.size = sizeFor(tool) ?? HIGHLIGHTER_SIZES[1];

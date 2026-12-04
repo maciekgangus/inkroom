@@ -16,6 +16,7 @@ import { displayColor, useTheme } from "./theme";
 import {
 	HIGHLIGHTER_MORE_COLORS,
 	HIGHLIGHTER_QUICK_COLORS,
+	rememberArrow,
 	rememberColor,
 	rememberLineStyle,
 	rememberOpacity,
@@ -111,6 +112,7 @@ export function Toolbar({
 			rememberColor(settings.tool, color);
 		}
 		if (patch.lineStyle) rememberLineStyle(settings.tool, patch.lineStyle);
+		if (patch.arrow) rememberArrow(patch.arrow);
 		// Thickness and opacity are kept for the tool at once, so they survive a reload (R-097).
 		if (patch.size !== undefined) rememberSize(settings.tool, patch.size);
 		if (patch.opacity !== undefined)

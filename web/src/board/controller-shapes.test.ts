@@ -204,6 +204,20 @@ describe("the shape tool (R-033)", () => {
 		]);
 	});
 
+	test("the line tool draws the chosen arrow head, and nothing else takes one (R-156)", () => {
+		settings.tool = "line";
+		settings.arrow = "end";
+		draw([300, 200]);
+		expect(board.strokes[0].arrow).toBe("end");
+		settings.arrow = "none";
+		draw([400, 300]);
+		expect(board.strokes[1].arrow).toBeUndefined();
+		settings.arrow = "both";
+		settings.tool = "shape";
+		draw([300, 200]);
+		expect(board.strokes[2].arrow).toBeUndefined();
+	});
+
 	test("the pen takes dashed and dotted, text takes no line style", () => {
 		settings.tool = "pen";
 		settings.lineStyle = "dashed";
