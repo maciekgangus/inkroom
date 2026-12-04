@@ -148,7 +148,9 @@ test("when somebody joins, the people grow at the end of the arm and the buttons
 	await gp.goto(page.url());
 	await gp.fill('input[name="name"]', "Gosc");
 	await gp.press('input[name="name"]', "Enter");
-	await expect(page.locator(".topbar .participants .participant")).toHaveCount(2);
+	await expect(page.locator(".topbar .participants .participant")).toHaveCount(
+		2,
+	);
 	const grown = await box(page, ".topbar .participants");
 	expect(Math.max(grown.width, grown.height)).toBeGreaterThan(
 		Math.max(people.width, people.height),
