@@ -4298,6 +4298,12 @@ dialog.shortcuts-dialog::backdrop {
 	height: auto;
 	padding: 5px 0;
 }
+/* The people stand at the end of either arm: when somebody joins they grow into free room, and the
+   buttons before them stay where the hand knows them. */
+.topbar.l-row .participants,
+.topbar.l-column .participants {
+	order: 1;
+}
 /* What hangs from a button of the column opens on its right, not off the left edge. */
 .topbar.l-column .board-title-pop,
 .topbar.l-column .share-said {

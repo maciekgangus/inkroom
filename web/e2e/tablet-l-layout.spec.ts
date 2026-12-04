@@ -14,13 +14,16 @@ const box = async (page: Page, sel: string) => {
 	return b;
 };
 
-/** The extra buttons, in the order they stand in their arm. */
+/**
+ * The extra buttons, in the order they stand in their arm: the people at its end, so that when
+ * somebody joins they grow into free room and the buttons before them stay where they are.
+ */
 const extras = [
 	".topbar [aria-label='Nazwa tablicy']",
-	".topbar .participants",
 	".topbar [aria-label='share']",
 	".topbar [aria-label='Nagrania']",
 	".topbar [aria-label='board menu']",
+	".topbar .participants",
 ];
 
 const overlap = (
@@ -130,4 +133,30 @@ test("a phone turned on its side keeps the bar as it was", async ({ page }) => {
 	await page.setViewportSize({ width: 844, height: 390 });
 	await expect(page.locator(".topbar.l-column, .topbar.l-row")).toHaveCount(0);
 	await expect(page.locator(".topbar .board-title")).toBeVisible();
+});
+
+test("when somebody joins, the people grow at the end of the arm and the buttons stay", async ({
+	page,
+	browser,
+	baseURL,
+}) => {
+	const fixed = extras.slice(0, -1);
+	const before = await Promise.all(fixed.map((sel) => box(page, sel)));
+	const people = await box(page, ".topbar .participants");
+	const guest = await browser.newContext({ baseURL });
+	const gp = await guest.newPage();
+	await gp.goto(page.url());
+	await gp.fill('input[name="name"]', "Gosc");
+	await gp.press('input[name="name"]', "Enter");
+	await expect(page.locator(".topbar .participants .participant")).toHaveCount(2);
+	const grown = await box(page, ".topbar .participants");
+	expect(Math.max(grown.width, grown.height)).toBeGreaterThan(
+		Math.max(people.width, people.height),
+	);
+	const after = await Promise.all(fixed.map((sel) => box(page, sel)));
+	for (const [i, sel] of fixed.entries()) {
+		expect(after[i].x, sel).toBeCloseTo(before[i].x, 0);
+		expect(after[i].y, sel).toBeCloseTo(before[i].y, 0);
+	}
+	await guest.close();
 });
