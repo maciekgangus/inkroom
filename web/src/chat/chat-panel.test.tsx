@@ -333,6 +333,42 @@ describe("ChatPanel (R-145)", () => {
 		expect(root.textContent).toContain("Skopiowano");
 	});
 
+	test("copies without the clipboard API (plain HTTP on the LAN)", async () => {
+		const done: Thread = {
+			...draft,
+			status: "ready",
+			messages: [
+				{
+					id: 2,
+					role: "assistant",
+					mode: "",
+					author: "",
+					text: "Policz",
+					status: "done",
+				},
+			],
+		};
+		Object.defineProperty(navigator, "clipboard", {
+			value: undefined,
+			configurable: true,
+		});
+		let copiedText = "";
+		const execCommand = vi.fn(() => {
+			copiedText = (document.activeElement as HTMLTextAreaElement).value;
+			return true;
+		});
+		Object.defineProperty(document, "execCommand", {
+			value: execCommand,
+			configurable: true,
+		});
+		vi.mocked(api.getChat).mockResolvedValue(info({ threads: [done] }));
+		await show();
+		await click("Kopiuj");
+		expect(execCommand).toHaveBeenCalledWith("copy");
+		expect(copiedText).toBe("Policz");
+		expect(root.textContent).toContain("Skopiowano");
+	});
+
 	test("offers no copy of an answer still on its way", async () => {
 		const pending: Thread = {
 			...draft,
