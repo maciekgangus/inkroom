@@ -1,5 +1,6 @@
 import type { Board, Point, Stroke } from "./board";
 import { contains, intersects } from "./bounds";
+import { type Card, type CardLook, cardValue } from "./card";
 import type { ClipElement } from "./clipboard";
 import { constrainEnd } from "./draw-aids";
 import { maxOf, minOf } from "./extent";
@@ -28,6 +29,7 @@ import { isBlockKind, isSheetKind, type ShapeChoice } from "./shapes";
 import { DEFAULT_CAM, defaultSolid } from "./space";
 import { applyStyle, type Dash, type StylePatch } from "./style";
 import {
+	cardsOf,
 	carryTasks,
 	forCopy,
 	retask,
@@ -35,8 +37,9 @@ import {
 	type Task,
 	type TaskActions,
 	taskActions,
-	taskNear,
 	tasksOf,
+	taskToJoin,
+	withCard,
 	withTask,
 } from "./tasks";
 import {
@@ -76,6 +79,8 @@ export interface PointerInput {
 
 /** Drawing surface: a live layer for the stroke in progress and a committed layer. */
 export interface Renderer {
+	/** Where to ask for the cards of tasks (R-152) each time they are painted. */
+	setCards?(source: () => Card[]): void;
 	drawLive(stroke: Stroke | null): void;
 	redraw(strokes: Stroke[]): void;
 	/** The view moved: show it without painting every element (the picture is sharpened later). */
@@ -358,6 +363,7 @@ export class Controller {
 	) {
 		// The list of selected elements is derived from the board: let it go with every change,
 		// or an erased element stays alive in it until the selection is read again (R-100).
+		this.renderer.setCards?.(() => cardsOf(this.tasks()));
 		board.onChange(() => {
 			this.selectedCache = null;
 			// The hovered object may be gone, or a new version of it (erased or changed remotely).
@@ -749,8 +755,11 @@ export class Controller {
 		this.snapped = null;
 		this.current = null;
 		if (s && shape) {
-			const { task } = this.addDrawn(s.orig);
-			this.board.updateElement(this.authorId, withTask(shape, task));
+			const { task, card } = this.addDrawn(s.orig);
+			this.board.updateElement(
+				this.authorId,
+				withTask(shape, task, false, card),
+			);
 		}
 		this.renderer.drawLive(null);
 		this.renderer.redraw(this.board.strokes);
@@ -993,8 +1002,9 @@ export class Controller {
 	/** Makes a new task of the selection; its pictures are the prompt. */
 	newTask(): boolean {
 		const task = this.newTaskId();
+		const card = this.selection.find((el) => el.card)?.card;
 		return this.retag((el) =>
-			withTask(el, task, el.kind === "image" || !!el.prompt),
+			withTask(el, task, el.kind === "image" || !!el.prompt, card),
 		);
 	}
 
@@ -1002,7 +1012,23 @@ export class Controller {
 	addToTask(): boolean {
 		const task = this.taskActions().addTo?.id;
 		if (!task) return false;
-		return this.retag((el) => (el.task ? el : withTask(el, task)));
+		const card = this.cardOf(task);
+		return this.retag((el) =>
+			el.task ? el : withTask(el, task, !!el.prompt, card),
+		);
+	}
+
+	/** Gives the selected whole task a card (R-152), or takes it away. */
+	setCard(look: CardLook | null): boolean {
+		if (this.taskActions().release !== "dissolve") return false;
+		const card = look ? cardValue(look) : undefined;
+		return this.retag((el) => (el.card === card ? el : withCard(el, card)));
+	}
+
+	/** The card of a task, as it is written on its elements. */
+	private cardOf(task: string): string | undefined {
+		const card = this.tasks().find((t) => t.id === task)?.card;
+		return card && cardValue(card);
 	}
 
 	/** Takes the selection out of its tasks. */
@@ -1042,17 +1068,18 @@ export class Controller {
 	private addDrawn(el: Stroke): Stroke {
 		const [x, y] = el.points[0];
 		const reach = TASK_REACH_PX / this.viewport.scale;
-		const task = taskNear(
+		const task = taskToJoin(
 			this.board.queryRect({
 				minX: x - reach,
 				minY: y - reach,
 				maxX: x + reach,
 				maxY: y + reach,
 			}),
+			this.tasks(),
 			[x, y],
 			reach,
 		);
-		const done = task ? withTask(el, task) : el;
+		const done = task ? withTask(el, task, false, this.cardOf(task)) : el;
 		this.board.addStroke(done);
 		if (task) this.onTaskJoin?.(task);
 		return done;
@@ -1928,6 +1955,7 @@ export class Controller {
 				rotateEl(el, pivot, snapped - frame.rot),
 			);
 		}
+		this.dragTasks(edit.originals, edit.drafts, offset); // before the cards are painted
 		// A local preview only: nothing is sent and no history is written until release.
 		if (this.renderer.setDrag) {
 			// The renderer draws the dragged elements on a layer of its own; the board waits.
@@ -1940,7 +1968,6 @@ export class Controller {
 			for (const d of edit.drafts)
 				this.board.applyRemote({ t: "update", stroke: d });
 		}
-		this.dragTasks(edit.originals, edit.drafts, offset);
 		// Frame and handles are hidden for the whole gesture: only the glow follows (R-057).
 		this.renderer.setHighlight?.(edit.drafts);
 		this.renderer.setSelection?.(null);

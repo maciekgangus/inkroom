@@ -7,6 +7,7 @@ import {
 	type Renderer,
 	type Settings,
 } from "./controller";
+import { cardsOf } from "./tasks";
 import { Viewport } from "./viewport";
 
 const ev = (
@@ -242,7 +243,11 @@ describe("changing a task", () => {
 			release: "remove",
 			prompt: false,
 		});
-		expect(actions("photo", "calc")).toEqual({ ...none, release: "dissolve" });
+		expect(actions("photo", "calc")).toEqual({
+			...none,
+			release: "dissolve",
+			card: null,
+		});
 		group("far");
 		expect(actions("far", "calc")).toEqual({
 			...none,
@@ -412,5 +417,136 @@ describe("the box of a task while it is dragged", () => {
 		c.pointerDown(ev(650, 650));
 		c.pointerMove(ev(660, 660));
 		expect(moved).toBe(0);
+	});
+});
+
+describe("the background of a task (R-152)", () => {
+	const yellow = { color: "yellow", pattern: "grid" } as const;
+	const cards = () => cardsOf(c.tasks());
+	/** A task of the photo and the rectangle under it, on a yellow card. */
+	const carded = () => {
+		const task = group("photo", "calc");
+		c.selectTask(task);
+		c.setCard(yellow);
+		return task;
+	};
+
+	test("a whole task gets it, on all its elements, as one undo step", () => {
+		carded();
+		expect(get("photo").card).toBe("yellow.grid");
+		expect(get("calc").card).toBe("yellow.grid");
+		expect(get("far").card).toBeUndefined();
+		expect(cards()).toEqual([
+			{
+				...yellow,
+				box: { minX: 100, minY: 100, maxX: 300, maxY: 230 },
+				anchor: [100, 200], // the corner of the first in drawing order
+			},
+		]);
+		c.undo();
+		expect(cards()).toEqual([]);
+	});
+
+	test("only a whole task can be given one", () => {
+		group("photo", "calc");
+		c.select("calc");
+		expect(c.taskActions().card).toBeUndefined();
+		expect(c.setCard(yellow)).toBe(false);
+		c.select(["photo", "calc"]);
+		expect(c.taskActions().card).toBeNull();
+	});
+
+	test("it is shown among the actions, and can be taken off", () => {
+		carded();
+		expect(c.taskActions().card).toEqual(yellow);
+		c.setCard(null);
+		expect(get("photo")).not.toHaveProperty("card");
+		expect(cards()).toEqual([]);
+	});
+
+	test("what is written on the card joins, in its empty middle too", () => {
+		board.addStroke(box("below", [100, 600], [200, 630]));
+		c.select(["photo", "calc", "below"]);
+		c.newTask();
+		c.setCard(yellow);
+		const middle = draw([120, 400], [160, 400]);
+		expect(middle.task).toBe(get("photo").task);
+		expect(middle.card).toBe("yellow.grid");
+		const outside = draw([500, 400], [520, 400]);
+		expect(outside.task).toBeUndefined();
+		expect(outside.card).toBeUndefined();
+	});
+
+	test("without a background the empty middle of a task stays loose", () => {
+		board.addStroke(box("below", [100, 600], [200, 630]));
+		group("photo", "calc", "below");
+		expect(draw([120, 400], [160, 400]).task).toBeUndefined();
+	});
+
+	test("where cards overlap, the nearest element within reach decides, else the card on top", () => {
+		// Two tall cards over the same ground: elements at the top and bottom of each.
+		for (const [id, x, y] of [
+			["a1", 1000, 100],
+			["a2", 1000, 900],
+			["b1", 1100, 100],
+			["b2", 1100, 900],
+		] as const)
+			board.addStroke(box(id, [x, y], [x + 120, y + 20]));
+		group("a1", "a2");
+		c.setCard(yellow);
+		group("b1", "b2");
+		c.setCard({ color: "blue", pattern: "plain" });
+		expect(draw([1110, 500], [1111, 500]).task).toBe(get("b1").task);
+		expect(draw([1105, 140], [1106, 140]).task).toBe(get("b1").task);
+		expect(draw([1020, 140], [1021, 140]).task).toBe(get("a1").task);
+	});
+
+	test("an element leaving the task leaves the card; the prompt mark keeps it", () => {
+		carded();
+		c.select("calc");
+		c.setPrompt(true);
+		expect(get("calc").card).toBe("yellow.grid");
+		c.leaveTask();
+		expect(get("calc")).not.toHaveProperty("card");
+		expect(get("photo").card).toBe("yellow.grid");
+	});
+
+	test("a loose element added to the task takes its card", () => {
+		const task = carded();
+		c.select(["photo", "calc", "far"]);
+		c.addToTask();
+		expect(get("far")).toMatchObject({ task, card: "yellow.grid" });
+	});
+
+	test("a new task made of a carded one and loose elements keeps the card", () => {
+		carded();
+		group("far");
+		c.select(["photo", "calc", "far"]);
+		c.newTask();
+		expect(get("far").card).toBe("yellow.grid");
+	});
+
+	test("a copy of the whole task keeps it, a copy of a part does not", () => {
+		const task = carded();
+		c.selectTask(task);
+		c.duplicateSelected();
+		expect(cards()).toHaveLength(2);
+		c.select("calc");
+		c.duplicateSelected();
+		expect(newest()).not.toHaveProperty("card");
+	});
+
+	test("it goes with the task while that is dragged", () => {
+		const task = carded();
+		settings.tool = "select";
+		c.selectTask(task);
+		c.pointerDown(ev(150, 215));
+		c.pointerMove(ev(250, 515));
+		expect(cards()[0]).toMatchObject({
+			box: { minX: 200, minY: 400, maxX: 400, maxY: 530 },
+			anchor: [200, 500],
+		});
+		c.pointerUp(ev(250, 515));
+		expect(cards()[0].anchor).toEqual([200, 500]);
 	});
 });

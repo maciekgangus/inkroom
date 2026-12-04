@@ -502,4 +502,14 @@ describe("tasks in the clipboard (R-150)", () => {
 	test("a prompt mark without a task is left out", () => {
 		expect(read({ task: undefined })).not.toHaveProperty("prompt");
 	});
+
+	test("the background of the task travels too, but not without it (R-152)", () => {
+		expect(read({ card: "yellow.grid" })).toMatchObject({
+			card: "yellow.grid",
+		});
+		expect(read({ card: "yellow.grid", task: undefined })).not.toHaveProperty(
+			"card",
+		);
+		expect(read({ card: "red.stars" })).toBeUndefined();
+	});
 });

@@ -1,4 +1,5 @@
 import { getStroke } from "perfect-freehand";
+import type { Theme } from "../theme";
 import {
 	type Background,
 	backgroundPad,
@@ -8,6 +9,7 @@ import {
 } from "./background";
 import type { Stroke } from "./board";
 import { intersects, strokeBounds } from "./bounds";
+import { type Card, cardRect, paintCards } from "./card";
 import type { Renderer } from "./controller";
 import { planeFrame, sampleFn } from "./functions";
 import type { ImageCache } from "./image-cache";
@@ -850,6 +852,7 @@ export function paintElements(
  */
 export class CanvasRenderer implements Renderer {
 	private bg: CanvasRenderingContext2D | null;
+	private cards: CanvasRenderingContext2D | null;
 	private committed: CanvasRenderingContext2D | null;
 	private live: CanvasRenderingContext2D | null;
 	private local: Stroke | null = null;
@@ -898,6 +901,8 @@ export class CanvasRenderer implements Renderer {
 		committed: false,
 		/** Only the view moved: the board layer may be shifted instead of painted (shiftCommitted). */
 		shift: false,
+		/** The cards under the board changed without the board layer (a step of a drag). */
+		cards: false,
 		/** The view stands still: it may be moved by a fraction of a pixel onto the shifted bitmap. */
 		snap: false,
 		live: false,
@@ -932,6 +937,15 @@ export class CanvasRenderer implements Renderer {
 		| ((rect: Rect, strokes: readonly Stroke[]) => readonly Stroke[])
 		| null = null;
 
+	/** The theme the cards of tasks are painted in. */
+	theme: Theme = "light";
+	/** Where the cards of tasks are asked for each time their layer is painted (R-152). */
+	private cardSource: (() => Card[]) | null = null;
+
+	setCards(source: () => Card[]): void {
+		this.cardSource = source;
+	}
+
 	/** Sets the spatial query source used by paintCommitted (null restores the plain list). */
 	setQuery(
 		fn: ((rect: Rect, strokes: readonly Stroke[]) => readonly Stroke[]) | null,
@@ -958,6 +972,8 @@ export class CanvasRenderer implements Renderer {
 		pathBudget: number = defaultPathBudget(),
 		/** Optional viewport-sized canvas for the background grid (R-032, ADR 0037). */
 		private bgCanvas: HTMLCanvasElement | null = null,
+		/** Optional viewport-sized canvas for the cards of tasks, over the grid (ADR 0052). */
+		private cardCanvas: HTMLCanvasElement | null = null,
 	) {
 		this.budget = new PathBudget<Cached>(pathBudget, (c) => {
 			c.path = undefined;
@@ -966,6 +982,7 @@ export class CanvasRenderer implements Renderer {
 			c.cost = 0;
 		});
 		this.bg = bgCanvas?.getContext("2d") ?? null;
+		this.cards = cardCanvas?.getContext("2d") ?? null;
 		this.committed = committedCanvas.getContext("2d");
 		// Not desynchronized (the low-latency hint): the unfinished stroke is cleared and drawn whole
 		// at every move, and a canvas shown without waiting for the compositor can be shown between
@@ -1125,6 +1142,7 @@ export class CanvasRenderer implements Renderer {
 			this.drag &&
 			was.ids.size === this.drag.ids.size &&
 			[...this.drag.ids].every((id) => was.ids.has(id));
+		this.pending.cards = true; // a card goes with its elements at every step
 		this.schedule(!same, true);
 	}
 
@@ -1276,11 +1294,12 @@ export class CanvasRenderer implements Renderer {
 	}
 
 	private flush(): void {
-		const { bg, committed, shift, snap, live, liveFull } = this.pending;
+		const { bg, committed, shift, cards, snap, live, liveFull } = this.pending;
 		this.pending = {
 			bg: false,
 			committed: false,
 			shift: false,
+			cards: false,
 			snap: false,
 			live: false,
 			liveFull: false,
@@ -1295,6 +1314,7 @@ export class CanvasRenderer implements Renderer {
 			for (const fn of waiting) fn();
 		}
 		if (bg || committed || shift) this.paintBg(bg);
+		if (cards || committed || shift) this.paintCardLayer();
 		if (live) {
 			if (!liveFull && this.canGrowTail()) this.paintLiveTail();
 			else this.paintLive();
@@ -1304,6 +1324,7 @@ export class CanvasRenderer implements Renderer {
 
 	private paint(): void {
 		this.paintBg(true);
+		this.paintCardLayer();
 		this.paintCommitted();
 		this.settled("committed");
 		this.paintLive();
@@ -1328,6 +1349,7 @@ export class CanvasRenderer implements Renderer {
 		const v = this.viewport;
 		// Keep the background layer sharp and seamless in the exact same frame as the CSS pan/zoom.
 		this.paintBg();
+		this.paintCardLayer(); // a few shapes: painted anew, in step with the bitmaps
 		this.lastMove = Date.now();
 		if (!this.movingSince) this.movingSince = this.lastMove;
 		this.place("committed");
@@ -1513,6 +1535,41 @@ export class CanvasRenderer implements Renderer {
 		const nextTransform = tx || ty ? `translate(${tx}px, ${ty}px)` : "";
 		if ((canvas.style.transform ?? "") !== nextTransform)
 			canvas.style.transform = nextTransform;
+	}
+
+	/**
+	 * Paints the cards of tasks (R-152) for the view as it is now, on a layer of their own: the
+	 * board layer need not be painted again when a card grows or moves, and it takes no memory
+	 * while no card is in view.
+	 */
+	private paintCardLayer(): void {
+		const canvas = this.cardCanvas;
+		const ctx = this.cards;
+		if (!canvas || !ctx) return;
+		const { x, y, scale } = this.viewport;
+		const w = innerWidth;
+		const h = innerHeight;
+		const view = { minX: x, minY: y, maxX: x + w / scale, maxY: y + h / scale };
+		const cards = (this.cardSource?.() ?? []).filter((c) =>
+			intersects(cardRect(c.box), view),
+		);
+		if (cards.length === 0) {
+			if (canvas.width !== 0) canvas.width = 0;
+			if (canvas.height !== 0) canvas.height = 0;
+			canvas.style.display = "none";
+			return;
+		}
+		const dpr = currentBgPixelRatio(w, h, window.devicePixelRatio || 1);
+		const pw = Math.max(1, Math.floor(w * dpr));
+		const ph = Math.max(1, Math.floor(h * dpr));
+		canvas.style.display = "";
+		if (canvas.width !== pw) canvas.width = pw;
+		if (canvas.height !== ph) canvas.height = ph;
+		ctx.setTransform(1, 0, 0, 1, 0, 0);
+		ctx.clearRect(0, 0, pw, ph);
+		const unit = scale * dpr;
+		ctx.setTransform(unit, 0, 0, unit, -x * unit, -y * unit);
+		paintCards(ctx, cards, view, scale, this.theme);
 	}
 
 	private paintCommitted(): void {

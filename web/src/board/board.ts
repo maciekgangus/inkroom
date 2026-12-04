@@ -120,6 +120,8 @@ export interface Stroke {
 	task?: string;
 	/** Part of its task's prompt (the question), not of the work on it. */
 	prompt?: boolean;
+	/** The card its task lies on (R-152), as `colour.pattern`. */
+	card?: string;
 	id: string;
 	authorId: string;
 	color: string;
