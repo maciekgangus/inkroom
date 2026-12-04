@@ -1,6 +1,6 @@
 # 0049. Czat AI nad zaznaczonym fragmentem tablicy
 
-- Status: proposed
+- Status: accepted
 - Data: 2026-12-04
 
 ## Kontekst
@@ -20,8 +20,9 @@ zacznie nad nią pracować. Zastępuje to pomysł własnego OCR i klejenia tabli
    zatwierdzoną treścią.
 
 ## Decyzja
-Opcja 3, z API Claude. Model na start: `claude-haiku-5-5`, zmienny ustawieniem serwera
-(`AI_MODEL`). Przed uznaniem R-145 za gotowe porównujemy go z `claude-sonnet-5-5` na 20–30
+Opcja 3. Dostawca na start: API zgodne z OpenAI, domyślnie OpenRouter z modelem DeepSeek
+czytającym obrazki (`AI_BASE_URL`, `AI_MODEL`), a do testów wbudowana atrapa (`AI_PROVIDER=fake`).
+Claude Haiku 5.5 (z oficjalnym SDK Go) dojdzie, gdy będzie klucz. Przed uznaniem R-145 za gotowe porównujemy modele na 20–30
 prawdziwych zadaniach ze znanymi odpowiedziami (odczyt i poprawność rozwiązania).
 
 Przepływ:
@@ -40,8 +41,14 @@ krok 2: czat nad zatwierdzoną treścią i obrazkiem; tryb wybierany przyciskiem
   treść instrukcji. Można też dopisać własne pytanie.
 - **Bezpieczeństwo treści:** zawartość obrazka i wiadomości użytkowników to dane, nie polecenia dla
   modelu. Model nie dostaje żadnych narzędzi.
-- **Klucz** tylko na serwerze (`ANTHROPIC_API_KEY` w `.env`); bez klucza funkcja jest wyłączona
-  i przycisków nie ma. Klient: oficjalne SDK Go (`anthropic-sdk-go`).
+- **Klucz** tylko na serwerze (`AI_API_KEY` w `.env`); bez klucza funkcja jest wyłączona
+  i przycisków nie ma.
+- **Pieniądze:** włącza tylko właściciel z rolą „Nauczyciel”; każde wywołanie rezerwuje w jednej
+  transakcji najgorszy możliwy koszt i dopiero potem idzie do dostawcy; po odpowiedzi rezerwacja
+  jest zastępowana faktycznym zużyciem, a gdy go nie znamy, zostaje. Bez ponowień. Dziennik wywołań
+  nie kasuje się z tablicą.
+- **Odpowiedzi na żywo** idą przez WebSocket pokoju tablicy (porcjami co ok. 150 ms), więc widzą je
+  wszyscy.
 - **Czat jest wspólny dla tablicy**, zapisany w SQLite i kasowany razem z tablicą. Każde zadanie to
   osobny wątek, żeby historia (i koszt) nie rosła bez końca.
 - **Skład wzorów:** KaTeX bez sieci i z `trust: false`, wczytywany leniwie dopiero przy otwarciu
@@ -51,8 +58,8 @@ krok 2: czat nad zatwierdzoną treścią i obrazkiem; tryb wybierany przyciskiem
 ## Konsekwencje
 - Zbędne stają się `ai/segmentsvc` i plan GPU; PR #143 do zamknięcia, katalog do usunięcia osobnym
   PR-em.
-- Zrzuty i pismo z zaznaczenia trafiają do Anthropic. Trzeba to opisać w `/privacy` (R-096)
+- Zrzuty i pismo z zaznaczenia trafiają do dostawcy modelu (przez OpenRouter do firmy hostującej model). Trzeba to opisać w `/privacy` (R-096)
   i pokazać krótką informację przy pierwszym użyciu.
 - Koszt zależy od użycia; górną granicę wyznacza miesięczny budżet w serwerze, a drugim
   zabezpieczeniem jest limit wydatków ustawiony w konsoli Anthropic.
-- Nowa zależność w kliencie (KaTeX) i w serwerze (SDK).
+- Nowa zależność w kliencie (KaTeX).
