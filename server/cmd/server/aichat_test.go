@@ -248,3 +248,58 @@ func TestChatIsOffWithoutAModel(t *testing.T) {
 		t.Fatalf("%v", m)
 	}
 }
+
+func TestChatBetterModelIsChosenPricedAndLimited(t *testing.T) {
+	srv, a, cheap, owner, id := chatBoard(t)
+	base := "/api/boards/" + id + "/chat"
+	if m := decode(t, call(t, srv, "GET", base, "", &owner)); m["better"] != false {
+		t.Fatalf("no better model yet: %v", m)
+	}
+	best := &stubModel{}
+	cfg := defaultAIConfig()
+	cfg.limits.MinGap, cfg.limits.BetterPerBoardDay = 0, 1
+	a.configureAI(cheap, cfg)
+	a.configureBetterAI(best)
+	if m := decode(t, call(t, srv, "GET", base, "", &owner)); m["better"] != true || m["betterLeft"] != float64(1) {
+		t.Fatalf("chat: %v", m)
+	}
+	body := `{"image":"` + pngData(t, 2, 2) + `","better":true}`
+	if got := status(call(t, srv, "POST", base+"/threads", body, &owner)); got != http.StatusAccepted {
+		t.Fatalf("better read: %d", got)
+	}
+	waitThread(t, srv, id, &owner, isDraft)
+	if best.n() != 1 || cheap.n() != 0 {
+		t.Fatalf("calls: better %d, cheap %d", best.n(), cheap.n())
+	}
+	if m := decode(t, call(t, srv, "GET", base, "", &owner)); m["betterLeft"] != float64(0) {
+		t.Fatalf("chat: %v", m)
+	}
+	if got := status(call(t, srv, "POST", base+"/threads", body, &owner)); got != http.StatusTooManyRequests {
+		t.Fatalf("over the better limit: %d", got)
+	}
+	// the budget is counted with the better model's own price
+	cfg.limits.BetterPerBoardDay, cfg.limits.MonthBudget = 10, 20_000
+	a.configureAI(cheap, cfg)
+	if got := status(call(t, srv, "POST", base+"/threads", body, &owner)); got != http.StatusTooManyRequests {
+		t.Fatalf("better over budget: %d", got)
+	}
+	if got := status(call(t, srv, "POST", base+"/threads", `{"image":"`+pngData(t, 2, 2)+`"}`, &owner)); got != http.StatusAccepted {
+		t.Fatalf("cheap within budget: %d", got)
+	}
+}
+
+func TestBetterModelFromEnv(t *testing.T) {
+	get := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+	cfg := defaultAIConfig()
+	if betterFromEnv(get(nil), cfg) != nil {
+		t.Fatal("a model without a key")
+	}
+	p, _ := betterFromEnv(get(map[string]string{"AI_API_KEY": "k"}), cfg).(*llm.OpenAI)
+	if p == nil || p.Model != "anthropic/claude-sonnet-5.5" || p.MaxPriceIn != 2 || p.MaxPriceOut != 10 {
+		t.Fatalf("%+v", p)
+	}
+	// the default name only means something at OpenRouter
+	if betterFromEnv(get(map[string]string{"AI_API_KEY": "k", "AI_BASE_URL": "http://x"}), cfg) != nil {
+		t.Fatal("a default model at another endpoint")
+	}
+}

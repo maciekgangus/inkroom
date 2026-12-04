@@ -55,15 +55,18 @@ type aiConfig struct {
 	// priceIn and priceOut are USD per million tokens: used to reserve a call's worst cost and
 	// to count it when the provider names no price.
 	priceIn, priceOut float64
+	// betterIn and betterOut are the same for the dearer model a person may choose.
+	betterIn, betterOut float64
 }
 
 func defaultAIConfig() aiConfig {
 	return aiConfig{
 		limits: store.AILimits{
 			PerPersonDay: 40, PerBoardDay: 100, PerDay: 500,
-			MinGap: 10 * time.Second, MonthBudget: 10_000_000,
+			MinGap: 10 * time.Second, MonthBudget: 10_000_000, BetterPerBoardDay: 20,
 		},
 		priceIn: 0.3, priceOut: 1.2,
+		betterIn: 2, betterOut: 10,
 	}
 }
 
@@ -78,19 +81,24 @@ func aiConfigFromEnv(getenv func(string) string) aiConfig {
 	}
 	c.limits.PerPersonDay = int(num("AI_PER_PERSON_DAY", float64(c.limits.PerPersonDay)))
 	c.limits.PerBoardDay = int(num("AI_PER_BOARD_DAY", float64(c.limits.PerBoardDay)))
+	c.limits.BetterPerBoardDay = int(num("AI_BETTER_PER_BOARD_DAY", float64(c.limits.BetterPerBoardDay)))
 	c.limits.PerDay = int(num("AI_PER_DAY", float64(c.limits.PerDay)))
 	c.limits.MinGap = time.Duration(num("AI_MIN_GAP_SECONDS", c.limits.MinGap.Seconds()) * float64(time.Second))
 	c.limits.MonthBudget = int64(num("AI_MONTHLY_BUDGET_USD", float64(c.limits.MonthBudget)/1e6) * 1e6)
 	c.priceIn = num("AI_PRICE_IN", c.priceIn)
 	c.priceOut = num("AI_PRICE_OUT", c.priceOut)
+	c.betterIn = num("AI_PRICE_BETTER_IN", c.betterIn)
+	c.betterOut = num("AI_PRICE_BETTER_OUT", c.betterOut)
 	return c
 }
+
+const openRouterURL = "https://openrouter.ai/api/v1"
 
 // providerFromEnv builds the model client: AI_PROVIDER=fake for testing, otherwise an endpoint
 // with the OpenAI API when AI_API_KEY is set, and nil (chat off) when it is not.
 func providerFromEnv(getenv func(string) string, cfg aiConfig) llm.Provider {
 	if getenv("AI_PROVIDER") == "fake" {
-		return llm.Fake{Delay: 30 * time.Millisecond}
+		return llm.Fake{Delay: 60 * time.Millisecond}
 	}
 	key := getenv("AI_API_KEY")
 	if key == "" {
@@ -103,14 +111,34 @@ func providerFromEnv(getenv func(string) string, cfg aiConfig) llm.Provider {
 		return v
 	}
 	return &llm.OpenAI{
-		BaseURL: or(getenv("AI_BASE_URL"), "https://openrouter.ai/api/v1"),
+		BaseURL: or(getenv("AI_BASE_URL"), openRouterURL),
 		Model:   or(getenv("AI_MODEL"), "deepseek/deepseek-v4.1-flash"),
 		Key:     key, MaxPriceIn: cfg.priceIn, MaxPriceOut: cfg.priceOut,
 	}
 }
 
+// betterFromEnv builds the client of the dearer model, or nil when there is none: no key, or
+// another endpoint than OpenRouter with no AI_MODEL_BETTER named for it.
+func betterFromEnv(getenv func(string) string, cfg aiConfig) llm.Provider {
+	if getenv("AI_PROVIDER") == "fake" {
+		return llm.Fake{Delay: 60 * time.Millisecond}
+	}
+	key, url, model := getenv("AI_API_KEY"), getenv("AI_BASE_URL"), getenv("AI_MODEL_BETTER")
+	if url == "" {
+		url = openRouterURL
+	}
+	if model == "" && url == openRouterURL {
+		model = "anthropic/claude-sonnet-5.5"
+	}
+	if key == "" || model == "" {
+		return nil
+	}
+	return &llm.OpenAI{BaseURL: url, Model: model, Key: key, MaxPriceIn: cfg.betterIn, MaxPriceOut: cfg.betterOut}
+}
+
 type aiChat struct {
 	model  llm.Provider // nil: the chat is off
+	better llm.Provider // nil: no choice of model
 	cfg    aiConfig
 	log    *slog.Logger
 	ctx    context.Context
@@ -135,6 +163,24 @@ func (c *aiChat) close() {
 // configureAI gives the chat its model and limits.
 func (a *app) configureAI(model llm.Provider, cfg aiConfig) {
 	a.chat.model, a.chat.cfg = model, cfg
+}
+
+// configureBetterAI gives the chat the dearer model a person may choose.
+func (a *app) configureBetterAI(model llm.Provider) { a.chat.better = model }
+
+// chatModel is a model with the prices its calls are counted with.
+type chatModel struct {
+	llm.Provider
+	priceIn, priceOut float64
+	better            bool
+}
+
+// pick returns the model asked for; the dearer one only when there is one.
+func (c *aiChat) pick(better bool) chatModel {
+	if better && c.better != nil {
+		return chatModel{c.better, c.cfg.betterIn, c.cfg.betterOut, true}
+	}
+	return chatModel{c.model, c.cfg.priceIn, c.cfg.priceOut, false}
 }
 
 type chatMessageJSON struct {
@@ -268,7 +314,8 @@ func (a *app) getChat(w http.ResponseWriter, r *http.Request) {
 	threads, err3 := a.st.AIThreads(b.ID)
 	today := time.Now().UTC().Truncate(24 * time.Hour)
 	used, err4 := a.st.AIBoardCallsSince(b.ID, today)
-	if errors.Join(err, err2, err3, err4) != nil {
+	usedBetter, err5 := a.st.AIBetterCallsSince(b.ID, today)
+	if errors.Join(err, err2, err3, err4, err5) != nil {
 		writeError(w, http.StatusInternalServerError, "Błąd serwera")
 		return
 	}
@@ -284,7 +331,9 @@ func (a *app) getChat(w http.ResponseWriter, r *http.Request) {
 		"canEnable": available && c.owner && c.user.Teacher,
 		"canAsk":    available && on && mayUse,
 		"today":     used, "perDay": a.chat.cfg.limits.PerBoardDay,
-		"threads": list,
+		"threads":    list,
+		"better":     available && a.chat.better != nil,
+		"betterLeft": max(0, a.chat.cfg.limits.BetterPerBoardDay-usedBetter),
 	})
 }
 
@@ -366,6 +415,8 @@ func limitMessage(e *store.AILimitError) string {
 		return "Wykorzystałeś dzisiejszy limit pytań. Wróci o północy (UTC)"
 	case "board":
 		return "Ta tablica wykorzystała dzisiejszy limit pytań. Wróci o północy (UTC)"
+	case "better":
+		return "Lepszy model wykorzystał dzisiejszy limit tej tablicy. Przełącz na zwykły"
 	case "server":
 		return "Wyczerpany dzisiejszy limit pytań całej aplikacji. Wróci o północy (UTC)"
 	}
@@ -374,17 +425,16 @@ func limitMessage(e *store.AILimitError) string {
 
 // reserve books a call against every limit before anything is sent; when a limit refuses it,
 // it has already answered.
-func (a *app) reserve(w http.ResponseWriter, r *http.Request, boardID string, c chatCaller, req llm.Request) (int64, bool) {
-	cfg := a.chat.cfg
+func (a *app) reserve(w http.ResponseWriter, r *http.Request, boardID string, c chatCaller, m chatModel, req llm.Request) (int64, bool) {
 	in := len(req.System) / 2
-	for _, m := range req.Messages {
-		in += len(m.Text) / 2
-		if m.Image != nil {
+	for _, msg := range req.Messages {
+		in += len(msg.Text) / 2
+		if msg.Image != nil {
 			in += imageTokens
 		}
 	}
-	worst := int64(math.Ceil(float64(in)*cfg.priceIn + float64(req.MaxTokens)*cfg.priceOut))
-	id, err := a.st.ReserveAICall(store.AICall{Board: boardID, Person: c.person, IP: a.auth.ClientIP(r), Cost: worst}, cfg.limits, time.Now())
+	worst := int64(math.Ceil(float64(in)*m.priceIn + float64(req.MaxTokens)*m.priceOut))
+	id, err := a.st.ReserveAICall(store.AICall{Board: boardID, Person: c.person, IP: a.auth.ClientIP(r), Cost: worst, Better: m.better}, a.chat.cfg.limits, time.Now())
 	var le *store.AILimitError
 	if errors.As(err, &le) {
 		writeError(w, http.StatusTooManyRequests, limitMessage(le))
@@ -399,7 +449,7 @@ func (a *app) reserve(w http.ResponseWriter, r *http.Request, boardID string, c 
 
 // ask sends a reserved call to the model, streams the answer to the board and settles the cost.
 // The returned message is for people; "" means success.
-func (a *app) ask(boardID, threadID string, messageID, callID int64, req llm.Request) (string, string) {
+func (a *app) ask(boardID, threadID string, messageID, callID int64, m chatModel, req llm.Request) (string, string) {
 	ctx, cancel := context.WithTimeout(a.chat.ctx, chatCallTimeout)
 	defer cancel()
 	var text, pending strings.Builder
@@ -412,8 +462,7 @@ func (a *app) ask(boardID, threadID string, messageID, callID int64, req llm.Req
 		pending.Reset()
 		sent = time.Now()
 	}
-	cfg := a.chat.cfg
-	usage, err := a.chat.model.Stream(ctx, req, func(d string) {
+	usage, err := m.Stream(ctx, req, func(d string) {
 		if text.Len() >= maxAnswerBytes {
 			cancel()
 			return
@@ -429,7 +478,7 @@ func (a *app) ask(boardID, threadID string, messageID, callID int64, req llm.Req
 	if usage.Known {
 		cost := usage.CostUSD * 1e6
 		if usage.CostUSD < 0 {
-			cost = float64(usage.In)*cfg.priceIn + float64(usage.Out)*cfg.priceOut
+			cost = float64(usage.In)*m.priceIn + float64(usage.Out)*m.priceOut
 		}
 		if serr := a.st.SettleAICall(callID, int64(math.Ceil(cost)), usage.In, usage.Out); serr != nil {
 			a.chat.log.Error("settling an ai call", "err", serr)
@@ -479,6 +528,7 @@ func (a *app) newThread(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Image  string `json:"image"`
 		Author string `json:"author"`
+		Better bool   `json:"better"`
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, maxChatImage*4/3+maxBodyBytes)).Decode(&body) != nil {
 		writeError(w, http.StatusBadRequest, "Obraz jest za duży albo żądanie jest nieprawidłowe")
@@ -491,7 +541,8 @@ func (a *app) newThread(w http.ResponseWriter, r *http.Request) {
 	}
 	req := llm.Request{System: readPrompt, MaxTokens: readMaxTokens,
 		Messages: []llm.Message{{Role: "user", Text: "Przepisz ten fragment tablicy.", Image: img, Mime: mime}}}
-	callID, ok := a.reserve(w, r, b.ID, c, req)
+	m := a.chat.pick(body.Better)
+	callID, ok := a.reserve(w, r, b.ID, c, m, req)
 	if !ok {
 		return
 	}
@@ -504,7 +555,7 @@ func (a *app) newThread(w http.ResponseWriter, r *http.Request) {
 	}
 	a.chatChanged(b.ID, t.ID)
 	a.background(func() {
-		text, problem := a.ask(b.ID, t.ID, 0, callID, req)
+		text, problem := a.ask(b.ID, t.ID, 0, callID, m, req)
 		if err := a.st.SetAIThread(t.ID, store.AIThreadDraft, truncateRunes(text, maxChatTask), problem); err != nil {
 			a.chat.log.Error("saving a transcription", "err", err)
 		}
@@ -604,6 +655,7 @@ func (a *app) askThread(w http.ResponseWriter, r *http.Request) {
 		Mode   string `json:"mode"`
 		Text   string `json:"text"`
 		Author string `json:"author"`
+		Better bool   `json:"better"`
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body) != nil {
 		writeError(w, http.StatusBadRequest, "Nieprawidłowe żądanie")
@@ -623,7 +675,8 @@ func (a *app) askThread(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req := conversation(t, body.Mode, text)
-	callID, ok := a.reserve(w, r, b.ID, c, req)
+	m := a.chat.pick(body.Better)
+	callID, ok := a.reserve(w, r, b.ID, c, m, req)
 	if !ok {
 		return
 	}
@@ -635,7 +688,7 @@ func (a *app) askThread(w http.ResponseWriter, r *http.Request) {
 	}
 	a.chatChanged(b.ID, t.ID)
 	a.background(func() {
-		answer, problem := a.ask(b.ID, t.ID, msgID, callID, req)
+		answer, problem := a.ask(b.ID, t.ID, msgID, callID, m, req)
 		if err := a.st.FinishAIMessage(msgID, answer, problem); err != nil {
 			a.chat.log.Error("saving an answer", "err", err)
 		}

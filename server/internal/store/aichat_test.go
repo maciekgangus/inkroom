@@ -195,3 +195,32 @@ func TestAIThreadsAndSpendOutliveNothingAndEverything(t *testing.T) {
 		t.Fatalf("got %s", got)
 	}
 }
+
+func TestAILimitOfTheBetterModelPerBoard(t *testing.T) {
+	s := open(t)
+	l := AILimits{PerPersonDay: 100, PerBoardDay: 100, PerDay: 100, BetterPerBoardDay: 1, MonthBudget: 1000}
+	better := func(board, person string) (int64, error) {
+		return s.ReserveAICall(AICall{Board: board, Person: person, IP: person, Cost: 1, Better: true}, l, aiT0)
+	}
+	id, err := better("b1", "p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.EndAICall(id); err != nil {
+		t.Fatal(err)
+	}
+	_, err = better("b1", "p2")
+	if got := limitOf(t, err); got != "better" {
+		t.Fatalf("limit = %q", got)
+	}
+	// the cheap model and other boards are not affected
+	if _, err := s.ReserveAICall(AICall{Board: "b1", Person: "p3", IP: "p3", Cost: 1}, l, aiT0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := better("b2", "p4"); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.AIBetterCallsSince("b1", aiT0.Add(-time.Hour)); err != nil || n != 1 {
+		t.Fatalf("better calls = %d, %v", n, err)
+	}
+}

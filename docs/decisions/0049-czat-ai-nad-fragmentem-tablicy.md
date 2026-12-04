@@ -25,6 +25,8 @@ czytającym obrazki (`AI_BASE_URL`, `AI_MODEL`), a do testów wbudowana atrapa (
 Claude Haiku 5.5 (z oficjalnym SDK Go) dojdzie, gdy będzie klucz. Przed uznaniem R-145 za gotowe porównujemy modele na 20–30
 prawdziwych zadaniach ze znanymi odpowiedziami (odczyt i poprawność rozwiązania).
 
+Wybór modelu (R-147, propozycja): drugi, droższy model przez to samo API (u OpenRouter `anthropic/claude-sonnet-5.5`, `AI_MODEL_BETTER`), z własnymi cenami do rezerwacji i własnym limitem na tablicę.
+
 Przepływ:
 ```
 zaznaczenie na tablicy → „Zapytaj AI” → klient rysuje zaznaczenie do PNG

@@ -49,6 +49,7 @@ CREATE TABLE ai_calls (
 	tokens_in INTEGER NOT NULL DEFAULT 0,
 	tokens_out INTEGER NOT NULL DEFAULT 0,
 	running INTEGER NOT NULL DEFAULT 1,
+	better INTEGER NOT NULL DEFAULT 0,
 	created_at INTEGER NOT NULL
 );
 CREATE INDEX ai_calls_time ON ai_calls(created_at);
@@ -69,6 +70,7 @@ const (
 // except MinGap.
 type AILimits struct {
 	PerPersonDay, PerBoardDay, PerDay int
+	BetterPerBoardDay                 int // calls of the dearer model, counted in the others too
 	MinGap                            time.Duration
 	MonthBudget                       int64 // millionths of a US dollar
 }
@@ -77,10 +79,11 @@ type AILimits struct {
 type AICall struct {
 	Board, Person, IP string
 	Cost              int64
+	Better            bool // the dearer model
 }
 
-// AILimitError says which limit refused a call: "busy", "gap", "person", "board", "server"
-// or "budget". RetryAt is when it opens again (zero for "busy").
+// AILimitError says which limit refused a call: "busy", "gap", "person", "board", "server",
+// "better" or "budget". RetryAt is when it opens again (zero for "busy").
 type AILimitError struct {
 	Limit   string
 	RetryAt time.Time
@@ -110,6 +113,7 @@ func (s *Store) ReserveAICall(c AICall, l AILimits, at time.Time) (int64, error)
 	server := num("SELECT COUNT(*) FROM ai_calls WHERE created_at >= ?", unix(day))
 	board := num("SELECT COUNT(*) FROM ai_calls WHERE created_at >= ? AND board_id = ?", unix(day), c.Board)
 	person := num("SELECT COUNT(*) FROM ai_calls WHERE created_at >= ? AND (person = ? OR ip = ?)", unix(day), c.Person, c.IP)
+	better := num("SELECT COUNT(*) FROM ai_calls WHERE created_at >= ? AND board_id = ? AND better = 1", unix(day), c.Board)
 	busy := num("SELECT COUNT(*) FROM ai_calls WHERE running = 1 AND board_id = ?", c.Board)
 	last := num("SELECT COALESCE(MAX(created_at), 0) FROM ai_calls WHERE person = ? OR ip = ?", c.Person, c.IP)
 	if qerr != nil {
@@ -125,13 +129,15 @@ func (s *Store) ReserveAICall(c AICall, l AILimits, at time.Time) (int64, error)
 		return 0, &AILimitError{"board", tomorrow}
 	case person >= int64(l.PerPersonDay):
 		return 0, &AILimitError{"person", tomorrow}
+	case c.Better && better >= int64(l.BetterPerBoardDay):
+		return 0, &AILimitError{"better", tomorrow}
 	case busy > 0:
 		return 0, &AILimitError{Limit: "busy"}
 	case last != 0 && at.Sub(time.Unix(last, 0)) < l.MinGap:
 		return 0, &AILimitError{"gap", time.Unix(last, 0).Add(l.MinGap)}
 	}
-	res, err := tx.Exec("INSERT INTO ai_calls (board_id, person, ip, cost, created_at) VALUES (?, ?, ?, ?, ?)",
-		c.Board, c.Person, c.IP, c.Cost, unix(at))
+	res, err := tx.Exec("INSERT INTO ai_calls (board_id, person, ip, cost, better, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+		c.Board, c.Person, c.IP, c.Cost, c.Better, unix(at))
 	if err != nil {
 		return 0, err
 	}
@@ -164,6 +170,12 @@ func (s *Store) ReleaseRunningAICalls() error {
 // AIBoardCallsSince counts a board's calls from `from` on.
 func (s *Store) AIBoardCallsSince(boardID string, from time.Time) (n int, err error) {
 	err = s.db.QueryRow("SELECT COUNT(*) FROM ai_calls WHERE board_id = ? AND created_at >= ?", boardID, unix(from)).Scan(&n)
+	return n, err
+}
+
+// AIBetterCallsSince counts a board's calls of the dearer model from `from` on.
+func (s *Store) AIBetterCallsSince(boardID string, from time.Time) (n int, err error) {
+	err = s.db.QueryRow("SELECT COUNT(*) FROM ai_calls WHERE board_id = ? AND created_at >= ? AND better = 1", boardID, unix(from)).Scan(&n)
 	return n, err
 }
 

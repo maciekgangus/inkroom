@@ -27,6 +27,9 @@ export interface ChatInfo {
 	owner: boolean;
 	canEnable: boolean;
 	canAsk: boolean;
+	/** There is a dearer model to choose, and how many of its calls the board has left today. */
+	better: boolean;
+	betterLeft: number;
 	/** Calls made on this board today, and the limit. */
 	today: number;
 	perDay: number;
@@ -38,6 +41,10 @@ export type ChatEvent =
 	| { t: "chat_delta"; threadId: string; messageId: number; delta: string }
 	| { t: "chat_gone"; threadId: string }
 	| { t: "chat_settings" };
+
+/** The model is working on this thread. */
+export const isBusy = (t: Thread): boolean =>
+	t.status === "reading" || t.messages.some((m) => m.status === "pending");
 
 export function applyChatEvent(threads: Thread[], e: ChatEvent): Thread[] {
 	switch (e.t) {

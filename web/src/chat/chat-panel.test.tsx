@@ -20,6 +20,8 @@ const info = (over: Partial<ChatInfo> = {}): ChatInfo => ({
 	owner: false,
 	canEnable: false,
 	canAsk: true,
+	better: false,
+	betterLeft: 0,
 	today: 1,
 	perDay: 100,
 	threads: [],
@@ -38,10 +40,18 @@ describe("ChatPanel (R-145)", () => {
 		await act(() => button(name)?.click());
 		await flush();
 	};
-	const show = async (capture: () => string | null = () => null) => {
+	const editorBox = () =>
+		root.querySelector<HTMLTextAreaElement>(
+			"textarea[aria-label='Odczytana treść']",
+		);
+	const show = async (
+		capture: () => string | null = () => null,
+		open = true,
+	) => {
 		await act(() =>
 			render(
 				<ChatPanel
+					open={open}
 					boardId="b"
 					author="Ola"
 					hasSelection
@@ -79,12 +89,13 @@ describe("ChatPanel (R-145)", () => {
 		});
 		vi.mocked(api.confirmThread).mockResolvedValue();
 		await show(() => "data:image/png;base64,AA==");
-		await click("z zaznaczenia");
+		await click("Z zaznaczenia");
 		expect(root.textContent).toContain("Czytam");
 		await act(() => listener({ t: "chat", thread: draft }));
-		const editor = root.querySelector(
-			"textarea[aria-label='Odczytana treść']",
-		) as HTMLTextAreaElement;
+		// What was read is shown typeset; the source opens only to correct it.
+		expect(editorBox()).toBeNull();
+		await click("Popraw");
+		const editor = editorBox() as HTMLTextAreaElement;
 		expect(editor.value).toBe(draft.task);
 		await act(() => {
 			editor.value = "Rozwiąż $x^2=4$";
@@ -105,7 +116,14 @@ describe("ChatPanel (R-145)", () => {
 		vi.mocked(api.askThread).mockRejectedValue(new Error("Za szybko"));
 		await show();
 		await click("Naprowadź");
-		expect(api.askThread).toHaveBeenCalledWith("b", "t1", "hint", "", "Ola");
+		expect(api.askThread).toHaveBeenCalledWith(
+			"b",
+			"t1",
+			"hint",
+			"",
+			"Ola",
+			false,
+		);
 		expect(root.textContent).toContain("Za szybko");
 	});
 
@@ -115,7 +133,7 @@ describe("ChatPanel (R-145)", () => {
 		);
 		vi.mocked(api.setChat).mockResolvedValue();
 		await show();
-		expect(button("z zaznaczenia")).toBeUndefined();
+		expect(button("Z zaznaczenia")).toBeUndefined();
 		await click("Włącz czat");
 		expect(api.setChat).toHaveBeenCalledWith("b", true);
 	});
@@ -125,8 +143,76 @@ describe("ChatPanel (R-145)", () => {
 		vi.mocked(api.getChat).mockResolvedValue(info());
 		await show();
 		expect(root.textContent).toContain("zewnętrznego dostawcy");
-		expect(button("z zaznaczenia")).toBeUndefined();
+		expect(button("Z zaznaczenia")).toBeUndefined();
 		await click("Rozumiem");
-		expect(button("z zaznaczenia")).toBeDefined();
+		expect(button("Z zaznaczenia")).toBeDefined();
+	});
+
+	test("confirms a good reading with one tap", async () => {
+		vi.mocked(api.getChat).mockResolvedValue(info({ threads: [draft] }));
+		vi.mocked(api.confirmThread).mockResolvedValue();
+		await show();
+		await click("Zgadza się");
+		expect(api.confirmThread).toHaveBeenCalledWith("b", "t1", draft.task);
+	});
+
+	test("opens the source at once when the reading failed", async () => {
+		vi.mocked(api.getChat).mockResolvedValue(
+			info({
+				threads: [{ ...draft, task: "", error: "Model nie odpowiedział" }],
+			}),
+		);
+		await show();
+		expect(editorBox()).not.toBeNull();
+	});
+
+	test("asks the better model when it is chosen, and remembers the choice", async () => {
+		vi.mocked(api.getChat).mockResolvedValue(
+			info({
+				better: true,
+				betterLeft: 5,
+				threads: [{ ...draft, status: "ready" }],
+			}),
+		);
+		vi.mocked(api.askThread).mockResolvedValue();
+		await show();
+		await click("Lepszy");
+		await click("Naprowadź");
+		expect(vi.mocked(api.askThread).mock.calls[0]?.[5]).toBe(true);
+		expect(localStorage.getItem("inkroom.chat.better")).toBe("1");
+	});
+
+	test("offers no choice of model where there is only one", async () => {
+		vi.mocked(api.getChat).mockResolvedValue(info());
+		await show();
+		expect(button("Lepszy")).toBeUndefined();
+	});
+
+	test("stays in place but out of reach while hidden", async () => {
+		vi.mocked(api.getChat).mockResolvedValue(info());
+		await show(() => null, false);
+		const panel = root.querySelector(".chat");
+		expect(panel?.getAttribute("data-open")).toBe("false");
+		expect(panel?.hasAttribute("inert")).toBe(true);
+	});
+
+	test("shows that an answer is being made before its first words", async () => {
+		const pending: Thread = {
+			...draft,
+			status: "ready",
+			messages: [
+				{
+					id: 2,
+					role: "assistant",
+					mode: "",
+					author: "",
+					text: "",
+					status: "pending",
+				},
+			],
+		};
+		vi.mocked(api.getChat).mockResolvedValue(info({ threads: [pending] }));
+		await show();
+		expect(root.querySelector("[role='status'].chat-skeleton")).not.toBeNull();
 	});
 });

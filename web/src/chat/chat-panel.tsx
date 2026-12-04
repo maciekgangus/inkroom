@@ -7,6 +7,7 @@ import {
 	applyChatEvent,
 	type ChatEvent,
 	type ChatInfo,
+	isBusy,
 	MODES,
 	modeLabel,
 	type Thread,
@@ -14,10 +15,13 @@ import {
 import { RichText } from "./rich-text";
 
 const NOTICE_KEY = "inkroom.chat.notice";
+const BETTER_KEY = "inkroom.chat.better";
 /** While an answer is on its way the state is asked for too, in case a message was missed. */
 const POLL_MS = 5000;
 
 export interface ChatPanelProps {
+	/** Slid in; otherwise it waits out of sight and keeps its place. */
+	open: boolean;
 	boardId: string;
 	author: string;
 	hasSelection: boolean;
@@ -30,16 +34,21 @@ export interface ChatPanelProps {
 	onStarted?: () => void;
 }
 
-const noticeSeen = () => {
+const stored = (key: string) => {
 	try {
-		return localStorage.getItem(NOTICE_KEY) === "1";
+		return localStorage.getItem(key) === "1";
 	} catch {
 		return false;
 	}
 };
 
-const busy = (t: Thread) =>
-	t.status === "reading" || t.messages.some((m) => m.status === "pending");
+const store = (key: string, on: boolean) => {
+	try {
+		localStorage.setItem(key, on ? "1" : "0");
+	} catch {
+		// private window: kept only while the panel lives
+	}
+};
 
 export function ChatPanel(props: ChatPanelProps) {
 	const { boardId, author } = props;
@@ -48,7 +57,9 @@ export function ChatPanel(props: ChatPanelProps) {
 	const [active, setActive] = useState<string | null>(null);
 	const [error, setError] = useState("");
 	const [sending, setSending] = useState(false);
-	const [accepted, setAccepted] = useState(noticeSeen);
+	const [accepted, setAccepted] = useState(() => stored(NOTICE_KEY));
+	const [wantsBetter, setWantsBetter] = useState(() => stored(BETTER_KEY));
+	const better = Boolean(info?.better && info.betterLeft > 0 && wantsBetter);
 
 	const load = useCallback(async () => {
 		try {
@@ -68,7 +79,7 @@ export function ChatPanel(props: ChatPanelProps) {
 		});
 	}, [load, props.subscribe]);
 
-	const waiting = threads.some(busy);
+	const waiting = threads.some(isBusy);
 	useEffect(() => {
 		if (!waiting) return;
 		const timer = setInterval(load, POLL_MS);
@@ -81,6 +92,13 @@ export function ChatPanel(props: ChatPanelProps) {
 		setSending(true);
 		try {
 			await call();
+			// The counters moved; the threads themselves arrive through the room.
+			api
+				.getChat(boardId)
+				.then(({ threads: _, ...now }) =>
+					setInfo((was) => was && { ...was, ...now }),
+				)
+				.catch(() => {});
 			return true;
 		} catch (e) {
 			setError(errorMessage(e));
@@ -96,7 +114,7 @@ export function ChatPanel(props: ChatPanelProps) {
 		run(async () => {
 			const image = props.capture();
 			if (!image) throw new Error("Najpierw zaznacz fragment tablicy");
-			const made = await api.newThread(boardId, image, author);
+			const made = await api.newThread(boardId, image, author, better);
 			// The room may have told us about it already, further along.
 			setThreads((list) =>
 				list.some((t) => t.id === made.id) ? list : [...list, made],
@@ -110,28 +128,50 @@ export function ChatPanel(props: ChatPanelProps) {
 		void start();
 	}, [props.startNow, accepted, info?.canAsk]);
 
+	const turnOff = () =>
+		run(async () => {
+			await api.setChat(boardId, false);
+			await load();
+		});
+	const choose = (on: boolean) => {
+		setWantsBetter(on);
+		store(BETTER_KEY, on);
+	};
+
 	return (
-		<aside class="chat" aria-label="Czat AI">
+		<aside
+			class="chat"
+			aria-label="Czat AI"
+			data-open={props.open ? "true" : "false"}
+			inert={!props.open}
+		>
 			<header class="chat-head">
 				<h3>Czat AI</h3>
+				{info?.enabled && info.better && (
+					<fieldset class="chat-model" aria-label="Model">
+						<button
+							type="button"
+							aria-pressed={!better}
+							title="Tańszy i szybki"
+							onClick={() => choose(false)}
+						>
+							Zwykły
+						</button>
+						<button
+							type="button"
+							aria-pressed={better}
+							disabled={info.betterLeft === 0}
+							title={`Dokładniejszy i droższy. Na dziś zostało: ${info.betterLeft}`}
+							onClick={() => choose(true)}
+						>
+							Lepszy
+						</button>
+					</fieldset>
+				)}
 				{info?.enabled && (
 					<span class="chat-usage" title="Pytania na tej tablicy dzisiaj">
 						{info.today}/{info.perDay}
 					</span>
-				)}
-				{info?.owner && info.enabled && (
-					<button
-						type="button"
-						class="chat-quiet"
-						onClick={() =>
-							run(async () => {
-								await api.setChat(boardId, false);
-								await load();
-							})
-						}
-					>
-						Wyłącz
-					</button>
 				)}
 				<button
 					type="button"
@@ -180,11 +220,7 @@ export function ChatPanel(props: ChatPanelProps) {
 						type="button"
 						class="primary"
 						onClick={() => {
-							try {
-								localStorage.setItem(NOTICE_KEY, "1");
-							} catch {
-								// private window: asked again next time
-							}
+							store(NOTICE_KEY, true);
 							setAccepted(true);
 						}}
 					>
@@ -204,6 +240,7 @@ export function ChatPanel(props: ChatPanelProps) {
 								onClick={() => setActive(t.id)}
 							>
 								Zadanie {i + 1}
+								{isBusy(t) && <i class="chat-live" />}
 							</button>
 						))}
 						{info.canAsk && (
@@ -218,7 +255,7 @@ export function ChatPanel(props: ChatPanelProps) {
 								}
 								onClick={start}
 							>
-								+ Nowe z zaznaczenia
+								+ Z zaznaczenia
 							</button>
 						)}
 					</nav>
@@ -230,15 +267,22 @@ export function ChatPanel(props: ChatPanelProps) {
 							boardId={boardId}
 							author={author}
 							sending={sending}
+							better={better}
 							run={run}
+							onTurnOff={turnOff}
 						/>
 					) : (
 						<div class="chat-empty">
 							<Icon name="chat" />
 							<p>
-								Zaznacz na tablicy zadanie albo swoje rozwiązanie i kliknij
-								„Nowe z zaznaczenia”.
+								Zaznacz na tablicy zadanie albo swoje rozwiązanie i kliknij „Z
+								zaznaczenia”.
 							</p>
+							{info.owner && (
+								<button type="button" class="chat-quiet" onClick={turnOff}>
+									Wyłącz czat
+								</button>
+							)}
 						</div>
 					)}
 				</>
@@ -253,12 +297,26 @@ export function ChatPanel(props: ChatPanelProps) {
 	);
 }
 
+/** Stands where words are about to appear. */
+function Skeleton({ label }: { label: string }) {
+	return (
+		<div class="chat-skeleton" role="status" aria-label={label}>
+			<small>{label}…</small>
+			<span />
+			<span />
+			<span />
+		</div>
+	);
+}
+
 interface ThreadProps {
 	thread: Thread;
 	info: ChatInfo;
 	boardId: string;
 	author: string;
 	sending: boolean;
+	better: boolean;
+	onTurnOff: () => void;
 	run: (call: () => Promise<unknown>) => Promise<boolean>;
 }
 
@@ -273,10 +331,17 @@ function ThreadView(props: ThreadProps) {
 		if (length) end.current?.scrollIntoView?.({ block: "nearest" });
 	}, [length]);
 
-	const locked = props.sending || busy(thread) || !info.canAsk;
+	const locked = props.sending || isBusy(thread) || !info.canAsk;
 	const ask = async (mode: string) => {
 		const sent = await run(() =>
-			api.askThread(boardId, thread.id, mode, question.trim(), author),
+			api.askThread(
+				boardId,
+				thread.id,
+				mode,
+				question.trim(),
+				author,
+				props.better,
+			),
 		);
 		if (sent) setQuestion("");
 	};
@@ -284,23 +349,25 @@ function ThreadView(props: ThreadProps) {
 	return (
 		<>
 			<div class="chat-body">
-				<img
-					class="chat-picture"
-					src={api.threadImage(boardId, thread.id)}
-					alt="Zaznaczony fragment tablicy"
-				/>
-				{thread.status === "reading" && (
-					<div class="chat-card">
-						<p class="chat-wait" role="status">
-							Czytam fragment tablicy…
-						</p>
-						<RichText source={thread.task} />
-					</div>
-				)}
+				<div class="chat-shot" data-reading={thread.status === "reading"}>
+					<img
+						src={api.threadImage(boardId, thread.id)}
+						alt="Zaznaczony fragment tablicy"
+					/>
+				</div>
+				{thread.status === "reading" &&
+					(thread.task ? (
+						<div class="chat-card chat-answer" aria-busy="true">
+							<RichText source={thread.task} />
+						</div>
+					) : (
+						<Skeleton label="Czytam fragment tablicy" />
+					))}
 				{(thread.status === "draft" || editing) && (
 					<TaskEditor
 						thread={thread}
 						disabled={props.sending || !info.canAsk}
+						startOpen={editing || !thread.task || Boolean(thread.error)}
 						onConfirm={async (task) => {
 							if (await run(() => api.confirmThread(boardId, thread.id, task)))
 								setEditing(false);
@@ -308,7 +375,7 @@ function ThreadView(props: ThreadProps) {
 					/>
 				)}
 				{thread.status === "ready" && !editing && (
-					<div class="chat-card">
+					<div class="chat-card chat-task">
 						<RichText source={thread.task} />
 						{info.canAsk && (
 							<button
@@ -316,7 +383,7 @@ function ThreadView(props: ThreadProps) {
 								class="chat-quiet"
 								onClick={() => setEditing(true)}
 							>
-								Popraw treść
+								Popraw
 							</button>
 						)}
 					</div>
@@ -335,24 +402,29 @@ function ThreadView(props: ThreadProps) {
 							aria-busy={m.status === "pending"}
 						>
 							<RichText source={m.text} />
-							{m.status === "pending" && (
-								<span class="chat-dots" role="status" aria-label="Bot pisze" />
+							{m.status === "pending" && !m.text && (
+								<Skeleton label="Bot pisze" />
 							)}
 							{m.error && <p class="chat-error">{m.error}</p>}
 						</div>
 					),
 				)}
 				{info.owner && (
-					<button
-						type="button"
-						class="chat-quiet chat-delete"
-						onClick={() => {
-							if (confirm("Usunąć to zadanie z czatu?"))
-								void run(() => api.deleteThread(boardId, thread.id));
-						}}
-					>
-						Usuń zadanie z czatu
-					</button>
+					<div class="chat-owner">
+						<button
+							type="button"
+							class="chat-quiet"
+							onClick={() => {
+								if (confirm("Usunąć to zadanie z czatu?"))
+									void run(() => api.deleteThread(boardId, thread.id));
+							}}
+						>
+							Usuń zadanie
+						</button>
+						<button type="button" class="chat-quiet" onClick={props.onTurnOff}>
+							Wyłącz czat
+						</button>
+					</div>
 				)}
 				<div ref={end} />
 			</div>
@@ -380,7 +452,7 @@ function ThreadView(props: ThreadProps) {
 						<textarea
 							aria-label="Twoje pytanie"
 							placeholder="Własne pytanie…"
-							rows={2}
+							rows={1}
 							maxLength={2000}
 							value={question}
 							onInput={(e) => setQuestion(e.currentTarget.value)}
@@ -393,10 +465,11 @@ function ThreadView(props: ThreadProps) {
 						/>
 						<button
 							type="submit"
-							class="primary"
+							class="primary chat-send"
+							aria-label="Wyślij"
 							disabled={locked || !question.trim()}
 						>
-							Wyślij
+							↑
 						</button>
 					</form>
 				</footer>
@@ -418,16 +491,22 @@ const SNIPPETS: [label: string, text: string][] = [
 	["π", "\\pi "],
 ];
 
-/** The person checks what the model read before it is discussed. */
+/**
+ * The person checks what the model read before it is discussed: typeset first, so a good
+ * reading takes one tap; the source opens only to correct it.
+ */
 function TaskEditor({
 	thread,
 	disabled,
+	startOpen,
 	onConfirm,
 }: {
 	thread: Thread;
 	disabled: boolean;
+	startOpen: boolean;
 	onConfirm: (task: string) => void;
 }) {
+	const [open, setOpen] = useState(startOpen);
 	const [task, setTask] = useState(thread.task);
 	const box = useRef<HTMLTextAreaElement>(null);
 	const insert = (snippet: string) => {
@@ -447,39 +526,57 @@ function TaskEditor({
 		el.setSelectionRange(at, at);
 		setTask(next);
 	};
+	const confirmButton = (label: string) => (
+		<button
+			type="button"
+			class="primary"
+			disabled={disabled || !task.trim()}
+			onClick={() => onConfirm(task.trim())}
+		>
+			{label}
+		</button>
+	);
 	return (
 		<div class="chat-editor">
-			<p>Sprawdź, czy dobrze odczytałem, i popraw błędy. Wzory pisz w $…$.</p>
 			{thread.error && (
 				<p class="chat-error">{thread.error}. Możesz wpisać treść ręcznie.</p>
 			)}
-			<div class="chat-snippets">
-				{SNIPPETS.map(([label, text]) => (
-					<button type="button" key={label} onClick={() => insert(text)}>
-						{label}
-					</button>
-				))}
-			</div>
-			<textarea
-				ref={box}
-				aria-label="Odczytana treść"
-				rows={8}
-				maxLength={8000}
-				spellcheck={false}
-				value={task}
-				onInput={(e) => setTask(e.currentTarget.value)}
-			/>
+			{open && (
+				<div class="chat-source">
+					<div class="chat-snippets">
+						{SNIPPETS.map(([label, text]) => (
+							<button type="button" key={label} onClick={() => insert(text)}>
+								{label}
+							</button>
+						))}
+					</div>
+					<textarea
+						ref={box}
+						aria-label="Odczytana treść"
+						rows={7}
+						maxLength={8000}
+						spellcheck={false}
+						placeholder="Treść zadania; wzory w $…$"
+						value={task}
+						onInput={(e) => setTask(e.currentTarget.value)}
+					/>
+				</div>
+			)}
 			<section class="chat-card" aria-label="Podgląd">
 				<RichText source={task} />
 			</section>
-			<button
-				type="button"
-				class="primary chat-confirm"
-				disabled={disabled || !task.trim()}
-				onClick={() => onConfirm(task.trim())}
-			>
-				Zatwierdź treść
-			</button>
+			<div class="chat-confirm">
+				{open ? (
+					confirmButton("Zatwierdź")
+				) : (
+					<>
+						<button type="button" onClick={() => setOpen(true)}>
+							Popraw
+						</button>
+						{confirmButton("Zgadza się")}
+					</>
+				)}
+			</div>
 		</div>
 	);
 }

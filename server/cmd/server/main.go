@@ -100,6 +100,7 @@ func main() {
 	}
 	aiCfg := aiConfigFromEnv(os.Getenv)
 	a.configureAI(providerFromEnv(os.Getenv, aiCfg), aiCfg)
+	a.configureBetterAI(betterFromEnv(os.Getenv, aiCfg))
 	if a.chat.model == nil {
 		slog.Warn("AI_API_KEY is not set: the AI chat is off")
 	}
