@@ -8,8 +8,52 @@ const ICONS = {
 	sun: "M12 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8ZM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4",
 	moon: "M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z",
 	pen: "M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z",
+	highlighter:
+		"M9 11l-6 6v3h9l3-3M22 12l-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4",
 	line: "M5 19 19 5",
 	plane: "M4 4h16v16H4ZM12 4v16M4 12h16M8 9.5v5M16 9.5v5M9.5 8h5M9.5 16h5",
+	/** A cube in three quarters: the 3D sheet (R-132). */
+	space: "M12 3l8 4.5v9L12 21l-8-4.5v-9ZM12 12v9M12 12l8-4.5M12 12 4 7.5",
+	/** An arrow around a cube: turning a 3D sheet (R-132). */
+	orbit:
+		"M12 5.5l4.5 2.5v5L12 15.5 7.5 13V8ZM12 10.5v5M12 10.5l4.5-2.5M12 10.5 7.5 8M3.5 14.5c1 3 4.4 5 8.5 5s7.5-2 8.5-5M18 17.5l2.5 2 .5-3",
+	/** The tools that draw on a solid (R-133): a segment between two points. */
+	"con-seg":
+		"M7.2 16.8 16.8 7.2M4 18.5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0ZM17 5.5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0Z",
+	/** Grabbing a point and moving it. */
+	"con-move":
+		"M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3",
+	/** A point on an edge. */
+	"con-pt":
+		"M4 20l5.9-5.9M14.1 9.9 20 4M9.5 12a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0Z",
+	/** An angle between two segments. */
+	"con-ang": "M20 19H4l10-13M11 19a7 7 0 0 0-2.4-5.3",
+	/** A line through a plane: its slope to it. */
+	"con-lp": "M3 18l4-4h14l-4 4ZM10 16 16 4M14 16a4 4 0 0 0-2.3-3.6",
+	/** Two half-planes meeting at an edge: the angle between them. */
+	"con-dih":
+		"M12 4v16M12 4 4 8.5V18l8 2M12 4l8 4.5V18l-8 2M7.5 13.5q4.5 2.5 9 0",
+	/** A polygon of points of the solid. */
+	"con-poly": "M12 4l8 6-3 9H7l-3-9Z",
+	/** A plane cutting a cube. */
+	"con-cut": "M12 3l8 4.5v9L12 21l-8-4.5v-9ZM4 12.5l9-4 7 3.5M4 12.5l7 4.5 9-5",
+	/** The solids of the ready tasks. */
+	"solid-cuboid": "M3 9l5-3h13v9l-5 3H3ZM3 9h13v9M16 9l5-3",
+	"solid-pyr": "M12 3 3.5 16.5 10 20l10.5-3.5ZM12 3l-2 17M12 3l8.5 13.5",
+	"solid-tetra": "M12 3 3 19h18ZM12 3l1.5 12.5M3 19l10.5-3.5L21 19",
+	"solid-cone": "M12 3 5 18M12 3l7 15M5 18a7 2.5 0 0 0 14 0a7 2.5 0 0 0-14 0",
+	"solid-cylinder":
+		"M5 6a7 2.5 0 1 0 14 0a7 2.5 0 1 0-14 0M5 6v12a7 2.5 0 0 0 14 0V6",
+	"solid-prism3": "M4 6l8 3 8-3ZM4 6v12l8 3 8-3V6M12 9v12",
+	"solid-prism6":
+		"M5 6l3.5-2h7L19 6l-3.5 2h-7ZM5 6v12l3.5 2h7l3.5-2V6M8.5 8v12M15.5 8v12",
+	"solid-pyr6": "M12 3 4 17l3.5 2h9l3.5-2ZM12 3l-4.5 16M12 3l4.5 16",
+	"solid-frustum":
+		"M8 7l3 1.5 5-1.5-3-1.5ZM8 7l-4.5 9.5L10 20l10.5-3.5L16 7M11 8.5 10 20",
+	"solid-octa": "M12 2 4 12l8 10 8-10ZM4 12l6 2 10-2M12 2l-2 12 2 8",
+	"solid-conefr":
+		"M8 6a4 1.5 0 1 0 8 0a4 1.5 0 1 0-8 0M8 6 5 18M16 6l3 12M5 18a7 2.5 0 0 0 14 0a7 2.5 0 0 0-14 0",
+	"solid-sphere": "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M3 12a9 3 0 0 0 18 0",
 	rect: "M6 5h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z",
 	circle: "M12 6c5 0 9 2.7 9 6s-4 6-9 6s-9-2.7-9-6s4-6 9-6Z",
 	text: "M5 7V4h14v3M12 4v16M9 20h6",
@@ -45,6 +89,7 @@ const ICONS = {
 	link: "M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1",
 	share:
 		"M12 3v12M8 7l4-4 4 4M6 11H5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-1",
+	chat: "M4 5h16v11H9l-5 4V5ZM8 9h8M8 12.5h5",
 	search: "M11 4a7 7 0 1 0 0 14a7 7 0 0 0 0-14ZM20 20l-4.2-4.2",
 	close: "M6 6l12 12M18 6 6 18",
 	refresh: "M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7",
@@ -92,6 +137,8 @@ const ICONS = {
 		"M9 11l3 3 8-8M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9",
 	"chevron-down": "M6 9l6 6 6-6",
 	"chevron-right": "M9 6l6 6-6 6",
+	"chevron-left": "M15 6l-6 6 6 6",
+	clock: "M12 21a9 9 0 1 0 0-18a9 9 0 0 0 0 18ZM12 7v5l3 2",
 	calendar:
 		"M5 6h14a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2ZM15.5 3.5v4M8.5 3.5v4M3 11h18",
 	logout: "M9 20H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h3M16 16l4-4-4-4M20 12H9",

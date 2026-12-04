@@ -6,7 +6,8 @@ import (
 	"time"
 )
 
-// ErrConflict is returned when a lesson or an unavailable period would overlap another one.
+// ErrConflict is returned when a lesson or an unavailable period would overlap another one,
+// and when a board already has an AI analysis running (R-124).
 var ErrConflict = errors.New("time conflict")
 
 // Lesson statuses.
@@ -246,6 +247,26 @@ func (s *Store) Lesson(id int64) (Lesson, error) {
 func (s *Store) LessonsOf(userID int64, from, to time.Time) ([]Lesson, error) {
 	rows, err := s.db.Query("SELECT "+lessonColumns+lessonFrom+` WHERE (l.teacher_id = ?1 OR l.student_id = ?1)
 		AND l.start_at < ?3 AND l.end_at > ?2 ORDER BY l.start_at, l.id`, userID, from.Unix(), to.Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Lesson
+	for rows.Next() {
+		l, err := scanLesson(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}
+
+// SeriesLessonsFrom lists the teacher's lessons of a series that start at or after `from`, earliest
+// first, at most `limit` of them (a negative limit means all).
+func (s *Store) SeriesLessonsFrom(teacherID, seriesID int64, from time.Time, limit int) ([]Lesson, error) {
+	rows, err := s.db.Query("SELECT "+lessonColumns+lessonFrom+` WHERE l.series_id = ? AND l.teacher_id = ? AND l.start_at >= ?
+		ORDER BY l.start_at, l.id LIMIT ?`, seriesID, teacherID, from.Unix(), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -525,4 +546,53 @@ func (s *Store) ResolveRequest(id int64, status string, now time.Time) error {
 		_, err := tx.Exec("UPDATE lesson_requests SET status = ?, resolved_at = ? WHERE id = ?", status, now.Unix(), id)
 		return err
 	})
+}
+
+// SetLessonMails turns the account's lesson notification e-mails on or off (R-137).
+func (s *Store) SetLessonMails(id int64, on bool) error {
+	return s.mustAffect(s.db.Exec("UPDATE users SET no_lesson_mails = ? WHERE id = ?", !on, id))
+}
+
+// dueRemindersQuery is written so SQLite can use the partial index lessons_start: the literal
+// status = 'scheduled' must stay in the WHERE clause.
+const dueRemindersQuery = `SELECT ` + lessonColumns + lessonFrom + `
+	WHERE l.status = 'scheduled' AND l.start_at > ? AND l.start_at <= ? AND l.reminded_start != l.start_at
+	ORDER BY l.start_at`
+
+// DueReminders lists the scheduled lessons that start within `ahead` from now and have no
+// reminder for their current start yet (R-137).
+func (s *Store) DueReminders(now time.Time, ahead time.Duration) ([]Lesson, error) {
+	rows, err := s.db.Query(dueRemindersQuery, now.Unix(), now.Add(ahead).Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Lesson
+	for rows.Next() {
+		l, err := scanLesson(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}
+
+// MarkReminded records that the lesson's reminder went out for this start (or that another
+// e-mail already told about a lesson this close).
+func (s *Store) MarkReminded(id int64, start time.Time) error {
+	return s.mustAffect(s.db.Exec("UPDATE lessons SET reminded_start = ? WHERE id = ?", start.Unix(), id))
+}
+
+// SetCalendarFeed sets the token of the account's subscribed calendar; "" turns it off (R-138).
+func (s *Store) SetCalendarFeed(id int64, token string) error {
+	return s.mustAffect(s.db.Exec("UPDATE users SET calendar_feed = ? WHERE id = ?", token, id))
+}
+
+// UserByCalendarFeed finds the account whose subscribed calendar has this token.
+func (s *Store) UserByCalendarFeed(token string) (User, error) {
+	if token == "" {
+		return User{}, ErrNotFound
+	}
+	return scanUser(s.db.QueryRow("SELECT "+userCols+" FROM users WHERE calendar_feed = ?", token))
 }

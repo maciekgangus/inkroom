@@ -1,10 +1,11 @@
 {
+  "id": "/",
   "name": "Inkroom",
   "short_name": "Inkroom",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#F4F4F7",
-  "theme_color": "#3B36E0",
+  "background_color": "#f7f7f9",
+  "theme_color": "#5b5bf0",
   "icons": [
     {
       "src": "/icon-192.png",

@@ -1,6 +1,9 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import {
 	BACKGROUNDS,
+	backgroundPad,
+	backgroundPanOffset,
+	backgroundPeriod,
 	clusterSpacing,
 	drawBackground,
 	GRID_CLUSTER,
@@ -10,7 +13,7 @@ import {
 	gridPositions,
 	isBackground,
 } from "./background";
-import { Viewport } from "./viewport";
+import { MAX_SCALE, MIN_SCALE, Viewport } from "./viewport";
 
 describe("backgrounds", () => {
 	test("there are four backgrounds and unknown names are rejected", () => {
@@ -129,6 +132,31 @@ describe("drawBackground", () => {
 	const view = (x: number, y: number, scale: number) =>
 		Object.assign(new Viewport(), { x, y, scale });
 
+	test("at either end of the zoom only what fits the screen is drawn, not thousands of lines", () => {
+		for (const kind of ["grid", "lines", "dots"] as const) {
+			for (const scale of [MIN_SCALE, MAX_SCALE]) {
+				const ctx = fake();
+				drawBackground(
+					ctx as never,
+					kind,
+					view(-12345.6, 7890.1, scale),
+					1200,
+					1200,
+					1,
+					"#ccc",
+				);
+				// Lines are at least GRID_MIN_SCREEN px apart at the finest level shown: a 1200 px
+				// screen holds about a hundred a direction, and three passes draw them at most.
+				const lines = 1200 / GRID_MIN_SCREEN + 1;
+				const drawn = ctx.calls.filter((c) => c[0] !== "lineTo").length;
+				expect(drawn).toBeGreaterThan(0);
+				expect(drawn).toBeLessThanOrEqual(
+					kind === "dots" ? 2 * lines * lines : 6 * lines,
+				);
+			}
+		}
+	});
+
 	test("plain draws nothing", () => {
 		const ctx = fake();
 		drawBackground(ctx as never, "plain", view(0, 0, 1), 200, 200, 1, "#ccc");
@@ -163,6 +191,63 @@ describe("drawBackground", () => {
 		const ctx = fake();
 		drawBackground(ctx as never, "dots", view(0, 0, 1), 100, 100, 1, "#ccc");
 		expect(ctx.calls.some((c) => c[0] === "arc")).toBe(true);
+	});
+
+	test("dense dots draw a single row strip once per level and blit it per row (O(W+H))", () => {
+		const rowArcs: [number, number, number][] = [];
+		const rowCtx = {
+			fillStyle: "",
+			clearRect: vi.fn(),
+			beginPath: vi.fn(),
+			moveTo: vi.fn(),
+			arc: (x: number, y: number, r: number) => rowArcs.push([x, y, r]),
+			fill: vi.fn(),
+		};
+		const getContext = vi
+			.spyOn(HTMLCanvasElement.prototype, "getContext")
+			.mockImplementation(() => rowCtx as never);
+		const blits: [number, number][] = [];
+		const targetArcs: number[] = [];
+		const ctx = {
+			globalAlpha: 1,
+			strokeStyle: "",
+			fillStyle: "",
+			lineWidth: 0,
+			save: () => {},
+			restore: () => {},
+			setTransform: () => {},
+			beginPath: () => {},
+			moveTo: () => {},
+			lineTo: () => {},
+			arc: (x: number) => targetArcs.push(x),
+			stroke: () => {},
+			fill: () => {},
+			drawImage: (_img: unknown, dx: number, dy: number) =>
+				blits.push([dx, dy]),
+		};
+		try {
+			// 1000x800 at scale 1, base spacing 24 (main=24): ~42 x ~34 = ~1428 dots (> 256)
+			drawBackground(ctx as never, "dots", view(0, 0, 1), 1000, 800, 1, "#ccc");
+			const xs = gridPositions(24, 0, 1000);
+			const ys = gridPositions(24, 0, 800);
+			expect(xs.length * ys.length).toBeGreaterThan(256);
+			// Target context received no direct arc calls; only one row of xs arcs was drawn on rowCtx.
+			expect(targetArcs).toEqual([]);
+			expect(rowArcs.length).toBe(xs.length);
+			expect(blits.length).toBe(ys.length);
+			// Every blitted row starts at dx = 0 and an integer dy so dots stay snapped to half-pixels.
+			for (const [dx, dy] of blits) {
+				expect(dx).toBe(0);
+				expect(Number.isInteger(dy)).toBe(true);
+			}
+			// Dot center on row strip + dy equals exact target sy(gy) = gy + 0.5.
+			const rowCy = rowArcs[0][1];
+			expect(blits.map(([, dy]) => dy + rowCy)).toEqual(
+				ys.map((gy) => gy + 0.5),
+			);
+		} finally {
+			getContext.mockRestore();
+		}
 	});
 });
 
@@ -231,5 +316,62 @@ describe("grid clusters (R-032)", () => {
 		expect(Math.min(...alphas)).toBeLessThan(1);
 		// a line of a cluster (board x = 80) is at screen 80.5; one of a cell (x = 40) too
 		expect(xs.filter((x) => x === 80.5).length).toBeGreaterThanOrEqual(2);
+	});
+});
+
+describe("1-period background padding and modular pan offset (R-032, ADR 0037)", () => {
+	const scales = Array.from({ length: 200 }, (_, i) => 0.05 * 1.03 ** i);
+
+	test("backgroundPeriod returns 0 for plain, cluster spacing for grid, and main spacing for dots/lines", () => {
+		expect(backgroundPeriod("plain", 1)).toBe(0);
+		expect(backgroundPeriod("grid", 1)).toBe(GRID_SPACING * GRID_CLUSTER);
+		expect(backgroundPeriod("dots", 1)).toBe(24);
+		expect(backgroundPeriod("lines", 1)).toBe(32);
+	});
+
+	test("backgroundPad is strictly larger than one period in screen CSS px across all scales", () => {
+		expect(backgroundPad("plain")).toEqual({ px: 0, py: 0 });
+		expect(backgroundPad("lines")).toEqual({ px: 0, py: 52 });
+		expect(backgroundPad("dots")).toEqual({ px: 52, py: 52 });
+		expect(backgroundPad("grid")).toEqual({ px: 100, py: 100 });
+
+		for (const kind of ["grid", "dots", "lines"] as const) {
+			const pad = backgroundPad(kind);
+			for (const scale of scales) {
+				const periodPx = backgroundPeriod(kind, scale) * scale;
+				expect(periodPx).toBeGreaterThan(0);
+				expect(periodPx).toBeLessThan(pad.py);
+				if (pad.px > 0) expect(periodPx).toBeLessThan(pad.px);
+			}
+		}
+	});
+
+	test("backgroundPanOffset wraps into [-periodPx, 0] snapped to device pixels with zero cumulative drift", () => {
+		expect(backgroundPanOffset(100, 1, 0, 1)).toBe(0);
+		expect(backgroundPanOffset(0, 1, 80, 1)).toBe(0);
+
+		for (const dpr of [1, 1.5, 2]) {
+			for (const scale of [0.37, 1, 1.73, 4.2]) {
+				const period = backgroundPeriod("grid", scale);
+				const periodPx = period * scale;
+				for (const origin of [-12345.6, -50, 0, 17.3, 98765.4]) {
+					const t = backgroundPanOffset(origin, scale, period, dpr);
+					expect(Object.is(t, -0)).toBe(false);
+					expect(t).toBeGreaterThanOrEqual(-periodPx - 1 / dpr);
+					expect(t).toBeLessThanOrEqual(0);
+					// Snapped to device pixels.
+					expect(Math.abs(t * dpr - Math.round(t * dpr))).toBeLessThan(1e-9);
+					// Any grid line k * period in world matches a non-negative painted grid line j * period + t within <= 0.5/dpr CSS px.
+					const k = Math.ceil(origin / period) + 3;
+					const trueScreenX = (k * period - origin) * scale;
+					const shifted = trueScreenX - t;
+					const nearestPainted = Math.round(shifted / periodPx) * periodPx;
+					expect(nearestPainted).toBeGreaterThanOrEqual(0);
+					expect(Math.abs(shifted - nearestPainted)).toBeLessThanOrEqual(
+						0.5 / dpr + 1e-6,
+					);
+				}
+			}
+		}
 	});
 });

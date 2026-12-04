@@ -19,7 +19,8 @@ import (
 	"github.com/maciekgangus/inkroom/server/internal/store"
 )
 
-// Lesson recording (R-094, R-117). Only the board's owner records. The browser cuts the video into
+// Lesson recording (R-094, R-117). Only the board's owner records, and only when the account is a
+// teacher (R-130). The browser cuts the video into
 // parts of recstore.PartSize and asks for the address of each: with a bucket (R2) that is a signed
 // address of the bucket, so the video never passes through this server; without one it is this
 // server's own address, and the part is written into a file. The list and the download need only
@@ -43,6 +44,14 @@ const (
 	// the largest object (the starting state of a big board).
 	maxEventSegments = 2000
 	maxEventObject   = 64 << 20
+	// maxRecordingBytes is the most one recording may keep on this server's disk: audio of 80
+	// minutes is under 100 MB and the log a few MB, so 2 GiB leaves room for a huge starting
+	// state. Without it 2001 segments of 64 MB (128 GB) would be accepted.
+	maxRecordingBytes = 2 << 30
+	// maxOpenRecordings is how many unfinished recordings one teacher may have at once.
+	maxOpenRecordings = 2
+	// minFreeDisk is the free space the disk must keep; below it no part or segment is written.
+	minFreeDisk = 1 << 30
 	// A call to the bucket gives up after this long.
 	bucketTimeout = 30 * time.Second
 	// The video rendered from a recording (R-115): the address to watch it stays valid for hours
@@ -63,7 +72,7 @@ var recordingTypes = map[string]string{"audio/webm": ".webm", "audio/mp4": ".mp4
 // there), otherwise the directory `dir`. The directory is always known, so recordings made
 // without a bucket stay reachable after one is set up.
 func (a *app) configureRecordings(dir string, bucket recstore.Backend) {
-	disk := &recstore.Disk{Dir: dir}
+	disk := &recstore.Disk{Dir: dir, MinFree: minFreeDisk}
 	a.recDisk = disk
 	a.recBackends = map[string]recstore.Backend{disk.Name(): disk}
 	a.recNew = disk.Name()
@@ -102,8 +111,21 @@ func recordingType(s string) (typ string, ok bool) {
 // All the files of a recording live under "<id>/", so one prefix removes them (ADR 0028).
 func recordingKey(r store.Recording) string { return r.ID + "/audio" + recordingTypes[r.Mime] }
 
-// videoKey is the video rendered from the recording (R-115).
-func videoKey(recID string) string { return recID + "/video.mp4" }
+// videoKey is the video rendered from the recording: the default one (R-115) or the 2K one (R-142).
+func videoKey(recID string, q store.Quality) string {
+	if q == store.Quality2K {
+		return recID + "/video-2k.mp4"
+	}
+	return recID + "/video.mp4"
+}
+
+// videoState is the state of one of the videos of a recording.
+func videoState(rec store.Recording, q store.Quality) string {
+	if q == store.Quality2K {
+		return rec.Video2K
+	}
+	return rec.Video
+}
 
 // eventKey is segment n of the event log; 0 is the state of the board when the recording began.
 func eventKey(recID string, n int) string {
@@ -138,11 +160,14 @@ func (a *app) recordingOf(w http.ResponseWriter, boardID, id string) (store.Reco
 }
 
 func (a *app) startRecording(w http.ResponseWriter, r *http.Request) {
-	board, ok := a.ownedBoard(w, r)
+	board, u, ok := a.ownedBoardUser(w, r)
 	if !ok || !auth.RequireJSON(w, r) {
 		return
 	}
-	u, _ := a.auth.User(r)
+	if !u.Teacher { // only a teacher starts a recording (R-130)
+		writeError(w, http.StatusForbidden, "Nagrywać mogą tylko nauczyciele")
+		return
+	}
 	var body struct {
 		Name string `json:"name"`
 		Mime string `json:"mime"`
@@ -153,6 +178,13 @@ func (a *app) startRecording(w http.ResponseWriter, r *http.Request) {
 	typ, ok := recordingType(body.Mime)
 	if !ok {
 		writeError(w, http.StatusBadRequest, "Nieobsługiwany format nagrania")
+		return
+	}
+	if open, err := a.st.UnfinishedRecordings(u.ID); err != nil {
+		writeError(w, http.StatusInternalServerError, "Błąd serwera")
+		return
+	} else if open >= maxOpenRecordings {
+		writeError(w, http.StatusTooManyRequests, "Zakończ trwające nagrania, zanim zaczniesz kolejne")
 		return
 	}
 	name := strings.TrimSpace(body.Name)
@@ -245,8 +277,14 @@ func (a *app) putRecordingPart(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r) // the bucket takes the parts, not this server
 		return
 	}
+	if left, err := a.bytesLeft(rec); err != nil || left <= 0 {
+		recordingWriteFail(w, err, "Nagranie przekroczyło limit rozmiaru")
+		return
+	}
 	err := a.recDisk.WritePart(recordingKey(rec), n, r.Body)
 	switch {
+	case errors.Is(err, recstore.ErrNoSpace):
+		writeError(w, http.StatusInsufficientStorage, "Brak miejsca na dysku serwera")
 	case errors.Is(err, recstore.ErrPartTooBig):
 		writeError(w, http.StatusRequestEntityTooLarge, "Część nagrania jest za duża")
 	case err != nil:
@@ -255,6 +293,22 @@ func (a *app) putRecordingPart(w http.ResponseWriter, r *http.Request) {
 	default:
 		w.WriteHeader(http.StatusNoContent)
 	}
+}
+
+// bytesLeft is how much more the recording may write to the disk before its cap.
+func (a *app) bytesLeft(rec store.Recording) (int64, error) {
+	used, err := a.recDisk.Size(rec.ID + "/")
+	return a.maxRecordingBytes - used, err
+}
+
+// recordingWriteFail answers a refused write: a server error, or 413 when the cap is reached.
+func recordingWriteFail(w http.ResponseWriter, err error, tooBig string) {
+	if err != nil {
+		slog.Error("measuring a recording", "err", err)
+		writeError(w, http.StatusInternalServerError, "Błąd serwera")
+		return
+	}
+	writeError(w, http.StatusRequestEntityTooLarge, tooBig)
 }
 
 // recordingEvents tells where to send segment n of the event log: the bucket's signed address,
@@ -298,8 +352,15 @@ func (a *app) putRecordingEvents(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r) // the bucket takes the events, not this server
 		return
 	}
-	err := a.recDisk.WriteObject(eventKey(rec.ID, n), r.Body, maxEventObject)
+	left, err := a.bytesLeft(rec)
+	if err != nil || left <= 0 {
+		recordingWriteFail(w, err, "Nagranie przekroczyło limit rozmiaru")
+		return
+	}
+	err = a.recDisk.WriteObject(eventKey(rec.ID, n), r.Body, min(maxEventObject, left))
 	switch {
+	case errors.Is(err, recstore.ErrNoSpace):
+		writeError(w, http.StatusInsufficientStorage, "Brak miejsca na dysku serwera")
 	case errors.Is(err, recstore.ErrTooBig):
 		writeError(w, http.StatusRequestEntityTooLarge, "Segment zapisu jest za duży")
 	case err != nil:
@@ -358,7 +419,7 @@ func (a *app) playRecording(w http.ResponseWriter, r *http.Request) {
 		"videoState": rec.Video, "videoProgress": rec.VideoProgress,
 	}
 	if rec.Video == store.VideoReady {
-		url, err := backend.GetURL(ctx, videoKey(rec.ID), videoTTL)
+		url, err := backend.GetURL(ctx, videoKey(rec.ID, store.QualityDefault), videoTTL)
 		if err != nil {
 			slog.Error("signing the video address", "err", err)
 			writeError(w, http.StatusBadGateway, "Magazyn nagrań jest niedostępny")
@@ -400,7 +461,7 @@ func (a *app) recordingFile(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
-		key, ctype = videoKey(rec.ID), "video/mp4"
+		key, ctype = videoKey(rec.ID, store.QualityDefault), "video/mp4"
 	case name == "snapshot":
 		key, ctype = eventKey(rec.ID, 0), "application/json"
 	case strings.HasPrefix(name, "events/"):
@@ -516,6 +577,10 @@ type recordingJSON struct {
 	Video         string `json:"video"`
 	VideoProgress int    `json:"videoProgress"`
 	VideoBytes    int64  `json:"videoBytes"`
+	// The same for the 2K video the owner asks for (R-142).
+	Video2K         string `json:"video2k"`
+	Video2KProgress int    `json:"video2kProgress"`
+	Video2KBytes    int64  `json:"video2kBytes"`
 }
 
 func (a *app) listRecordings(w http.ResponseWriter, r *http.Request) {
@@ -532,7 +597,8 @@ func (a *app) listRecordings(w http.ResponseWriter, r *http.Request) {
 	for _, rec := range recs {
 		out = append(out, recordingJSON{ID: rec.ID, Name: rec.Name, Mime: rec.Mime, CreatedAt: iso(rec.CreatedAt),
 			DurationMs: rec.DurationMs, Bytes: rec.Bytes, Finished: rec.Finished,
-			Video: rec.Video, VideoProgress: rec.VideoProgress, VideoBytes: rec.VideoBytes})
+			Video: rec.Video, VideoProgress: rec.VideoProgress, VideoBytes: rec.VideoBytes,
+			Video2K: rec.Video2K, Video2KProgress: rec.Video2KProgress, Video2KBytes: rec.Video2KBytes})
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -550,15 +616,47 @@ func (a *app) downloadRecording(w http.ResponseWriter, r *http.Request) {
 
 // downloadVideo is the same for the video rendered from the recording.
 func (a *app) downloadVideo(w http.ResponseWriter, r *http.Request) {
+	a.downloadVideoOf(w, r, store.QualityDefault, ".mp4")
+}
+
+// downloadVideo2K is the same for the 2K video (R-142).
+func (a *app) downloadVideo2K(w http.ResponseWriter, r *http.Request) {
+	a.downloadVideoOf(w, r, store.Quality2K, " 2K.mp4")
+}
+
+func (a *app) downloadVideoOf(w http.ResponseWriter, r *http.Request, q store.Quality, suffix string) {
 	rec, ok := a.finishedRecording(w, r)
 	if !ok {
 		return
 	}
-	if rec.Video != store.VideoReady {
+	if videoState(rec, q) != store.VideoReady {
 		writeError(w, http.StatusConflict, "Wideo nie jest jeszcze gotowe")
 		return
 	}
-	a.download(w, r, rec, videoKey(rec.ID), fileName(rec.Name)+".mp4", "video/mp4")
+	a.download(w, r, rec, videoKey(rec.ID, q), fileName(rec.Name)+suffix, "video/mp4")
+}
+
+// requestVideo2K queues the 2K video of a finished recording (R-142): whoever manages the
+// recording (renames and deletes it) asks for it. A video queued, rendering or ready already is
+// left alone; one that failed is tried afresh.
+func (a *app) requestVideo2K(w http.ResponseWriter, r *http.Request) {
+	rec, ok := a.ownedRecording(w, r)
+	if !ok || !auth.RequireJSON(w, r) {
+		return
+	}
+	if a.renderToken == "" {
+		writeError(w, http.StatusConflict, "Renderowanie wideo jest wyłączone")
+		return
+	}
+	if !rec.Finished {
+		writeError(w, http.StatusConflict, "Nagranie jeszcze trwa")
+		return
+	}
+	if err := a.st.QueueVideo2K(rec.ID); err != nil {
+		storeFail(w, err, "Nie ma takiego nagrania")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // finishedRecording finds the recording named in the URL on a board the caller may open.

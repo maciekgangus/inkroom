@@ -6,6 +6,7 @@ import {
 	capabilities,
 	dashOptions,
 	planeOf,
+	spaceOf,
 	styleOf,
 } from "./style";
 
@@ -98,6 +99,7 @@ describe("capabilities", () => {
 			textOnly: false,
 			numbers: false,
 			plane: false,
+			space: false,
 		});
 		expect(capabilities([rect, freehand])).toEqual({
 			color: true,
@@ -108,6 +110,7 @@ describe("capabilities", () => {
 			textOnly: false,
 			numbers: false,
 			plane: false,
+			space: false,
 		});
 		expect(capabilities([text])).toEqual({
 			color: true,
@@ -118,6 +121,7 @@ describe("capabilities", () => {
 			textOnly: true,
 			numbers: false,
 			plane: false,
+			space: false,
 		});
 		expect(capabilities([image])).toEqual({
 			color: false,
@@ -128,6 +132,7 @@ describe("capabilities", () => {
 			textOnly: false,
 			numbers: false,
 			plane: false,
+			space: false,
 		});
 	});
 });
@@ -397,16 +402,31 @@ describe("the coordinate plane's own settings (R-084)", () => {
 			showAxes: true,
 			numbering: "numbers",
 			fns: [],
+			view: [0, 0],
 		});
 		expect(
-			planeOf([{ ...plane, cell: 80, grid: false, showAxes: false }]),
+			planeOf([
+				{ ...plane, cell: 80, grid: false, showAxes: false, view: [2, -1] },
+			]),
 		).toEqual({
 			cell: 80,
 			grid: false,
 			showAxes: false,
 			numbering: "numbers",
 			fns: [],
+			view: [2, -1],
 		});
+	});
+
+	test("the view of its graph is kept within a limit, and the origin in the middle is not stored (R-126)", () => {
+		expect(applyStyle(plane, { view: [2.5, -1] }).view).toEqual([2.5, -1]);
+		expect(applyStyle(plane, { view: [1e9, -1e9] }).view).toEqual([
+			10000, -10000,
+		]);
+		const moved = { ...plane, view: [3, 4] } as Stroke;
+		expect(applyStyle(moved, { view: [0, 0] }).view).toBeUndefined();
+		expect(applyStyle(plane, { view: [Number.NaN, 1] }).view).toBeUndefined();
+		expect(applyStyle(rect, { view: [1, 1] }).view).toBeUndefined();
 	});
 });
 
@@ -483,5 +503,69 @@ describe("functions on a coordinate plane (R-092)", () => {
 
 	test("only a plane takes functions", () => {
 		expect(applyStyle(rect, { fns: [f] }).fns).toBeUndefined();
+	});
+});
+
+describe("the 3D sheet's own settings (R-132)", () => {
+	const sheet = {
+		...base,
+		kind: "space",
+		numbered: true,
+		solids: [{ id: "s1", k: "cube", d: [4], color: "#2b59c3" }],
+		points: pts([0, 0], [480, 480]),
+	} as Stroke;
+
+	test("the switches are stored only when off, like the plane's", () => {
+		const off = applyStyle(sheet, {
+			grid: false,
+			showAxes: false,
+			labels: false,
+			hidden: false,
+			faces: false,
+			numbered: false,
+		});
+		expect(off).toMatchObject({
+			grid: false,
+			showAxes: false,
+			labels: false,
+			hidden: false,
+			faces: false,
+		});
+		expect(off.numbered).toBeUndefined();
+		const on = applyStyle(off, { labels: true, hidden: true, faces: true });
+		expect(on.labels).toBeUndefined();
+		expect(on.hidden).toBeUndefined();
+		expect(on.faces).toBeUndefined();
+	});
+
+	test("a new solid replaces the old one, made safe", () => {
+		const out = applyStyle(sheet, {
+			solid: { id: "s1", k: "cylinder", d: [99, 3], color: "#1f9d6b" },
+		});
+		expect(out.solids).toEqual([
+			{ id: "s1", k: "cylinder", d: [8, 3], color: "#1f9d6b" },
+		]);
+		expect(
+			applyStyle(sheet, { solid: { k: "teapot" } as never }).solids,
+		).toEqual(sheet.solids);
+	});
+
+	test("the panel knows a 3D sheet and shows its settings", () => {
+		expect(capabilities([sheet]).space).toBe(true);
+		expect(capabilities([sheet]).plane).toBe(false);
+		expect(capabilities([sheet]).dash).toBe(false);
+		expect(spaceOf([sheet])).toMatchObject({
+			solid: sheet.solids?.[0],
+			grid: true,
+			labels: true,
+			numbered: true,
+		});
+	});
+
+	test("the switches do nothing to other elements", () => {
+		const r = { ...base, kind: "rect", points: pts([0, 0], [9, 9]) } as Stroke;
+		expect(applyStyle(r, { labels: false, solid: sheet.solids?.[0] })).toEqual(
+			r,
+		);
 	});
 });

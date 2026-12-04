@@ -1,26 +1,58 @@
 import { getStroke } from "perfect-freehand";
-import { type Background, drawBackground } from "./background";
+import type { Theme } from "../theme";
+import {
+	type Background,
+	backgroundPad,
+	backgroundPanOffset,
+	backgroundPeriod,
+	drawBackground,
+} from "./background";
 import type { Stroke } from "./board";
 import { intersects, strokeBounds } from "./bounds";
+import { type Card, cardRect, paintCards } from "./card";
 import type { Renderer } from "./controller";
 import { planeFrame, sampleFn } from "./functions";
 import type { ImageCache } from "./image-cache";
 import { imageRect } from "./image-geometry";
 import type { LaserLine } from "./laser";
 import { lodTier } from "./lod";
+import { drawMath } from "./math";
 import { outlinePolygon } from "./outline-lod";
-import { currentLayerCap, currentLayerMaxSide, layerMargin } from "./overdraw";
+import {
+	currentBgPixelRatio,
+	currentLayerCap,
+	currentLayerMaxSide,
+	layerMargin,
+} from "./overdraw";
 import { PathBudget } from "./path-budget";
 import { pointCount } from "./points";
 import { type Frame, HANDLE_PX, ROT_OFFSET_PX } from "./selection-frame";
 import { LABEL_PX, PLANE_CELL, type PlaneLook, partsOf } from "./shape-parts";
-import { isBlockKind, isPolygonKind } from "./shapes";
+import { isBlockKind, isPolygonKind, isSheetKind } from "./shapes";
+import {
+	camOf,
+	glide,
+	optionsOf,
+	type Scene,
+	type SpaceCam,
+	sameView,
+	sceneOf,
+	solidOf,
+} from "./space";
+import { consOf, ctxOf, type Drawing, drawingOf, eyeOf } from "./space-cons";
+import { drawCons, drawScene } from "./space-draw";
 import { strokeOptions } from "./stroke-style";
 import { isFreehand } from "./style";
 import { layoutOf, textBox } from "./text";
 import { fontKeyOf, TEXT_FONT_FAMILY, textFont } from "./text-wrap";
 import { centerOf, geomBox } from "./transform";
 import type { Rect, Viewport } from "./viewport";
+
+/**
+ * How long a 3D sheet must stand still before the board layer is painted with it again; until then
+ * it is drawn on the live layer (R-132, ADR 0036).
+ */
+const SPACE_SETTLE_MS = 150;
 
 /** The selection glow (R-058), tuned by eye: a violet close to the nib of the logo. */
 const GLOW_COLOR = "hsl(252, 100%, 60%)";
@@ -62,6 +94,96 @@ const HOVER_HALO_PX = 11;
  */
 const isFilled = (s: Stroke) =>
 	isFreehand(s) && s.dash !== "dashed" && s.dash !== "dotted";
+
+/**
+ * Half the line width perfect-freehand gives a point: the thinning eases it by the pressure
+ * (`size * (0.5 - thinning * (0.5 - pressure))`), before the tapers at the stroke's ends.
+ */
+const halfWidth = (size: number, thinning: number, pressure: number): number =>
+	thinning ? size * (0.5 - thinning * (0.5 - pressure)) : size / 2;
+
+/** perfect-freehand's pressure simulated from the speed, for a pointer without pressure. */
+const simulatedPressure = (
+	v: number,
+	distance: number,
+	size: number,
+): number => {
+	const r = Math.min(1, distance / size);
+	return Math.min(1, v + (Math.min(1, 1 - r) - v) * r * 0.275);
+};
+
+/**
+ * The incremental state of the local stroke being drawn (N-002). The growing stroke is painted
+ * tail by tail on the live layer — rebuilding its whole outline at every move (perfect-freehand
+ * over every point, so O(stroke length) per frame) is what made a long stroke stutter on a
+ * tablet, where the frame budget is tight and the pen reports at 120-240 Hz.
+ */
+interface LiveInc {
+	stroke: Stroke;
+	/** Options as `strokeOptions` gave them once per stroke (it is O(points) for the natural pen). */
+	size: number;
+	thinning: number;
+	streamline: number;
+	/** The natural pen tapers its ends by the length so far (R-037); recomputed per frame. */
+	natural: boolean;
+	/** Simulate the pressure from the speed (a mouse or a finger has none). */
+	simulate: boolean;
+	/** Kept points, smoothed as perfect-freehand's streamline pass does, with running length and half width. */
+	kept: { p: [number, number]; b: number; h: number }[];
+	/** The last kept point (raw points are smoothed towards it). */
+	last: [number, number];
+	/** Running length of the kept points. */
+	run: number;
+	/** Whether a point past the streamline distance was kept (it latches, as in perfect-freehand). */
+	started: boolean;
+	/** The pressure value the simulation runs from (the previous kept point's). */
+	vSim: number;
+	/** The first raw pressure, to tell a uniform one (simulated) from a varying one. */
+	p0: number;
+	/** Raw points consumed so far. */
+	raw: number;
+	/** The last kept point already painted on the live layer (its index in `kept`). */
+	painted: number;
+	/**
+	 * True once the initial full paint drew the stroke past the streamline start zone and (for
+	 * the natural pen) past the length where both tapers reach their full size, so future
+	 * additions only grow width monotonically and need no `destination-out` erase.
+	 */
+	ready: boolean;
+	/**
+	 * Bounds of the segments of `kept` in blocks of BLOCK (`[minX, minY, maxX, maxY]` per block,
+	 * widened by the half widths): a frame looks only into the blocks its rectangle touches.
+	 */
+	boxes: number[];
+}
+
+/** Segments of the live stroke per block of bounds (LiveInc.boxes). */
+const BLOCK = 32;
+
+/** Keeps a point of the live stroke and widens the bounds of the blocks its segments are in. */
+function keep(
+	inc: LiveInc,
+	pt: { p: [number, number]; b: number; h: number },
+): void {
+	const k = inc.kept.push(pt) - 1;
+	const [x, y] = pt.p;
+	const { h } = pt;
+	const boxes = inc.boxes;
+	const widen = (c: number): void => {
+		const o = c * 4;
+		if (o >= boxes.length) {
+			boxes.push(x - h, y - h, x + h, y + h);
+			return;
+		}
+		boxes[o] = Math.min(boxes[o], x - h);
+		boxes[o + 1] = Math.min(boxes[o + 1], y - h);
+		boxes[o + 2] = Math.max(boxes[o + 2], x + h);
+		boxes[o + 3] = Math.max(boxes[o + 3], y + h);
+	};
+	// The point ends segment k - 1 and starts segment k: in two blocks when k begins one.
+	widen(Math.floor(Math.max(0, k - 1) / BLOCK));
+	if (k > 0 && k % BLOCK === 0) widen(k / BLOCK);
+}
 
 /** The path a freehand stroke runs along, smoothed through the midpoints of its samples. */
 function centerline(s: Stroke): Path2D | null {
@@ -133,7 +255,7 @@ const extras = new WeakMap<Stroke, Extras>();
 function curvesOf(s: Stroke, look: PlaneLook): Extras["curves"] {
 	if (!s.fns?.length) return [];
 	const cell = s.cell ?? PLANE_CELL;
-	const frame = planeFrame(look, cell);
+	const frame = planeFrame(look, cell, s.view);
 	return s.fns.map((f) => {
 		const path = new Path2D();
 		for (const line of sampleFn(f, frame)) addPolyline(path, line);
@@ -274,7 +396,7 @@ const fillOf = (
 	s: Stroke,
 	ink: (color: string) => string,
 ): string | undefined =>
-	s.kind === "plane" ? ink("#ffffff") : s.fill ? ink(s.fill) : undefined;
+	isSheetKind(s.kind) ? ink("#ffffff") : s.fill ? ink(s.fill) : undefined;
 
 /** The colours of a coordinate plane's sheet, for the light and the dark theme (R-084). */
 const PLANE = {
@@ -396,6 +518,75 @@ function drawPlane(
 	ctx.textBaseline = "alphabetic";
 }
 
+/** The scene of a 3D sheet at its own view, worked out once per version of the element. */
+const scenes = new WeakMap<Stroke, Scene>();
+/** Its constructions at that view (R-133), likewise. */
+const drawings = new WeakMap<Stroke, { D: Drawing; values: boolean }>();
+/** Lengths and measures of the angles shown with the constructions: only here, by this person. */
+let consValues = false;
+
+/**
+ * The solid and the axes of a 3D sheet (R-132), on the sheet `drawPlane` has just painted: the
+ * scene at `cam` (a view being turned) or at the element's own (kept per version), clipped to the
+ * sheet. It runs inside `withLook`, so rotation and opacity are already applied.
+ */
+function drawSpace(
+	ctx: CanvasRenderingContext2D,
+	s: Stroke,
+	e: Extras,
+	color: string,
+	fill: string | undefined,
+	minWidth: number,
+	cam?: SpaceCam,
+): void {
+	const p = e.plane;
+	if (!p || !e.paper) return;
+	const box = { x0: p.x0, y0: p.y0, w: p.w, h: p.h };
+	let scene = cam ? null : scenes.get(s);
+	if (!scene) {
+		scene = sceneOf(solidOf(s), cam ?? camOf(s.cam), box, optionsOf(s));
+		if (!cam) scenes.set(s, scene);
+	}
+	const dark = fill?.toLowerCase() === "#111111";
+	const L = dark ? PLANE.dark : PLANE.light;
+	const m = ctx.getTransform();
+	ctx.save();
+	ctx.clip(e.paper);
+	drawScene(ctx, scene, {
+		paper: L.paper,
+		minor: L.minor,
+		major: L.major,
+		text: L.text,
+		ink: color,
+		base: solidOf(s).color,
+		dark,
+		dev: Math.hypot(m.a, m.b) || 1,
+		minWidth,
+		font: TEXT_FONT_FAMILY,
+	});
+	// The constructions on the solid (R-133), worked out for the view shown.
+	const cons = consOf(s);
+	if (cons.length) {
+		let D = cam ? null : drawings.get(s);
+		if (!D || D.values !== consValues) {
+			const c = ctxOf(solidOf(s), cons);
+			const eye = eyeOf(cam ?? camOf(s.cam), box, c.g);
+			D = {
+				D: drawingOf(c, eye, { values: consValues, k: scene.k, ink: color }),
+				values: consValues,
+			};
+			if (!cam) drawings.set(s, D);
+		}
+		const look = {
+			paper: L.paper,
+			font: TEXT_FONT_FAMILY,
+			dev: Math.hypot(m.a, m.b) || 1,
+		};
+		drawCons(ctx, D.D, look, scene.k);
+	}
+	ctx.restore();
+}
+
 /** A filled rectangle with round corners; square where the browser has no roundRect. */
 function roundRect(
 	ctx: CanvasRenderingContext2D,
@@ -450,7 +641,10 @@ function drawText(
 	};
 	for (const line of layoutOf(s).lines) {
 		const top = y + line.y;
-		const base = top + firstOf(line.fs, line.h);
+		// A line made taller for a formula keeps its text where it would be, below the extra room.
+		const above = line.above ?? 0;
+		const base =
+			top + above + firstOf(line.fs, line.h - above - (line.below ?? 0));
 		if (line.quote) {
 			ctx.save();
 			ctx.globalAlpha *= 0.3;
@@ -463,6 +657,23 @@ function drawText(
 			ctx.fillText(line.marker.text, x + line.marker.x, base);
 		}
 		for (const run of line.runs) {
+			const shape = run.math?.shape;
+			if (shape) {
+				drawMath(ctx, shape, x + run.x, base, line.fs);
+				continue;
+			}
+			if (run.math?.error) {
+				// A formula that cannot be set shows its source over a red line (R-103).
+				ctx.save();
+				ctx.fillStyle = "#e5484d";
+				ctx.fillRect(
+					x + run.x,
+					base + line.fs * 0.12,
+					run.w,
+					Math.max(1, line.fs / 14),
+				);
+				ctx.restore();
+			}
 			if (run.code) {
 				ctx.save();
 				ctx.globalAlpha *= 0.09;
@@ -504,6 +715,8 @@ function drawElement(
 	color: string,
 	fill?: string,
 	minWidth = 0,
+	/** For a 3D sheet being turned: the view to draw it at instead of its own (R-132). */
+	cam?: SpaceCam,
 ): void {
 	withLook(ctx, s, () => {
 		if (s.kind === "text") {
@@ -523,6 +736,8 @@ function drawElement(
 			const extra = extraPaths(s);
 			if (extra?.plane && extra.paper) {
 				drawPlane(ctx, s, extra, path, color, fill, minWidth);
+				if (s.kind === "space")
+					drawSpace(ctx, s, extra, color, fill, minWidth, cam);
 				return;
 			}
 			if (fill) {
@@ -636,6 +851,8 @@ export function paintElements(
  * while panning and zooming; strokes outside the view are skipped.
  */
 export class CanvasRenderer implements Renderer {
+	private bg: CanvasRenderingContext2D | null;
+	private cards: CanvasRenderingContext2D | null;
 	private committed: CanvasRenderingContext2D | null;
 	private live: CanvasRenderingContext2D | null;
 	private local: Stroke | null = null;
@@ -661,8 +878,47 @@ export class CanvasRenderer implements Renderer {
 		elements: Stroke[];
 		offset?: [number, number];
 	} | null = null;
-	/** Repaints asked for since the last frame; they are merged into one per frame. */
-	private pending = { committed: false, live: false };
+	/**
+	 * 3D sheets being turned (R-132): drawn on the live layer at the view shown, gliding to the
+	 * target (another person's turn), with what lies on them drawn again on top, until they stand
+	 * still. The board layer keeps the view it was painted with meanwhile (`painted`).
+	 */
+	private spaces = new Map<
+		string,
+		{ shown: SpaceCam; target: SpaceCam; smooth: boolean; last: number }
+	>();
+	/** The view each 3D sheet was last painted with on the board layer. */
+	private painted = new Map<string, SpaceCam>();
+	private spaceTimer: ReturnType<typeof setTimeout> | null = null;
+	private spaceFrameAt = 0;
+	/**
+	 * Repaints asked for since the last frame; they are merged into one per frame. `liveFull`
+	 * says the live layer needs a full repaint (something else on it changed); a growing local
+	 * stroke alone does not — then only its new tail is painted (paintLiveTail).
+	 */
+	private pending = {
+		bg: false,
+		committed: false,
+		/** Only the view moved: the board layer may be shifted instead of painted (shiftCommitted). */
+		shift: false,
+		/** The cards under the board changed without the board layer (a step of a drag). */
+		cards: false,
+		/** The view stands still: it may be moved by a fraction of a pixel onto the shifted bitmap. */
+		snap: false,
+		live: false,
+		liveFull: false,
+	};
+	/** The incremental state of the local stroke in progress (null when not drawn incrementally). */
+	private inc: LiveInc | null = null;
+	private bgShown: {
+		k: number;
+		w: number;
+		h: number;
+		dpr: number;
+		background: Background;
+		color: string;
+		clusterColor: string;
+	} | null = null;
 	private raf = 0;
 	/** The ends of a selected line, drawn as dots to drag (R-041). */
 	private endpoints: [number, number][] | null = null;
@@ -680,6 +936,15 @@ export class CanvasRenderer implements Renderer {
 	private query:
 		| ((rect: Rect, strokes: readonly Stroke[]) => readonly Stroke[])
 		| null = null;
+
+	/** The theme the cards of tasks are painted in. */
+	theme: Theme = "light";
+	/** Where the cards of tasks are asked for each time their layer is painted (R-152). */
+	private cardSource: (() => Card[]) | null = null;
+
+	setCards(source: () => Card[]): void {
+		this.cardSource = source;
+	}
 
 	/** Sets the spatial query source used by paintCommitted (null restores the plain list). */
 	setQuery(
@@ -705,6 +970,10 @@ export class CanvasRenderer implements Renderer {
 		/** Source of the pictures for image elements; without it they show as placeholders. */
 		private images: ImageCache | null = null,
 		pathBudget: number = defaultPathBudget(),
+		/** Optional viewport-sized canvas for the background grid (R-032, ADR 0037). */
+		private bgCanvas: HTMLCanvasElement | null = null,
+		/** Optional viewport-sized canvas for the cards of tasks, over the grid (ADR 0052). */
+		private cardCanvas: HTMLCanvasElement | null = null,
 	) {
 		this.budget = new PathBudget<Cached>(pathBudget, (c) => {
 			c.path = undefined;
@@ -712,6 +981,8 @@ export class CanvasRenderer implements Renderer {
 			c.tier = undefined;
 			c.cost = 0;
 		});
+		this.bg = bgCanvas?.getContext("2d") ?? null;
+		this.cards = cardCanvas?.getContext("2d") ?? null;
 		this.committed = committedCanvas.getContext("2d");
 		// Not desynchronized (the low-latency hint): the unfinished stroke is cleared and drawn whole
 		// at every move, and a canvas shown without waiting for the compositor can be shown between
@@ -746,10 +1017,18 @@ export class CanvasRenderer implements Renderer {
 
 	/** Sets our own unfinished stroke (null when finished). */
 	drawLive(stroke: Stroke | null): void {
+		// The same stroke only growing needs no full repaint of the live layer: its tail is
+		// enough (paintLiveTail). Anything else — a new stroke, a shape, a finished one — repaints.
+		const grows =
+			stroke !== null &&
+			stroke === this.local &&
+			this.inc !== null &&
+			this.inc.stroke === stroke &&
+			!stroke.kind &&
+			isFilled(stroke);
 		this.local = stroke;
-		// Once per frame: a pen can report several moves in one frame, and each paint builds the
-		// outline of the whole stroke again.
-		this.schedule(false, true);
+		// Once per frame at most: a pen can report several moves in one frame.
+		this.schedule(false, true, false, !grows);
 	}
 
 	/** Shows the selection frame, corner handles and rotation handle (null hides them). */
@@ -825,7 +1104,13 @@ export class CanvasRenderer implements Renderer {
 
 	/** Repaints with what is already known (after the background or its colour changed). */
 	refresh(): void {
-		this.schedule(true, true);
+		this.schedule(true, true, true);
+	}
+
+	/** Called after the next paint of the board layer (R-144: the loader goes once the board shows). */
+	private whenPainted: (() => void)[] = [];
+	afterPaint(fn: () => void): void {
+		this.whenPainted.push(fn);
 	}
 
 	/** Repaints everything from `strokes` with the current view (once per frame at most). */
@@ -857,13 +1142,146 @@ export class CanvasRenderer implements Renderer {
 			this.drag &&
 			was.ids.size === this.drag.ids.size &&
 			[...this.drag.ids].every((id) => was.ids.has(id));
+		this.pending.cards = true; // a card goes with its elements at every step
 		this.schedule(!same, true);
 	}
 
+	/**
+	 * Shows a 3D sheet at `cam` without painting the board again (R-132, ADR 0036): it is drawn on
+	 * the live layer, and the board layer takes it once it has stood still for SPACE_SETTLE_MS.
+	 * `smooth` glides there from what is shown (another person's turn arriving 12 times a second).
+	 */
+	showSpace(id: string, cam: SpaceCam, smooth: boolean): void {
+		const was = this.spaces.get(id);
+		const from = was?.shown ?? this.painted.get(id) ?? cam;
+		this.spaces.set(id, {
+			shown: smooth ? from : cam,
+			target: cam,
+			smooth,
+			last: Date.now(),
+		});
+		if (!was) this.spaceFrameAt = performance.now();
+		this.schedule(false, true);
+		this.armSpaceSettle();
+	}
+
+	/**
+	 * A version of a 3D sheet not stored yet (R-133: a point being dragged), drawn in its place on
+	 * the live layer until it is let go (null); the board layer keeps the stored one meanwhile.
+	 */
+	private spaceDraft: Stroke | null = null;
+	setSpaceDraft(el: Stroke | null, cam: SpaceCam): void {
+		const was = this.spaceDraft;
+		this.spaceDraft = el;
+		if (el) this.showSpace(el.id, cam, false);
+		else if (was) this.showSpace(was.id, cam, false);
+	}
+
+	/** Shows the lengths and angles of the constructions (R-133), here only. */
+	setSpaceValues(on: boolean): void {
+		if (consValues === on) return;
+		consValues = on;
+		this.schedule(true, true);
+	}
+
+	/** What a construction being drawn on a 3D sheet shows (R-133): drawn last on the live layer. */
+	private spaceOverlay: ((ctx: CanvasRenderingContext2D) => void) | null = null;
+	setSpaceOverlay(fn: ((ctx: CanvasRenderingContext2D) => void) | null): void {
+		if (!fn && !this.spaceOverlay) return;
+		this.spaceOverlay = fn;
+		this.schedule(false, true);
+	}
+
+	/** Lets the sheets that stand still go back to the board layer, checked again while any moves. */
+	private armSpaceSettle(): void {
+		if (this.spaceTimer) clearTimeout(this.spaceTimer);
+		this.spaceTimer = setTimeout(() => {
+			this.spaceTimer = null;
+			const now = Date.now();
+			let done = false;
+			for (const [id, m] of this.spaces) {
+				if (
+					now - m.last < SPACE_SETTLE_MS ||
+					!sameView(m.shown, m.target) ||
+					this.spaceDraft?.id === id
+				)
+					continue;
+				this.spaces.delete(id);
+				done = true;
+			}
+			if (done) this.schedule(true, true);
+			if (this.spaces.size) this.armSpaceSettle();
+		}, SPACE_SETTLE_MS + 10);
+	}
+
+	/** Draws the sheets being turned, each with what lies on it, clipped to the sheet. */
+	private paintSpaces(ctx: CanvasRenderingContext2D): void {
+		const now = performance.now();
+		const dt = Math.min(64, now - this.spaceFrameAt);
+		this.spaceFrameAt = now;
+		let moving = false;
+		const animate = typeof requestAnimationFrame === "function";
+		for (const [id, m] of this.spaces) {
+			const el =
+				this.spaceDraft?.id === id
+					? this.spaceDraft
+					: this.strokes.find((s) => s.id === id);
+			if (el?.kind !== "space") {
+				this.spaces.delete(id);
+				continue;
+			}
+			if (m.smooth && animate && !sameView(m.shown, m.target)) {
+				m.shown = glide(m.shown, m.target, dt);
+				if (sameView(m.shown, m.target)) m.shown = m.target;
+				else moving = true;
+			} else m.shown = m.target;
+			if (this.drag?.ids.has(id)) continue; // drawn where it is dragged
+			const paper = extraPaths(el)?.paper;
+			if (!paper) continue;
+			ctx.save();
+			// Only the sheet's area is drawn again: what is beside it stays on the board layer.
+			const m0 = ctx.getTransform();
+			if (el.rot) {
+				const [cx, cy] = centerOf(el);
+				ctx.translate(cx, cy);
+				ctx.rotate(el.rot);
+				ctx.translate(-cx, -cy);
+			}
+			ctx.clip(paper);
+			ctx.setTransform(m0);
+			drawElement(
+				ctx,
+				el,
+				elementPath(el),
+				this.ink(el.color),
+				fillOf(el, (c) => this.ink(c)),
+				0,
+				m.shown,
+			);
+			// What lies on the sheet (drawn after it) goes on top again.
+			const b = strokeBounds(el);
+			const list = this.query ? this.query(b, this.strokes) : this.strokes;
+			let above = false;
+			for (const s of list) {
+				if (s.id === id) above = true;
+				else if (above && !this.drag?.ids.has(s.id)) this.drawStroke(ctx, s, b);
+			}
+			ctx.restore();
+		}
+		if (moving) this.schedule(false, true);
+	}
+
 	/** Asks for a repaint of the layers; all the asks of one frame are served together. */
-	private schedule(committed: boolean, live: boolean): void {
+	private schedule(
+		committed: boolean,
+		live: boolean,
+		bg = false,
+		liveFull = true,
+	): void {
+		this.pending.bg ||= bg;
 		this.pending.committed ||= committed;
 		this.pending.live ||= live;
+		this.pending.liveFull ||= liveFull;
 		if (this.raf) return;
 		if (typeof requestAnimationFrame !== "function") {
 			this.flush();
@@ -876,19 +1294,37 @@ export class CanvasRenderer implements Renderer {
 	}
 
 	private flush(): void {
-		const { committed, live } = this.pending;
-		this.pending = { committed: false, live: false };
-		if (committed) {
-			this.paintCommitted();
-			this.settled("committed");
+		const { bg, committed, shift, cards, snap, live, liveFull } = this.pending;
+		this.pending = {
+			bg: false,
+			committed: false,
+			shift: false,
+			cards: false,
+			snap: false,
+			live: false,
+			liveFull: false,
+		};
+		// The board layer first: a snap moves the view, which the background and live layer follow.
+		if (committed || shift) {
+			const at = !committed && this.shiftCommitted(snap);
+			if (!at) this.paintCommitted();
+			this.settled("committed", at || undefined);
+			const waiting = this.whenPainted;
+			this.whenPainted = [];
+			for (const fn of waiting) fn();
 		}
+		if (bg || committed || shift) this.paintBg(bg);
+		if (cards || committed || shift) this.paintCardLayer();
 		if (live) {
-			this.paintLive();
+			if (!liveFull && this.canGrowTail()) this.paintLiveTail();
+			else this.paintLive();
 			this.settled("live");
 		}
 	}
 
 	private paint(): void {
+		this.paintBg(true);
+		this.paintCardLayer();
 		this.paintCommitted();
 		this.settled("committed");
 		this.paintLive();
@@ -911,17 +1347,13 @@ export class CanvasRenderer implements Renderer {
 	 */
 	moveView(): void {
 		const v = this.viewport;
-		if (!this.movingSince) this.movingSince = Date.now();
-		for (const [name, canvas] of [
-			["committed", this.committedCanvas],
-			["live", this.liveCanvas],
-		] as const) {
-			const from = this.shown[name];
-			// The screen's corner: the board layer starts beyond it (overdraw).
-			const { mx, my } = name === "committed" ? this.margin : { mx: 0, my: 0 };
-			canvas.style.transformOrigin = `${mx}px ${my}px`;
-			canvas.style.transform = `translate(${(from.x - v.x) * v.scale}px, ${(from.y - v.y) * v.scale}px) scale(${v.scale / from.k})`;
-		}
+		// Keep the background layer sharp and seamless in the exact same frame as the CSS pan/zoom.
+		this.paintBg();
+		this.paintCardLayer(); // a few shapes: painted anew, in step with the bitmaps
+		this.lastMove = Date.now();
+		if (!this.movingSince) this.movingSince = this.lastMove;
+		this.place("committed");
+		this.place("live");
 		// Stretched or squeezed too far, the bitmap costs the graphics card ever more memory (a page
 		// killed on a tablet): paint it sharp now instead of when the hand stops (R-077).
 		const stretch = v.scale / this.shown.committed.k;
@@ -929,20 +1361,43 @@ export class CanvasRenderer implements Renderer {
 			this.schedule(true, true);
 		else if (this.usedMargin()) {
 			this.lastEdgeRepaint = Date.now();
-			this.schedule(true, false);
+			this.pending.shift = true;
+			this.schedule(false, false);
 		}
-		if (this.settleTimer) clearTimeout(this.settleTimer);
-		const wait = Math.max(
-			0,
-			Math.min(MOVE_SETTLE_MS, this.movingSince + MOVE_MAX_MS - Date.now()),
+		this.armSettle(
+			Math.max(
+				0,
+				Math.min(MOVE_SETTLE_MS, this.movingSince + MOVE_MAX_MS - Date.now()),
+			),
 		);
+	}
+
+	/** Asks for a sharp picture of the view in `wait` ms (or sooner, if the bitmap can be shifted). */
+	private armSettle(wait: number): void {
+		if (this.settleTimer) clearTimeout(this.settleTimer);
 		this.settleTimer = setTimeout(() => {
 			this.settleTimer = null;
-			this.schedule(true, true);
+			this.pending.shift = true;
+			// Only a view that really stands still may be nudged; a long move goes on from where it is.
+			this.pending.snap ||= Date.now() - this.lastMove >= MOVE_SETTLE_MS;
+			this.schedule(false, true);
 		}, wait);
 	}
 
 	private lastEdgeRepaint = 0;
+	private lastMove = 0;
+
+	/** Moves and scales a layer's bitmap with CSS from the view it was painted for to the current one. */
+	private place(name: "committed" | "live"): void {
+		const v = this.viewport;
+		const from = this.shown[name];
+		const canvas =
+			name === "committed" ? this.committedCanvas : this.liveCanvas;
+		// The screen's corner: the board layer starts beyond it (overdraw).
+		const { mx, my } = name === "committed" ? this.margin : { mx: 0, my: 0 };
+		canvas.style.transformOrigin = `${mx}px ${my}px`;
+		canvas.style.transform = `translate(${(from.x - v.x) * v.scale}px, ${(from.y - v.y) * v.scale}px) scale(${v.scale / from.k})`;
+	}
 
 	/** True when the pan since the board layer was painted used up EDGE_SHARE of its margin (throttled). */
 	private usedMargin(): boolean {
@@ -956,12 +1411,25 @@ export class CanvasRenderer implements Renderer {
 		);
 	}
 
-	/** A layer was painted for the current view: its bitmap goes back to its place. */
-	private settled(layer: "committed" | "live"): void {
+	/**
+	 * A layer was painted for the current view (or, shifted, for `at`, a fraction of a pixel off
+	 * it): its bitmap goes back to its place, or as near as `at` is.
+	 */
+	private settled(
+		layer: "committed" | "live",
+		at?: { x: number; y: number; k: number },
+	): void {
 		const v = this.viewport;
-		this.shown[layer] = { x: v.x, y: v.y, k: v.scale };
+		const view = at ?? { x: v.x, y: v.y, k: v.scale };
+		this.shown[layer] = view;
 		const canvas =
 			layer === "committed" ? this.committedCanvas : this.liveCanvas;
+		if (view.x !== v.x || view.y !== v.y || view.k !== v.scale) {
+			this.place(layer);
+			// Shifted a fraction of a pixel off a view still moving: put in place once it stops.
+			if (!this.settleTimer) this.armSettle(MOVE_SETTLE_MS);
+			return;
+		}
 		if (canvas.style.transform) canvas.style.transform = "";
 		const other = this.shown[layer === "committed" ? "live" : "committed"];
 		if (other.x === v.x && other.y === v.y && other.k === v.scale) {
@@ -990,6 +1458,120 @@ export class CanvasRenderer implements Renderer {
 		);
 	}
 
+	/**
+	 * Paints the background canvas at origin (0, 0) with 1-period padding when needed (zoom,
+	 * resize, theme/background change), and shifts it via modular CSS translation during pan
+	 * so panning at constant scale performs 0 repaints. Collapses to 0x0 for plain boards.
+	 */
+	private paintBg(force = false): void {
+		const canvas = this.bgCanvas;
+		const ctx = this.bg;
+		if (!canvas || !ctx) return;
+		if (this.background === "plain") {
+			if (canvas.width !== 0) canvas.width = 0;
+			if (canvas.height !== 0) canvas.height = 0;
+			if (canvas.style.display !== "none") canvas.style.display = "none";
+			if (canvas.style.transform) canvas.style.transform = "";
+			if (canvas.style.width) canvas.style.width = "";
+			if (canvas.style.height) canvas.style.height = "";
+			this.bgShown = null;
+			return;
+		}
+		const { px: padX, py: padY } = backgroundPad(this.background);
+		const w = innerWidth;
+		const h = innerHeight;
+		const cssW = w + padX;
+		const cssH = h + padY;
+		const dpr = currentBgPixelRatio(cssW, cssH, window.devicePixelRatio || 1);
+		const pw = Math.max(1, Math.floor(cssW * dpr));
+		const ph = Math.max(1, Math.floor(cssH * dpr));
+		const v = this.viewport;
+		const s = this.bgShown;
+		const needPaint =
+			force ||
+			!s ||
+			s.k !== v.scale ||
+			s.w !== w ||
+			s.h !== h ||
+			s.dpr !== dpr ||
+			s.background !== this.background ||
+			s.color !== this.gridColor ||
+			s.clusterColor !== this.gridClusterColor ||
+			canvas.width !== pw ||
+			canvas.height !== ph;
+		if (needPaint) {
+			if (canvas.style.display === "none") canvas.style.display = "";
+			const styleW = `${cssW}px`;
+			const styleH = `${cssH}px`;
+			if (canvas.style.width !== styleW) canvas.style.width = styleW;
+			if (canvas.style.height !== styleH) canvas.style.height = styleH;
+			if (canvas.width !== pw) canvas.width = pw;
+			if (canvas.height !== ph) canvas.height = ph;
+			ctx.setTransform(1, 0, 0, 1, 0, 0);
+			ctx.clearRect(0, 0, pw, ph);
+			drawBackground(
+				ctx,
+				this.background,
+				{ x: 0, y: 0, scale: v.scale } as Viewport,
+				cssW,
+				cssH,
+				dpr,
+				this.gridColor,
+				this.gridClusterColor,
+			);
+			this.bgShown = {
+				k: v.scale,
+				w,
+				h,
+				dpr,
+				background: this.background,
+				color: this.gridColor,
+				clusterColor: this.gridClusterColor,
+			};
+		}
+		const period = backgroundPeriod(this.background, v.scale);
+		const tx = padX > 0 ? backgroundPanOffset(v.x, v.scale, period, dpr) : 0;
+		const ty = backgroundPanOffset(v.y, v.scale, period, dpr);
+		const nextTransform = tx || ty ? `translate(${tx}px, ${ty}px)` : "";
+		if ((canvas.style.transform ?? "") !== nextTransform)
+			canvas.style.transform = nextTransform;
+	}
+
+	/**
+	 * Paints the cards of tasks (R-152) for the view as it is now, on a layer of their own: the
+	 * board layer need not be painted again when a card grows or moves, and it takes no memory
+	 * while no card is in view.
+	 */
+	private paintCardLayer(): void {
+		const canvas = this.cardCanvas;
+		const ctx = this.cards;
+		if (!canvas || !ctx) return;
+		const { x, y, scale } = this.viewport;
+		const w = innerWidth;
+		const h = innerHeight;
+		const view = { minX: x, minY: y, maxX: x + w / scale, maxY: y + h / scale };
+		const cards = (this.cardSource?.() ?? []).filter((c) =>
+			intersects(cardRect(c.box), view),
+		);
+		if (cards.length === 0) {
+			if (canvas.width !== 0) canvas.width = 0;
+			if (canvas.height !== 0) canvas.height = 0;
+			canvas.style.display = "none";
+			return;
+		}
+		const dpr = currentBgPixelRatio(w, h, window.devicePixelRatio || 1);
+		const pw = Math.max(1, Math.floor(w * dpr));
+		const ph = Math.max(1, Math.floor(h * dpr));
+		canvas.style.display = "";
+		if (canvas.width !== pw) canvas.width = pw;
+		if (canvas.height !== ph) canvas.height = ph;
+		ctx.setTransform(1, 0, 0, 1, 0, 0);
+		ctx.clearRect(0, 0, pw, ph);
+		const unit = scale * dpr;
+		ctx.setTransform(unit, 0, 0, unit, -x * unit, -y * unit);
+		paintCards(ctx, cards, view, scale, this.theme);
+	}
+
 	private paintCommitted(): void {
 		const ctx = this.committed;
 		if (!ctx) return;
@@ -999,16 +1581,18 @@ export class CanvasRenderer implements Renderer {
 		const h = innerHeight + 2 * my;
 		const { x, y, scale } = this.viewport;
 		const from = { x: x - mx / scale, y: y - my / scale, scale } as Viewport;
-		drawBackground(
-			ctx,
-			this.background,
-			from,
-			w,
-			h,
-			window.devicePixelRatio || 1,
-			this.gridColor,
-			this.gridClusterColor,
-		);
+		if (!this.bgCanvas) {
+			drawBackground(
+				ctx,
+				this.background,
+				from,
+				w,
+				h,
+				window.devicePixelRatio || 1,
+				this.gridColor,
+				this.gridClusterColor,
+			);
+		}
 		const view = {
 			minX: from.x,
 			minY: from.y,
@@ -1022,6 +1606,86 @@ export class CanvasRenderer implements Renderer {
 			this.drawStroke(ctx, s, view);
 		}
 		this.budget.sweep(this.frame);
+	}
+
+	/**
+	 * A pan at the scale the board layer was painted with (R-043): its bitmap is drawn onto itself
+	 * moved by whole device pixels, and only the strips it uncovers are painted, so a pan costs the
+	 * elements at the edge instead of all in view (all of the board when seen from far away). The
+	 * fraction of a pixel left is shown as a CSS shift; with `snap` (the view stands still) the view
+	 * is moved by it instead, so the bitmap is in place and no full repaint follows. Returns the view
+	 * the layer now shows, or null when it must be painted whole.
+	 */
+	private shiftCommitted(
+		snap: boolean,
+	): { x: number; y: number; k: number } | null {
+		const ctx = this.committed;
+		const v = this.viewport;
+		const from = this.shown.committed;
+		if (!ctx || from.k !== v.scale) return null;
+		const dpr = window.devicePixelRatio || 1;
+		const unit = v.scale * dpr; // device px per board unit
+		const W = this.committedCanvas.width;
+		const H = this.committedCanvas.height;
+		const dx = Math.round((from.x - v.x) * unit);
+		const dy = Math.round((from.y - v.y) * unit);
+		if (Math.abs(dx) >= W || Math.abs(dy) >= H) return null;
+		const at = { x: from.x - dx / unit, y: from.y - dy / unit, k: v.scale };
+		if (dx || dy) {
+			ctx.save();
+			ctx.setTransform(1, 0, 0, 1, 0, 0);
+			ctx.globalCompositeOperation = "copy";
+			ctx.drawImage(this.committedCanvas, dx, dy);
+			ctx.restore();
+			const { mx, my } = this.margin;
+			const ox = at.x - mx / v.scale; // the board point at the layer's corner
+			const oy = at.y - my / v.scale;
+			const strips: [number, number, number, number][] = [];
+			if (dx) strips.push([dx > 0 ? 0 : W + dx, 0, Math.abs(dx), H]);
+			if (dy) strips.push([0, dy > 0 ? 0 : H + dy, W, Math.abs(dy)]);
+			this.frame++;
+			for (const [sx, sy, sw, sh] of strips) {
+				ctx.save();
+				ctx.setTransform(1, 0, 0, 1, 0, 0);
+				ctx.beginPath();
+				ctx.rect(sx, sy, sw, sh);
+				ctx.clip();
+				ctx.clearRect(sx, sy, sw, sh);
+				ctx.setTransform(unit, 0, 0, unit, -ox * unit, -oy * unit);
+				if (!this.bgCanvas)
+					drawBackground(
+						ctx,
+						this.background,
+						{ x: ox, y: oy, scale: v.scale } as Viewport,
+						W / dpr,
+						H / dpr,
+						dpr,
+						this.gridColor,
+						this.gridClusterColor,
+					);
+				// A device pixel more around the strip: the soft edge of what lies just outside it.
+				const strip = {
+					minX: ox + (sx - 1) / unit,
+					minY: oy + (sy - 1) / unit,
+					maxX: ox + (sx + sw + 1) / unit,
+					maxY: oy + (sy + sh + 1) / unit,
+				};
+				const list = this.query
+					? this.query(strip, this.strokes)
+					: this.strokes;
+				for (const s of list) {
+					if (this.drag?.ids.has(s.id)) continue;
+					this.drawStroke(ctx, s, strip);
+				}
+				ctx.restore();
+			}
+			this.budget.sweep(this.frame);
+		}
+		if (snap) {
+			v.x = at.x;
+			v.y = at.y;
+		}
+		return at;
 	}
 
 	/** Draws one element if it is in view, shifted by (dx, dy) when it is being moved. */
@@ -1052,6 +1716,8 @@ export class CanvasRenderer implements Renderer {
 			this.drawImage(ctx, s);
 			return;
 		}
+		if (s.kind === "space" && ctx === this.committed)
+			this.painted.set(s.id, camOf(s.cam));
 		if (this.ensurePath(s, c) === "poly") {
 			this.drawPoly(ctx, s, c.poly, this.ink(s.color));
 			return;
@@ -1214,7 +1880,7 @@ export class CanvasRenderer implements Renderer {
 				const r = imageRect(s);
 				contour = () =>
 					ctx.strokeRect(r.minX, r.minY, r.maxX - r.minX, r.maxY - r.minY);
-			} else if (s.kind === "plane") {
+			} else if (isSheetKind(s.kind)) {
 				// A sheet like a picture: only its edge, like the glow (R-084).
 				const paper = extraPaths(s)?.paper;
 				if (paper) contour = () => ctx.stroke(paper);
@@ -1273,7 +1939,7 @@ export class CanvasRenderer implements Renderer {
 				withLook(ctx, s, () =>
 					ctx.strokeRect(r.minX, r.minY, r.maxX - r.minX, r.maxY - r.minY),
 				);
-			} else if (s.kind === "plane") {
+			} else if (isSheetKind(s.kind)) {
 				// A sheet like a picture: only its edge glows, not the grid and the axes (R-084).
 				const paper = extraPaths(s)?.paper;
 				if (paper)
@@ -1365,11 +2031,27 @@ export class CanvasRenderer implements Renderer {
 		const ctx = this.live;
 		if (!ctx) return;
 		this.begin(ctx);
+		// When a translucent local freehand stroke (highlighter) is the only thing on the live
+		// layer, paint it opaque into the buffer and apply its opacity on the canvas element via
+		// CSS. Incremental tail paints can then overlap purely with `source-over` without darkening
+		// overlaps or creating `destination-out` anti-aliasing seams.
+		const layerOpacity =
+			this.isLocalAlone() &&
+			this.local !== null &&
+			!this.local.kind &&
+			isFilled(this.local) &&
+			this.local.opacity !== undefined;
+		const nextOpacity = layerOpacity ? String(this.local?.opacity) : "";
+		if ((this.liveCanvas.style.opacity ?? "") !== nextOpacity)
+			this.liveCanvas.style.opacity = nextOpacity;
+		if (this.spaces.size) this.paintSpaces(ctx);
 		// Unfinished elements keep changing, so their paths are not cached.
 		for (const s of [...this.remote, ...(this.local ? [this.local] : [])]) {
+			const drawn =
+				layerOpacity && s === this.local ? { ...s, opacity: undefined } : s;
 			drawElement(
 				ctx,
-				s,
+				drawn,
 				elementPath(s),
 				this.ink(s.color),
 				fillOf(s, (c) => this.ink(c)),
@@ -1383,6 +2065,7 @@ export class CanvasRenderer implements Renderer {
 			for (const s of this.drag.elements) this.drawStroke(ctx, s, view, dx, dy);
 			ctx.restore();
 		}
+		if (this.spaceOverlay) this.spaceOverlay(ctx);
 		if (this.hover) this.drawHover(ctx, this.hover);
 		// A glow is a blurred shadow, which is costly while dragging: not then. The bottleneck of a
 		// big selection is the network, not the drawing, so every selected element glows.
@@ -1394,6 +2077,341 @@ export class CanvasRenderer implements Renderer {
 		if (this.marquee) this.drawMarquee(ctx, this.marquee);
 		if (this.lasso) this.drawLasso(ctx, this.lasso);
 		this.drawLasers(ctx);
+		// The whole local stroke is on the layer now: a stroke that grows on can go on tail by tail.
+		this.resetInc();
+	}
+
+	/** True when `this.local` is the only element/overlay present on `canvas#live`. */
+	private isLocalAlone(): boolean {
+		return !!(
+			this.local &&
+			this.remote.length === 0 &&
+			this.spaces.size === 0 &&
+			!this.spaceOverlay &&
+			!this.drag &&
+			!this.hover &&
+			this.highlight.length === 0 &&
+			!this.endpoints &&
+			!this.vertices &&
+			!this.adjust &&
+			!this.selection &&
+			!this.marquee &&
+			!this.lasso &&
+			this.lasers.length === 0
+		);
+	}
+
+	/** True when the local stroke may be painted tail by tail this frame (alone on layer, unmoved view). */
+	private canGrowTail(): boolean {
+		const v = this.viewport;
+		const s = this.shown.live;
+		return !!(
+			this.isLocalAlone() &&
+			this.local &&
+			this.inc &&
+			this.inc.stroke === this.local &&
+			!this.local.kind &&
+			isFilled(this.local) &&
+			s.x === v.x &&
+			s.y === v.y &&
+			s.k === v.scale
+		);
+	}
+
+	/** Rebuilds the incremental state from the local stroke's points (after a full live paint). */
+	private resetInc(): void {
+		const s = this.local;
+		if (!this.isLocalAlone() || !s || s.kind || !isFilled(s)) {
+			this.inc = null;
+			return;
+		}
+		const opts = strokeOptions(s);
+		const inc: LiveInc = {
+			stroke: s,
+			size: opts.size ?? s.size,
+			thinning: opts.thinning ?? 0,
+			streamline: opts.streamline ?? 0.5,
+			natural: s.dash === "natural",
+			simulate: !!opts.simulatePressure,
+			kept: [],
+			boxes: [],
+			last: [0, 0],
+			run: 0,
+			started: false,
+			vSim: 0.5,
+			p0: 0,
+			raw: 0,
+			painted: -1,
+			ready: false,
+		};
+		this.inc = inc;
+		this.consumeLive(inc);
+		if (this.inc !== inc) return;
+		inc.painted = inc.kept.length - 1;
+		inc.ready = inc.started && (!inc.natural || inc.run >= inc.size * 7);
+	}
+
+	/**
+	 * Consumes the raw points not seen yet into `inc`, smoothing and thinning them the way
+	 * perfect-freehand's streamline pass does, so the live tail matches the committed outline.
+	 * Sets `this.inc` to null when the pressure turns out not uniform (then no pressure is
+	 * simulated and the caller must repaint in full).
+	 */
+	private consumeLive(inc: LiveInc): void {
+		const pts = inc.stroke.points;
+		const n = pts.length;
+		const sF = 0.15 + (1 - inc.streamline) * 0.85;
+		for (let i = inc.raw; i < n; i++) {
+			const x = pts[i][0];
+			const y = pts[i][1];
+			const p = pts[i][2];
+			if (i === 0) {
+				inc.p0 = p;
+				inc.last = [x, y];
+				inc.vSim = p;
+				keep(inc, {
+					p: [x, y],
+					b: 0,
+					h: halfWidth(inc.size, inc.thinning, p),
+				});
+				inc.raw = 1;
+				continue;
+			}
+			if (inc.simulate && Math.abs(p - inc.p0) >= 0.01) {
+				this.inc = null; // not uniform after all: perfect-freehand would use the raw pressure
+				return;
+			}
+			const tx = inc.last[0] + (x - inc.last[0]) * sF;
+			const ty = inc.last[1] + (y - inc.last[1]) * sF;
+			inc.raw = i + 1;
+			if (tx === inc.last[0] && ty === inc.last[1]) continue;
+			const d = Math.hypot(tx - inc.last[0], ty - inc.last[1]);
+			inc.run += d;
+			if (!inc.started && inc.run < inc.size) continue;
+			inc.started = true;
+			const pr = inc.simulate ? simulatedPressure(inc.vSim, d, inc.size) : p;
+			inc.vSim = pr;
+			keep(inc, {
+				p: [tx, ty],
+				b: inc.run,
+				h: halfWidth(inc.size, inc.thinning, pr),
+			});
+			inc.last = [tx, ty];
+		}
+	}
+
+	/**
+	 * Paints only the new tail of the local stroke on the live layer, leaving the ink already
+	 * there: O(new points) per frame instead of O(whole stroke) (only a cheap bounds check runs
+	 * over the rest). Runs only once `inc.ready` is true (so tapers have settled and widths only
+	 * increase monotonically). The changed rectangle is cleared and filled once, `source-over`
+	 * (translucent strokes use `liveCanvas.style.opacity`).
+	 */
+	private paintLiveTail(): void {
+		const ctx = this.live;
+		const inc = this.inc;
+		if (!ctx || !inc) return;
+		this.consumeLive(inc);
+		if (this.inc !== inc) {
+			this.paintLive(); // the pressure was not uniform: repaint in full instead
+			return;
+		}
+		if (!inc.ready) {
+			this.paintLive();
+			return;
+		}
+		const kept = inc.kept;
+		const n = kept.length;
+		if (n < 2 || n - 1 <= inc.painted) return;
+		const s = inc.stroke;
+		// The tapers as perfect-freehand computes them for the length so far (R-037).
+		const F = inc.run;
+		const size = inc.size;
+		const tapered = inc.natural && F >= size * 3;
+		const startTaper = tapered ? Math.min(size * 2.5, F * 0.4) : 0;
+		const endTaper = tapered ? Math.min(size * 4, F * 0.6) : 0;
+		const hw = (b: number, h: number): number => {
+			let f = 1;
+			if (b < startTaper) {
+				const e = b / startTaper;
+				f = Math.min(f, e * (2 - e));
+			}
+			if (F - b < endTaper) {
+				const e = (F - b) / endTaper;
+				f = Math.min(f, 1 - (1 - e) ** 3);
+			}
+			return Math.max(0.01, h * f);
+		};
+		// Start before anything the previous frame's end taper could have narrowed (`F_old`), so a
+		// large coalesced burst re-widens the whole old tail without leaving a narrow neck.
+		const fOld = kept[inc.painted].b;
+		let j = inc.painted;
+		while (j > 0 && kept[j].b > fOld - (endTaper + size * 2)) j--;
+		const from = Math.max(0, j - 1);
+		const segDir = (i: number): [number, number] => {
+			const dx = kept[i + 1].p[0] - kept[i].p[0];
+			const dy = kept[i + 1].p[1] - kept[i].p[1];
+			const len = Math.hypot(dx, dy) || 1;
+			return [dx / len, dy / len];
+		};
+		// The part of the stroke this frame changes: from `from` on, as wide as it gets there, and a
+		// device pixel more for the anti-aliased edge. That rectangle, snapped to whole device pixels,
+		// is cleared and filled again with everything of the stroke that reaches into it, in one fill
+		// clipped to it: each pixel is then inked once, as the committed stroke's are. Filling the
+		// tail over the ink of the previous frames would darken its anti-aliased edges a little more
+		// at every frame, so the live stroke looked bolder until it was let go (R-089).
+		const dpr = window.devicePixelRatio || 1;
+		const { scale, x: vx, y: vy } = this.viewport;
+		const ppu = dpr * scale; // device pixels per board unit
+		const aa = 1 / ppu;
+		let x0 = Number.POSITIVE_INFINITY;
+		let y0 = Number.POSITIVE_INFINITY;
+		let x1 = Number.NEGATIVE_INFINITY;
+		let y1 = Number.NEGATIVE_INFINITY;
+		for (let i = from; i < n; i++) {
+			const [x, y] = kept[i].p;
+			const r = kept[i].h + aa;
+			x0 = Math.min(x0, x - r);
+			y0 = Math.min(y0, y - r);
+			x1 = Math.max(x1, x + r);
+			y1 = Math.max(y1, y + r);
+		}
+		const dx0 = Math.floor((x0 - vx) * ppu);
+		const dy0 = Math.floor((y0 - vy) * ppu);
+		const dx1 = Math.ceil((x1 - vx) * ppu);
+		const dy1 = Math.ceil((y1 - vy) * ppu);
+		x0 = dx0 / ppu + vx;
+		y0 = dy0 / ppu + vy;
+		x1 = dx1 / ppu + vx;
+		y1 = dy1 / ppu + vy;
+		const path = new Path2D();
+		// The outline of kept points a..b, as one closed polygon: the left side forwards, around the
+		// tip cap when b is the tip, the right side back, and the start cap when a is the start. An
+		// end that is neither is cut flat; it lies outside the rectangle, so the clip hides it.
+		const ribbon = (a: number, b: number): void => {
+			const poly: [number, number][] = [];
+			const right: [number, number][] = [];
+			for (let k = a; k <= b; k++) {
+				const h = hw(kept[k].b, kept[k].h);
+				if (k > 0 && k < n - 1) {
+					const [ux1, uy1] = segDir(k - 1);
+					const [ux2, uy2] = segDir(k);
+					if (ux1 * ux2 + uy1 * uy2 <= 0) {
+						// Corner >= 90 deg (including 180 deg hairpin): sweep a round cap around the
+						// vertex on both sides so left and right ribbons never cross or pinch.
+						const aStart = Math.atan2(ux1, -uy1);
+						for (let step = 0; step <= 8; step++) {
+							const t = step / 8;
+							const aL = aStart - Math.PI * t;
+							const aR = aStart - Math.PI + Math.PI * t;
+							poly.push([
+								kept[k].p[0] + Math.cos(aL) * h,
+								kept[k].p[1] + Math.sin(aL) * h,
+							]);
+							right.push([
+								kept[k].p[0] + Math.cos(aR) * h,
+								kept[k].p[1] + Math.sin(aR) * h,
+							]);
+						}
+						continue;
+					}
+					const bx = ux1 + ux2;
+					const by = uy1 + uy2;
+					const bl = Math.hypot(bx, by) || 1;
+					const nx = -by / bl;
+					const ny = bx / bl;
+					poly.push([kept[k].p[0] + nx * h, kept[k].p[1] + ny * h]);
+					right.push([kept[k].p[0] - nx * h, kept[k].p[1] - ny * h]);
+					continue;
+				}
+				const [ux, uy] = k === 0 ? segDir(0) : segDir(n - 2);
+				const nx = -uy;
+				const ny = ux;
+				poly.push([kept[k].p[0] + nx * h, kept[k].p[1] + ny * h]);
+				right.push([kept[k].p[0] - nx * h, kept[k].p[1] - ny * h]);
+			}
+			if (b === n - 1) {
+				// Tip cap: full 180-degree semicircle from left[n-1] (a0) through travel direction to
+				// right[n-1] (a0 - pi).
+				const [uxEnd, uyEnd] = segDir(n - 2);
+				const a0 = Math.atan2(uxEnd, -uyEnd);
+				const hTip = hw(kept[n - 1].b, kept[n - 1].h);
+				for (let k = 1; k < 8; k++) {
+					const a = a0 - (Math.PI * k) / 8;
+					poly.push([
+						kept[n - 1].p[0] + Math.cos(a) * hTip,
+						kept[n - 1].p[1] + Math.sin(a) * hTip,
+					]);
+				}
+			}
+			for (let k = right.length - 1; k >= 0; k--) poly.push(right[k]);
+			if (a === 0) {
+				// Start cap: full 180-degree semicircle from right[0] (b0 - pi) around the back to
+				// left[0] (b0).
+				const [uxStart, uyStart] = segDir(0);
+				const b0 = Math.atan2(uxStart, -uyStart);
+				const h0 = hw(0, kept[0].h);
+				for (let k = 1; k < 8; k++) {
+					const a = b0 - Math.PI - (Math.PI * k) / 8;
+					poly.push([
+						kept[0].p[0] + Math.cos(a) * h0,
+						kept[0].p[1] + Math.sin(a) * h0,
+					]);
+				}
+			}
+			path.moveTo(poly[0][0], poly[0][1]);
+			for (let k = 1; k < poly.length; k++) path.lineTo(poly[k][0], poly[k][1]);
+			path.closePath();
+		};
+		// Every run of segments that reaches into the rectangle: the stroke just before `from`, and
+		// any older part it crosses (a loop of a letter). Blocks of segments that stay clear of it
+		// are skipped whole, so a long stroke costs a few comparisons per block.
+		const boxes = inc.boxes;
+		let run = -1;
+		for (let c = 0; c * BLOCK < n - 1; c++) {
+			const o = c * 4;
+			const first = c * BLOCK;
+			const last = Math.min(first + BLOCK, n - 1); // segments first..last-1
+			if (
+				boxes[o] - aa >= x1 ||
+				boxes[o + 2] + aa <= x0 ||
+				boxes[o + 1] - aa >= y1 ||
+				boxes[o + 3] + aa <= y0
+			) {
+				if (run >= 0) ribbon(run, first);
+				run = -1;
+				continue;
+			}
+			for (let i = first; i < last; i++) {
+				const a = kept[i];
+				const b = kept[i + 1];
+				const r = Math.max(a.h, b.h) + aa;
+				const hit =
+					Math.min(a.p[0], b.p[0]) - r < x1 &&
+					Math.max(a.p[0], b.p[0]) + r > x0 &&
+					Math.min(a.p[1], b.p[1]) - r < y1 &&
+					Math.max(a.p[1], b.p[1]) + r > y0;
+				if (hit && run < 0) run = i;
+				else if (!hit && run >= 0) {
+					ribbon(run, i);
+					run = -1;
+				}
+			}
+		}
+		ribbon(Math.max(0, run), n - 1); // the last segment is always in the rectangle
+		ctx.save();
+		ctx.setTransform(1, 0, 0, 1, 0, 0);
+		ctx.beginPath();
+		ctx.rect(dx0, dy0, dx1 - dx0, dy1 - dy0);
+		ctx.clip();
+		ctx.clearRect(dx0, dy0, dx1 - dx0, dy1 - dy0);
+		ctx.setTransform(ppu, 0, 0, ppu, -vx * ppu, -vy * ppu);
+		ctx.globalCompositeOperation = "source-over";
+		ctx.globalAlpha = 1;
+		ctx.fillStyle = this.ink(s.color);
+		ctx.fill(path);
+		ctx.restore();
+		inc.painted = kept.length - 1;
 	}
 
 	/**

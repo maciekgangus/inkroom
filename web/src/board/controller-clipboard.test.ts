@@ -76,16 +76,16 @@ describe("Controller clipboard, duplicate and layer order", () => {
 		expect(c.hasClipboard).toBe(true);
 	});
 
-	test("paste puts the copies' top-left corner at the given point, selects them, one undo step", () => {
-		c.select(["r1", "r2"]);
+	test("paste centres the copies on the given point, selects them, one undo step (R-127)", () => {
+		c.select(["r1", "r2"]); // together (100,100)-(450,200), centred on (275,150)
 		c.copySelected();
 		const ids = c.paste([1000, 500]);
 		expect(ids).toHaveLength(2);
 		const [a, b] = ids.map(get);
 		expect(a.id).not.toBe("r1");
 		expect(a.authorId).toBe("me");
-		expect(a.points[0].slice(0, 2)).toEqual([1000, 500]); // r1 was the top-left one
-		expect(b.points[0].slice(0, 2)).toEqual([1300, 500]); // keeps the distance (300 apart)
+		expect(a.points[0].slice(0, 2)).toEqual([825, 450]); // moved by (725, 350)
+		expect(b.points[0].slice(0, 2)).toEqual([1125, 450]); // keeps the distance (300 apart)
 		expect(c.selection.map((s) => s.id)).toEqual(ids);
 		expect(Math.min(a.z, b.z)).toBeGreaterThan(30); // on top
 		board.undo("me");
@@ -216,6 +216,7 @@ describe("Controller clipboard, duplicate and layer order", () => {
 		];
 
 		test("adds them as new elements of this author, on top, selected, one undo step", () => {
+			// Together (10,20)-(320,70), centred on (165,45): the point is their middle (R-127).
 			const ids = c.pasteSource(outside, [1000, 500]);
 			expect(ids).toHaveLength(2);
 			const [a, b] = ids.map(get);
@@ -223,8 +224,8 @@ describe("Controller clipboard, duplicate and layer order", () => {
 			expect(a.id).not.toBe(b.id);
 			expect(a.z).toBeGreaterThan(30);
 			expect(b.z).toBeGreaterThan(a.z); // the order is kept
-			expect(a.points[0].slice(0, 2)).toEqual([1000, 500]);
-			expect(b.points[0].slice(0, 2)).toEqual([1290, 500]);
+			expect(a.points[0].slice(0, 2)).toEqual([845, 475]);
+			expect(b.points[0].slice(0, 2)).toEqual([1135, 475]);
 			expect(c.selection.map((s) => s.id)).toEqual(ids);
 			expect(ops.map((o) => o.t)).toEqual(["add", "add"]);
 			board.undo("me");

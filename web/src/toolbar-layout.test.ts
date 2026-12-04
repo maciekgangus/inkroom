@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { currentLayout, isPhone } from "./toolbar-layout";
+import { currentLayout, isPhone, isTablet } from "./toolbar-layout";
 
 const screen = (opts: { portraitTouch: boolean; narrow: boolean }) =>
 	vi.stubGlobal("matchMedia", (q: string) => ({
@@ -39,6 +39,19 @@ describe("toolbar layout (R-082)", () => {
 		expect(isPhone()).toBe(false);
 		vi.stubGlobal("matchMedia", undefined);
 		expect(isPhone()).toBe(false);
+	});
+
+	test("a touch screen wider than a phone is a tablet, whichever way it is held (R-110)", () => {
+		vi.stubGlobal("matchMedia", (q: string) => ({
+			matches:
+				q ===
+				"(pointer: coarse) and (min-width: 601px) and (min-height: 501px)",
+		}));
+		expect(isTablet()).toBe(true);
+		vi.stubGlobal("matchMedia", () => ({ matches: false }));
+		expect(isTablet()).toBe(false);
+		vi.stubGlobal("matchMedia", undefined);
+		expect(isTablet()).toBe(false);
 	});
 
 	test("without matchMedia (tests, old browsers) the bar is the full one", () => {

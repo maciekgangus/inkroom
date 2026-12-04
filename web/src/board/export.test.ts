@@ -1,47 +1,5 @@
-import { describe, expect, it } from "vitest";
-import type { Stroke } from "./board";
-import { exportRegion, exportSize, pdfFromJpeg } from "./export";
-
-const rect = (id: string, x: number, y: number, w: number, h: number): Stroke =>
-	({
-		id,
-		kind: "rect",
-		points: [
-			[x, y, 0.5],
-			[x + w, y + h, 0.5],
-		],
-		color: "#000",
-		size: 2,
-		authorId: "t",
-		z: 0,
-	}) as Stroke;
-
-const view = { minX: 0, minY: 0, maxX: 800, maxY: 600 };
-
-describe("exportRegion", () => {
-	it("takes the screen's view as it is", () => {
-		expect(exportRegion([rect("a", 5000, 5000, 10, 10)], view, "view")).toEqual(
-			view,
-		);
-	});
-
-	it("takes all the content with a margin for the whole board", () => {
-		const r = exportRegion(
-			[rect("a", 100, 100, 50, 50), rect("b", 400, 300, 100, 100)],
-			view,
-			"board",
-		);
-		expect(r).not.toBeNull();
-		expect(r?.minX).toBeLessThan(100);
-		expect(r?.minY).toBeLessThan(100);
-		expect(r?.maxX).toBeGreaterThan(500);
-		expect(r?.maxY).toBeGreaterThan(400);
-	});
-
-	it("has nothing to export from an empty board", () => {
-		expect(exportRegion([], view, "board")).toBeNull();
-	});
-});
+import { describe, expect, it, vi } from "vitest";
+import { exportSize, renderRegion } from "./export";
 
 describe("exportSize", () => {
 	it("doubles a small region for a sharp picture", () => {
@@ -74,31 +32,61 @@ describe("exportSize for a small picture (R-052)", () => {
 	});
 });
 
-describe("pdfFromJpeg", () => {
-	const jpeg = new Uint8Array([0xff, 0xd8, 1, 2, 3, 0xff, 0xd9]);
-	const text = (b: Uint8Array) => new TextDecoder("latin1").decode(b);
-
-	it("wraps the picture in a one page PDF of the given size", () => {
-		const pdf = text(pdfFromJpeg(jpeg, 800, 600, 400, 300));
-		expect(pdf.startsWith("%PDF-1.4")).toBe(true);
-		expect(pdf).toContain("/MediaBox [0 0 400 300]");
-		expect(pdf).toContain("/Filter /DCTDecode");
-		expect(pdf).toContain("/Width 800");
-		expect(pdf).toContain("/Height 600");
-		expect(pdf.trimEnd().endsWith("%%EOF")).toBe(true);
-	});
-
-	it("points the cross reference table at the real objects", () => {
-		const bytes = pdfFromJpeg(jpeg, 8, 6, 8, 6);
-		const pdf = text(bytes);
-		const start = Number(/startxref\n(\d+)/.exec(pdf)?.[1]);
-		expect(pdf.slice(start, start + 4)).toBe("xref");
-		const offsets = [...pdf.slice(start).matchAll(/(\d{10}) 00000 n/g)].map(
-			(m) => Number(m[1]),
-		);
-		expect(offsets).toHaveLength(5);
-		offsets.forEach((o, i) => {
-			expect(pdf.slice(o, o + `${i + 1} 0 obj`.length)).toBe(`${i + 1} 0 obj`);
+describe("renderRegion", () => {
+	it("paints the card of a task under its elements (R-152)", () => {
+		const fills: unknown[] = [];
+		const state: Record<string | symbol, unknown> = {};
+		const ctx: unknown = new Proxy(state, {
+			get: (t, k) =>
+				k in t
+					? t[k]
+					: k === "fill" || k === "stroke"
+						? () => fills.push(k === "fill" ? t.fillStyle : t.strokeStyle)
+						: () => ctx,
+			set: (t, k, v) => {
+				t[k] = v;
+				return true;
+			},
 		});
+		const spy = vi
+			.spyOn(HTMLCanvasElement.prototype, "getContext")
+			.mockReturnValue(ctx as never);
+		vi.stubGlobal(
+			"Path2D",
+			class {
+				moveTo() {}
+				lineTo() {}
+				quadraticCurveTo() {}
+				bezierCurveTo() {}
+				arc() {}
+				rect() {}
+				closePath() {}
+			},
+		);
+		renderRegion(
+			[
+				{
+					id: "a",
+					authorId: "u",
+					color: "#123456",
+					size: 2,
+					z: 1,
+					task: "t",
+					card: "blue.plain",
+					points: [
+						[10, 10, 0.5],
+						[50, 50, 0.5],
+					],
+				},
+			],
+			{ minX: 0, minY: 0, maxX: 100, maxY: 100 },
+			"plain",
+			null,
+		);
+		const card = fills.indexOf("#e3efff");
+		expect(card).toBeGreaterThanOrEqual(0);
+		expect(card).toBeLessThan(fills.indexOf("#123456"));
+		spy.mockRestore();
+		vi.unstubAllGlobals();
 	});
 });

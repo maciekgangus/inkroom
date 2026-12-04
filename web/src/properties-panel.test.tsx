@@ -274,6 +274,37 @@ describe("PropertiesPanel", () => {
 			expect(fns?.[1].c).toEqual([1, 3, -4]);
 		});
 
+		test("typing a fractional coefficient accepts comma and snaps to hundredths (0.01)", () => {
+			document.body.replaceChildren(root);
+			act(() => mount([withFns(f1)]));
+			const field = input("fn f1 coef 0") as HTMLInputElement;
+			expect(slider("fn f1 slider 0")?.step).toBe("0.1");
+			act(() => {
+				field.focus();
+				field.value = "0,256";
+				field.dispatchEvent(new Event("input", { bubbles: true }));
+				field.dispatchEvent(
+					new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+				);
+			});
+			expect(onChange).toHaveBeenCalledOnce();
+			expect(lastPatch(onChange).fns?.[0].c).toEqual([0.26, -1]);
+			expect(field.value).toBe("0.26");
+		});
+
+		test("switching a quadratic to vertex form rounds coefficients to hundredths (0.01)", () => {
+			const f3 = {
+				id: "f3",
+				k: "quad" as const,
+				c: [3, 2, 1],
+				color: "#1976d2",
+				w: 2,
+			};
+			mount([withFns(f3)]);
+			act(() => btn("fn canon f3")?.click());
+			expect(lastPatch(onChange).fns?.[0].c).toEqual([3, -0.33, 0.67]);
+		});
+
 		test("moving a slider is a preview, releasing it is the change", () => {
 			mount([withFns(f1)]);
 			const s = slider("fn f1 slider 0") as HTMLInputElement;
@@ -635,12 +666,63 @@ describe("PropertiesPanel", () => {
 		const s = slider("prop size") as HTMLInputElement;
 		// the number shown is twice the width drawn (the scale of the pens)
 		expect(s.value).toBe("14");
-		expect(root.querySelector(".slider .value")?.textContent).toBe("14 px");
+		expect(
+			(root.querySelector('[aria-label="prop size value"]') as HTMLInputElement)
+				.value,
+		).toBe("14");
+		expect(root.querySelector(".slider .value")?.textContent).toBe(" px");
 		move(s, 46, "input");
 		expect(onPreview).toHaveBeenLastCalledWith({ size: 23 });
 		expect(onChange).not.toHaveBeenCalled();
 		move(s, 46, "change");
 		expect(onChange).toHaveBeenCalledWith({ size: 23 });
+	});
+
+	test("the width can be typed, and Enter commits it once without a preview (one undo step)", () => {
+		document.body.replaceChildren(root);
+		act(() => mount([{ ...rect, size: 7 }]));
+		const field = root.querySelector(
+			'[aria-label="prop size value"]',
+		) as HTMLInputElement;
+		act(() => {
+			field.focus();
+			field.value = "20";
+			field.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		act(() => {
+			field.dispatchEvent(
+				new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+			);
+		});
+		expect(onChange).toHaveBeenCalledOnce();
+		expect(onChange).toHaveBeenCalledWith({ size: 10 });
+		expect(onPreview).not.toHaveBeenCalled();
+	});
+
+	test("typing a fractional width in the panel snaps to tenths (0.1 px)", () => {
+		document.body.replaceChildren(root);
+		act(() => mount([{ ...rect, size: 7 }]));
+		const field = root.querySelector(
+			'[aria-label="prop size value"]',
+		) as HTMLInputElement;
+		act(() => {
+			field.focus();
+			field.value = "12,36";
+			field.dispatchEvent(new Event("input", { bubbles: true }));
+			field.dispatchEvent(
+				new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+			);
+		});
+		expect(onChange).toHaveBeenCalledOnce();
+		expect(onChange).toHaveBeenCalledWith({ size: 6.2 });
+		expect(field.value).toBe("12.4");
+	});
+
+	test("a text's font size stays a number to read", () => {
+		mount([{ ...text, fontSize: 30 }]);
+		expect(
+			root.querySelector('[aria-label="prop font size value"]'),
+		).toBeNull();
 	});
 
 	test("the opacity slider is in percent", () => {
@@ -754,6 +836,21 @@ describe("PropertiesPanel", () => {
 			});
 			s.dispatchEvent(e);
 			expect(e.defaultPrevented).toBe(false);
+		});
+
+		test("the list of solids still opens (R-132)", () => {
+			const sheet: Stroke = {
+				...base,
+				kind: "space",
+				points: pts([0, 0], [480, 480]),
+			};
+			mountAt([sheet], box);
+			const button = root.querySelector(
+				"button[aria-label='prop solid']",
+			) as HTMLButtonElement;
+			act(() => button.click());
+			expect(document.querySelector("[role='listbox']")).not.toBeNull();
+			act(() => button.click());
 		});
 	});
 });
@@ -960,19 +1057,25 @@ describe("the object menu in the language of the wide bar", () => {
 		const { root, onChange } = show([
 			{ ...base, kind: "line", size: 2, points: pts([0, 0], [5, 5]) } as Stroke,
 		]);
-		for (const s of [1, 2, 4])
-			expect(
-				root.querySelector(`[aria-label="prop size ${s}"] .dot`),
-			).not.toBeNull();
+		expect(
+			[1, 2, 8].map(
+				(s) =>
+					(
+						root.querySelector(
+							`[aria-label="prop size ${s}"] .dot`,
+						) as HTMLElement
+					).style.width,
+			),
+		).toEqual(["4px", "6px", "10px"]);
 		expect(
 			root
 				.querySelector('[aria-label="prop size 2"]')
 				?.getAttribute("aria-pressed"),
 		).toBe("true");
 		act(() =>
-			(root.querySelector('[aria-label="prop size 4"]') as HTMLElement).click(),
+			(root.querySelector('[aria-label="prop size 8"]') as HTMLElement).click(),
 		);
-		expect(onChange).toHaveBeenLastCalledWith({ size: 4 });
+		expect(onChange).toHaveBeenLastCalledWith({ size: 8 });
 		expect(
 			show([text]).root.querySelector('[aria-label="prop size 1"]'),
 		).toBeNull();

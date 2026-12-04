@@ -1,5 +1,12 @@
 import { describe, expect, test } from "vitest";
-import { layerCap, layerMargin, layerMaxSide } from "./overdraw";
+import {
+	bgPixelRatio,
+	layerCap,
+	layerMargin,
+	layerMaxSide,
+	MAX_BG_DPR_SMALL,
+	MAX_LAYER_SIDE_SMALL,
+} from "./overdraw";
 
 const pixels = (
 	w: number,
@@ -91,5 +98,29 @@ describe("layerCap", () => {
 	test("a desktop with less memory or an unknown one keeps 10M", () => {
 		expect(layerCap({ touch: false, memoryGb: 4 })).toBe(10_000_000);
 		expect(layerCap({ touch: false, memoryGb: undefined })).toBe(10_000_000);
+	});
+});
+
+describe("bgPixelRatio (R-032, R-077)", () => {
+	test("desktop and iPad keep the full device pixel ratio", () => {
+		expect(bgPixelRatio(1920, 1080, 2, { touch: false, memoryGb: 16 })).toBe(2);
+		expect(bgPixelRatio(1920, 1080, 1, { touch: false, memoryGb: 4 })).toBe(1);
+		expect(
+			bgPixelRatio(1024, 1366, 2, { touch: true, memoryGb: undefined }),
+		).toBe(2);
+		expect(bgPixelRatio(1024, 1366, 2, { touch: true, memoryGb: 8 })).toBe(2);
+	});
+
+	test("a small touch device caps background density at MAX_BG_DPR_SMALL", () => {
+		expect(MAX_BG_DPR_SMALL).toBe(2);
+		expect(bgPixelRatio(412, 915, 3, { touch: true, memoryGb: 4 })).toBe(2);
+		expect(bgPixelRatio(412, 915, 1.5, { touch: true, memoryGb: 4 })).toBe(1.5);
+	});
+
+	test("a small touch device shrinks background density so the longest side stays within 4096 px", () => {
+		const ratio = bgPixelRatio(1280, 2200, 2, { touch: true, memoryGb: 4 });
+		expect(ratio).toBeLessThan(2);
+		expect(2200 * ratio).toBeLessThanOrEqual(MAX_LAYER_SIDE_SMALL);
+		expect(1280 * ratio).toBeLessThanOrEqual(MAX_LAYER_SIDE_SMALL);
 	});
 });

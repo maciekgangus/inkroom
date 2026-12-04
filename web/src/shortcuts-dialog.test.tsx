@@ -38,6 +38,7 @@ describe("ShortcutsDialog (own shortcuts)", () => {
 		expect(names).toEqual([
 			"Zaznacz",
 			"Pióro",
+			"Zakreślacz",
 			"Tekst",
 			"Łapka",
 			"Gumka",
@@ -45,12 +46,15 @@ describe("ShortcutsDialog (own shortcuts)", () => {
 			"Kształty",
 			"Wskaźnik",
 			"Układ współrzędnych",
+			"Przestrzeń 3D",
 		]);
 		expect(
 			row("Układ współrzędnych").querySelector("button")?.textContent,
 		).toBe("U");
+		expect(row("Przestrzeń 3D").querySelector("button")?.textContent).toBe("B");
 		expect(row("Zaznacz").querySelector("button")?.textContent).toBe("Q");
 		expect(row("Pióro").querySelector("button")?.textContent).toBe("F");
+		expect(row("Zakreślacz").querySelector("button")?.textContent).toBe("H");
 	});
 
 	test("click a key, press another: the tool has it, and the page is told", async () => {
@@ -87,5 +91,32 @@ describe("ShortcutsDialog (own shortcuts)", () => {
 	test("the close button closes it", async () => {
 		await act(async () => q(".shortcut-close")?.click());
 		expect(onClose).toHaveBeenCalledOnce();
+	});
+
+	test("uses a native dialog, closes on Escape when idle, and closes on backdrop click", async () => {
+		const dialog = q("dialog") as HTMLDialogElement | null;
+		expect(dialog).not.toBeNull();
+		await press("Escape");
+		// note: test helper sends code without key unless specified, so test real Escape key too:
+		expect(onClose).not.toHaveBeenCalled();
+		await act(async () => {
+			window.dispatchEvent(
+				new KeyboardEvent("keydown", {
+					key: "Escape",
+					code: "Escape",
+					bubbles: true,
+					cancelable: true,
+				}),
+			);
+		});
+		expect(onClose).toHaveBeenCalledTimes(1);
+		dialog?.dispatchEvent(
+			new MouseEvent("mousedown", {
+				bubbles: true,
+				clientX: -10,
+				clientY: -10,
+			}),
+		);
+		expect(onClose).toHaveBeenCalledTimes(2);
 	});
 });

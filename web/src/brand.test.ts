@@ -23,12 +23,15 @@ describe("the brand in the page head (the Inkroom nib)", () => {
 		expect(html).toContain('rel="manifest" href="/site.webmanifest"');
 	});
 
-	test("tints the browser bar in the colours of both themes", () => {
+	test("tints the browser bar in the colours of both themes and allows zoom", () => {
+		expect(html).not.toContain("user-scalable=no");
+		expect(html).not.toContain("maximum-scale=1");
+		expect(html).toContain('name="color-scheme" content="light dark"');
 		expect(html).toMatch(
-			/theme-color" content="#F4F4F7" media="\(prefers-color-scheme: light\)"/,
+			/theme-color" content="#f7f7f9" media="\(prefers-color-scheme: light\)"/,
 		);
 		expect(html).toMatch(
-			/theme-color" content="#1C1D27" media="\(prefers-color-scheme: dark\)"/,
+			/theme-color" content="#0e0f13" media="\(prefers-color-scheme: dark\)"/,
 		);
 	});
 
@@ -48,9 +51,12 @@ describe("the web app manifest", () => {
 	const manifest = JSON.parse(manifestText);
 
 	test("names the app and opens at the start page", () => {
+		expect(manifest.id).toBe("/");
 		expect(manifest.name).toBe("Inkroom");
 		expect(manifest.start_url).toBe("/");
 		expect(manifest.display).toBe("standalone");
+		expect(manifest.background_color).toBe("#f7f7f9");
+		expect(manifest.theme_color).toBe("#5b5bf0");
 	});
 
 	test("lists icons that exist, with the sizes and the purposes an installed app needs", () => {

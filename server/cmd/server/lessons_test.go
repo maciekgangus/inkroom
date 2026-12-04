@@ -18,6 +18,14 @@ func when(a, b time.Time) string {
 	return `"start":"` + a.Format(time.RFC3339) + `","end":"` + b.Format(time.RFC3339) + `"`
 }
 
+// registerTeacher makes an account with the teacher role, which the calendar needs (R-135).
+func registerTeacher(t *testing.T, srv *httptest.Server, email string) user {
+	t.Helper()
+	u := register(t, srv, email)
+	makeTeacher(t, srv, &u, true)
+	return u
+}
+
 // lessonFor makes a lesson of teacher with the student (username "<name>-user") and returns its id.
 func lessonFor(t *testing.T, srv *httptest.Server, teacher user, student string, a time.Time) int64 {
 	t.Helper()
@@ -46,9 +54,40 @@ func TestCalendarNeedsLogin(t *testing.T) {
 	}
 }
 
+func TestCalendarIsForTeachersOnly(t *testing.T) {
+	srv, _, _ := testApp(t)
+	teacher, pupil := registerTeacher(t, srv, "t@example.com"), register(t, srv, "p@example.com")
+	// A teacher may name any account as the student of a lesson.
+	id := itoa(lessonFor(t, srv, teacher, "p", at(2, 15)))
+	for _, c := range [][2]string{
+		{"GET", "/api/calendar"},
+		{"POST", "/api/lessons"},
+		{"PATCH", "/api/lessons/" + id},
+		{"DELETE", "/api/lessons/" + id},
+		{"POST", "/api/lessons/" + id + "/board"},
+		{"POST", "/api/lessons/" + id + "/requests"},
+		{"POST", "/api/requests/1/accept"},
+		{"POST", "/api/requests/1/reject"},
+		{"POST", "/api/requests/1/cancel"},
+		{"POST", "/api/series"},
+		{"DELETE", "/api/series/1"},
+		{"POST", "/api/unavailability"},
+		{"DELETE", "/api/unavailability/1"},
+	} {
+		if got := status(call(t, srv, c[0], c[1], `{}`, &pupil)); got != http.StatusForbidden {
+			t.Errorf("%s %s = %d", c[0], c[1], got)
+		}
+	}
+	// Taking the role away closes the calendar at once.
+	makeTeacher(t, srv, &teacher, false)
+	if got := status(call(t, srv, "GET", "/api/calendar", "", &teacher)); got != http.StatusForbidden {
+		t.Errorf("former teacher = %d", got)
+	}
+}
+
 func TestBothSidesSeeALessonWithTheirRole(t *testing.T) {
 	srv, _, _ := testApp(t)
-	teacher, student, other := register(t, srv, "t@example.com"), register(t, srv, "s@example.com"), register(t, srv, "o@example.com")
+	teacher, student, other := registerTeacher(t, srv, "t@example.com"), registerTeacher(t, srv, "s@example.com"), registerTeacher(t, srv, "o@example.com")
 	lessonFor(t, srv, teacher, "s", at(2, 15))
 	for who, want := range map[string]struct {
 		u    user
@@ -67,14 +106,15 @@ func TestBothSidesSeeALessonWithTheirRole(t *testing.T) {
 
 func TestLessonValidation(t *testing.T) {
 	srv, _, _ := testApp(t)
-	teacher := register(t, srv, "t@example.com")
-	register(t, srv, "s@example.com")
+	teacher := registerTeacher(t, srv, "t@example.com")
+	registerTeacher(t, srv, "s@example.com")
 	a := at(2, 15)
 	for name, body := range map[string]string{
 		"unknown student": `{"student":"nobody",` + when(a, a.Add(time.Hour)) + `}`,
 		"self":            `{"student":"t-user",` + when(a, a.Add(time.Hour)) + `}`,
 		"end before":      `{"student":"s-user",` + when(a, a.Add(-time.Hour)) + `}`,
 		"too long":        `{"student":"s-user",` + when(a, a.Add(13*time.Hour)) + `}`,
+		"too short":       `{"student":"s-user",` + when(a, a.Add(time.Second)) + `}`,
 		"no times":        `{"student":"s-user"}`,
 		"long title":      `{"student":"s-user","title":"` + strings.Repeat("x", 101) + `",` + when(a, a.Add(time.Hour)) + `}`,
 	} {
@@ -91,9 +131,9 @@ func TestLessonValidation(t *testing.T) {
 
 func TestOverlapIsAConflict(t *testing.T) {
 	srv, _, _ := testApp(t)
-	teacher := register(t, srv, "t@example.com")
-	register(t, srv, "s@example.com")
-	register(t, srv, "x@example.com")
+	teacher := registerTeacher(t, srv, "t@example.com")
+	registerTeacher(t, srv, "s@example.com")
+	registerTeacher(t, srv, "x@example.com")
 	a := at(2, 15)
 	lessonFor(t, srv, teacher, "s", a)
 	if got := status(call(t, srv, "POST", "/api/lessons", `{"student":"x-user",`+when(a.Add(30*time.Minute), a.Add(90*time.Minute))+`}`, &teacher)); got != http.StatusConflict {
@@ -103,7 +143,7 @@ func TestOverlapIsAConflict(t *testing.T) {
 
 func TestOnlyTheTeacherChangesALesson(t *testing.T) {
 	srv, _, _ := testApp(t)
-	teacher, student, other := register(t, srv, "t@example.com"), register(t, srv, "s@example.com"), register(t, srv, "o@example.com")
+	teacher, student, other := registerTeacher(t, srv, "t@example.com"), registerTeacher(t, srv, "s@example.com"), registerTeacher(t, srv, "o@example.com")
 	id := lessonFor(t, srv, teacher, "s", at(2, 15))
 	path := "/api/lessons/" + itoa(id)
 	body := `{"status":"done","note":"Ułamki","homework":"str. 12"}`
@@ -134,8 +174,8 @@ func TestOnlyTheTeacherChangesALesson(t *testing.T) {
 
 func TestLessonBoardIsCreatedOrAttachedAndOpenToTheStudent(t *testing.T) {
 	srv, _, _ := testApp(t)
-	teacher, student := register(t, srv, "t@example.com"), register(t, srv, "s@example.com")
-	other := register(t, srv, "o@example.com")
+	teacher, student := registerTeacher(t, srv, "t@example.com"), registerTeacher(t, srv, "s@example.com")
+	other := registerTeacher(t, srv, "o@example.com")
 	id := lessonFor(t, srv, teacher, "s", at(2, 15))
 	path := "/api/lessons/" + itoa(id) + "/board"
 	if got := status(call(t, srv, "POST", path, `{}`, &student)); got != http.StatusForbidden {
@@ -165,7 +205,7 @@ func TestLessonBoardIsCreatedOrAttachedAndOpenToTheStudent(t *testing.T) {
 
 func TestSeriesMakesLessonsAndCanBeCut(t *testing.T) {
 	srv, _, _ := testApp(t)
-	teacher, student := register(t, srv, "t@example.com"), register(t, srv, "s@example.com")
+	teacher, student := registerTeacher(t, srv, "t@example.com"), registerTeacher(t, srv, "s@example.com")
 	start := time.Now().AddDate(0, 0, 1).Format("2006-01-02")
 	body := `{"title":"Cykl","student":"s-user","start":"` + start + `","intervalWeeks":1,"slots":[{"day":0,"time":"16:00","minutes":60},{"day":3,"time":"17:00","minutes":60}],"count":6}`
 	resp := call(t, srv, "POST", "/api/series", body, &teacher)
@@ -195,7 +235,7 @@ func TestSeriesMakesLessonsAndCanBeCut(t *testing.T) {
 
 func TestUnavailableBlocksLessonsAndIsPrivateToItsOwner(t *testing.T) {
 	srv, _, _ := testApp(t)
-	teacher, student := register(t, srv, "t@example.com"), register(t, srv, "s@example.com")
+	teacher, student := registerTeacher(t, srv, "t@example.com"), registerTeacher(t, srv, "s@example.com")
 	a := at(3, 10)
 	resp := call(t, srv, "POST", "/api/unavailability", `{"note":"urlop",`+when(a, a.Add(4*time.Hour))+`}`, &student)
 	id := itoa(int64(decode(t, resp)["id"].(float64)))
@@ -215,7 +255,7 @@ func TestUnavailableBlocksLessonsAndIsPrivateToItsOwner(t *testing.T) {
 
 func TestRequestToMoveALesson(t *testing.T) {
 	srv, _, _ := testApp(t)
-	teacher, student, other := register(t, srv, "t@example.com"), register(t, srv, "s@example.com"), register(t, srv, "o@example.com")
+	teacher, student, other := registerTeacher(t, srv, "t@example.com"), registerTeacher(t, srv, "s@example.com"), registerTeacher(t, srv, "o@example.com")
 	id := lessonFor(t, srv, teacher, "s", at(2, 15))
 	moved := at(4, 12)
 	req := `{"note":"choroba",` + when(moved, moved.Add(time.Hour)) + `}`
@@ -261,7 +301,7 @@ func TestRequestToMoveALesson(t *testing.T) {
 
 func TestSenderWithdrawsARequest(t *testing.T) {
 	srv, _, _ := testApp(t)
-	teacher, student := register(t, srv, "t@example.com"), register(t, srv, "s@example.com")
+	teacher, student := registerTeacher(t, srv, "t@example.com"), registerTeacher(t, srv, "s@example.com")
 	id := lessonFor(t, srv, teacher, "s", at(2, 15))
 	moved := at(4, 12)
 	resp := call(t, srv, "POST", "/api/lessons/"+itoa(id)+"/requests", `{`+when(moved, moved.Add(time.Hour))+`}`, &teacher)

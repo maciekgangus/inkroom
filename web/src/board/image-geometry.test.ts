@@ -78,4 +78,14 @@ describe("placeCentered", () => {
 			),
 		).toEqual([200, 100]);
 	});
+
+	test("with a point, centres the image on it instead (R-127)", () => {
+		expect(
+			placeCentered(
+				{ w: 200, h: 100 },
+				{ minX: 100, minY: 0, maxX: 500, maxY: 300 },
+				[1000, 50],
+			),
+		).toEqual([900, 0]);
+	});
 });

@@ -20,6 +20,28 @@ import (
 // RENDER_TOKEN; the video of a recording itself goes straight to the bucket by a signed address, or,
 // for the disk store, through this port.
 
+// renderQualities are the size and the bit rate of each video the renderer makes: 1920×1080 for
+// every recording (R-115) and 2560×1440 when the owner asks for it (R-142, ADR 0046). The rate is
+// a ceiling: the encoder is variable, and a board that mostly stands still takes far less.
+var renderQualities = map[store.Quality]struct {
+	size    string
+	bitrate int
+}{
+	store.QualityDefault: {"1920x1080", 6_000_000},
+	store.Quality2K:      {"2560x1440", 7_000_000},
+}
+
+// renderQuality reads which video a report of the renderer is about: none for the default one,
+// "?quality=2k" for the 2K one.
+func renderQuality(w http.ResponseWriter, r *http.Request) (store.Quality, bool) {
+	q := store.Quality(r.URL.Query().Get("quality"))
+	if _, ok := renderQualities[q]; !ok {
+		writeError(w, http.StatusBadRequest, "Nieznana jakość wideo")
+		return q, false
+	}
+	return q, true
+}
+
 // configureRender turns the renderer on: finished recordings get a video from now on, and the ones
 // that have none yet are queued.
 func (a *app) configureRender(token string) {
@@ -58,7 +80,7 @@ func (a *app) renderAuth(next http.Handler) http.Handler {
 
 // renderClaim hands the renderer the oldest recording that waits for a video, and where to send it.
 func (a *app) renderClaim(w http.ResponseWriter, r *http.Request) {
-	rec, ok, err := a.st.ClaimVideo(time.Now())
+	rec, q, ok, err := a.st.ClaimVideo(time.Now())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Błąd serwera")
 		return
@@ -72,19 +94,24 @@ func (a *app) renderClaim(w http.ResponseWriter, r *http.Request) {
 	if found {
 		ctx, cancel := context.WithTimeout(r.Context(), bucketTimeout)
 		defer cancel()
-		url, err = backend.PutURL(ctx, videoKey(rec.ID), videoUploadTTL)
+		url, err = backend.PutURL(ctx, videoKey(rec.ID, q), videoUploadTTL)
 	}
 	if !found || err != nil {
 		slog.Error("signing the address of a video", "storage", rec.Storage, "found", found, "err", err)
-		_ = a.st.FailVideo(rec.ID, maxVideoAttempts)
+		_ = a.st.FailVideo(rec.ID, q, maxVideoAttempts)
 		writeError(w, http.StatusBadGateway, "Magazyn nagrań jest niedostępny")
 		return
 	}
 	if url == "" { // the disk store: the video comes through this port
 		url = "/render/" + rec.BoardID + "/" + rec.ID + "/video"
+		if q != store.QualityDefault {
+			url += "?quality=" + string(q)
+		}
 	}
+	settings := renderQualities[q]
 	writeJSON(w, http.StatusOK, map[string]any{
 		"board": rec.BoardID, "rec": rec.ID, "name": rec.Name, "durationMs": rec.DurationMs, "upload": url,
+		"quality": q, "size": settings.size, "bitrate": settings.bitrate,
 	})
 }
 
@@ -94,6 +121,10 @@ func (a *app) renderedRecording(w http.ResponseWriter, r *http.Request) (store.R
 }
 
 func (a *app) renderProgress(w http.ResponseWriter, r *http.Request) {
+	q, ok := renderQuality(w, r)
+	if !ok {
+		return
+	}
 	rec, ok := a.renderedRecording(w, r)
 	if !ok {
 		return
@@ -104,7 +135,7 @@ func (a *app) renderProgress(w http.ResponseWriter, r *http.Request) {
 	if !readBody(w, r, &body) {
 		return
 	}
-	if err := a.st.NoteVideoProgress(rec.ID, body.Percent, time.Now()); err != nil {
+	if err := a.st.NoteVideoProgress(rec.ID, q, body.Percent, time.Now()); err != nil {
 		storeFail(w, err, "Nagranie nie jest renderowane")
 		return
 	}
@@ -113,15 +144,19 @@ func (a *app) renderProgress(w http.ResponseWriter, r *http.Request) {
 
 // renderPutVideo takes the video into the disk store.
 func (a *app) renderPutVideo(w http.ResponseWriter, r *http.Request) {
+	q, ok := renderQuality(w, r)
+	if !ok {
+		return
+	}
 	rec, ok := a.renderedRecording(w, r)
 	if !ok {
 		return
 	}
-	if rec.Video != store.VideoRendering || rec.Storage != a.recDisk.Name() {
+	if videoState(rec, q) != store.VideoRendering || rec.Storage != a.recDisk.Name() {
 		http.NotFound(w, r)
 		return
 	}
-	err := a.recDisk.WriteObject(videoKey(rec.ID), r.Body, maxVideoBytes)
+	err := a.recDisk.WriteObject(videoKey(rec.ID, q), r.Body, maxVideoBytes)
 	if err != nil {
 		slog.Error("writing a video", "err", err)
 		writeError(w, http.StatusInternalServerError, "Błąd serwera")
@@ -133,6 +168,10 @@ func (a *app) renderPutVideo(w http.ResponseWriter, r *http.Request) {
 // renderDone marks the video as ready. When the recording was deleted meanwhile, what the renderer
 // sent is removed again, so nothing is left behind.
 func (a *app) renderDone(w http.ResponseWriter, r *http.Request) {
+	q, ok := renderQuality(w, r)
+	if !ok {
+		return
+	}
 	var body struct {
 		Bytes int64 `json:"bytes"`
 	}
@@ -149,7 +188,7 @@ func (a *app) renderDone(w http.ResponseWriter, r *http.Request) {
 		storeFail(w, err, "Nie ma takiego nagrania")
 		return
 	}
-	err := a.st.FinishVideo(recID, max(body.Bytes, 0))
+	err := a.st.FinishVideo(recID, q, max(body.Bytes, 0))
 	if errors.Is(err, store.ErrNotFound) {
 		if exists, err2 := a.st.RecordingExists(recID); err2 == nil && !exists {
 			a.removeVideoFiles(r.Context(), recID)
@@ -175,6 +214,10 @@ func (a *app) removeVideoFiles(ctx context.Context, recID string) {
 }
 
 func (a *app) renderFail(w http.ResponseWriter, r *http.Request) {
+	q, ok := renderQuality(w, r)
+	if !ok {
+		return
+	}
 	rec, ok := a.renderedRecording(w, r)
 	if !ok {
 		return
@@ -183,10 +226,14 @@ func (a *app) renderFail(w http.ResponseWriter, r *http.Request) {
 		Reason string `json:"reason"`
 	}
 	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes)).Decode(&body) // the reason is optional
-	if err := a.st.FailVideo(rec.ID, maxVideoAttempts); err != nil {
+	if err := a.st.FailVideo(rec.ID, q, maxVideoAttempts); err != nil {
 		storeFail(w, err, "Nagranie nie jest renderowane")
 		return
 	}
-	slog.Warn("the renderer failed on a recording", "recording", logx.Ref(rec.ID), "attempt", rec.VideoAttempts, "reason", body.Reason)
+	attempt := rec.VideoAttempts
+	if q == store.Quality2K {
+		attempt = rec.Video2KAttempts
+	}
+	slog.Warn("the renderer failed on a recording", "recording", logx.Ref(rec.ID), "quality", q, "attempt", attempt, "reason", body.Reason)
 	w.WriteHeader(http.StatusNoContent)
 }

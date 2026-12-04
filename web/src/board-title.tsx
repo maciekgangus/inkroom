@@ -109,6 +109,7 @@ function TitleField({ name, editable, onRename }: Omit<Props, "folded">) {
 						}
 						onBlur={() => finish(true)}
 						onKeyDown={(e) => {
+							if (e.isComposing || e.keyCode === 229) return;
 							if (e.key === "Enter") finish(true);
 							if (e.key === "Escape") finish(false);
 						}}

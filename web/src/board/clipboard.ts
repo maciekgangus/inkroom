@@ -1,11 +1,18 @@
 import type { ElementKind, Point, Stroke } from "./board";
+import { parseCard } from "./card";
 import { sanitizeFns } from "./functions";
+import { VIEW_LIMIT } from "./plane-view";
+import { camOf, sanitizeSolids } from "./space";
 
 /** The format of the system clipboard text: plain JSON, so other tools can read and write it. */
 const CLIPBOARD_VERSION = 1;
 /** Refuses a clipboard with more elements than this (a mistake or an attack, not a drawing). */
 const MAX_ELEMENTS = 5000;
 const MAX_POINTS = 200_000;
+/** Longest text one element may carry, and all texts of one clipboard together, in characters. */
+const MAX_TEXT = 20_000;
+const MAX_TEXT_TOTAL = 200_000;
+const MAX_TASK_ID = 64;
 
 /** An element as it travels in the clipboard: without what belongs to a board and an author. */
 export type ClipElement = Omit<Stroke, "id" | "authorId" | "z">;
@@ -54,6 +61,7 @@ const KINDS: ElementKind[] = [
 	"parabola",
 	"axes",
 	"plane",
+	"space",
 	"text",
 	"image",
 ];
@@ -100,7 +108,7 @@ function cleanElement(raw: unknown): ClipElement | null {
 		out.kind = raw.kind as ElementKind;
 	}
 	if (raw.text !== undefined) {
-		if (typeof raw.text !== "string") return null;
+		if (typeof raw.text !== "string" || raw.text.length > MAX_TEXT) return null;
 		out.text = raw.text;
 	}
 	if (raw.src !== undefined) {
@@ -145,6 +153,31 @@ function cleanElement(raw: unknown): ClipElement | null {
 		if (typeof raw.showAxes !== "boolean") return null;
 		out.showAxes = raw.showAxes;
 	}
+	if (raw.view !== undefined) {
+		const v = raw.view;
+		if (
+			!Array.isArray(v) ||
+			v.length !== 2 ||
+			!v.every((n) => isNum(n) && Math.abs(n) <= VIEW_LIMIT)
+		)
+			return null;
+		out.view = [v[0], v[1]];
+	}
+	// A 3D sheet's own settings (R-132): its view, its solids and its switches.
+	if (raw.cam !== undefined) {
+		if (!isObject(raw.cam)) return null;
+		out.cam = camOf(raw.cam);
+	}
+	if (raw.solids !== undefined) {
+		const solids = sanitizeSolids(raw.solids);
+		if (!solids) return null;
+		out.solids = solids;
+	}
+	for (const key of ["labels", "hidden", "faces"] as const) {
+		if (raw[key] === undefined) continue;
+		if (typeof raw[key] !== "boolean") return null;
+		if (raw[key] === false) out[key] = false;
+	}
 	if (raw.verts !== undefined) {
 		const v = raw.verts;
 		if (
@@ -157,6 +190,24 @@ function cleanElement(raw: unknown): ClipElement | null {
 		)
 			return null;
 		out.verts = v.map((p) => [p[0], p[1]] as [number, number]);
+	}
+	// The task the element is in (R-150); copying only a part of one leaves it out.
+	if (raw.task !== undefined) {
+		if (
+			typeof raw.task !== "string" ||
+			raw.task.length === 0 ||
+			raw.task.length > MAX_TASK_ID
+		)
+			return null;
+		out.task = raw.task;
+	}
+	if (raw.prompt !== undefined) {
+		if (typeof raw.prompt !== "boolean") return null;
+		if (raw.prompt && out.task) out.prompt = true;
+	}
+	if (raw.card !== undefined) {
+		if (!parseCard(raw.card)) return null;
+		if (out.task) out.card = raw.card as string;
 	}
 	if (raw.width !== undefined) {
 		if (!isNum(raw.width) || raw.width <= 0) return null;
@@ -193,11 +244,14 @@ export function parseClipboard(text: string): ParsedClip | null {
 	if (json.elements.length > MAX_ELEMENTS) return null;
 	const elements: ClipElement[] = [];
 	let points = 0;
+	let chars = 0;
 	for (const raw of json.elements) {
 		const el = cleanElement(raw);
 		if (!el) continue;
 		points += el.points.length;
 		if (points > MAX_POINTS) return null;
+		chars += el.text?.length ?? 0;
+		if (chars > MAX_TEXT_TOTAL) return null;
 		elements.push(el);
 	}
 	return elements.length > 0 ? { board: json.board, elements } : null;

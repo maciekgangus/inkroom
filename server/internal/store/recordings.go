@@ -42,6 +42,44 @@ func addRecordingVideo(tx *sql.Tx) error {
 	return nil
 }
 
+// addRecordingVideo2K adds the 2K video asked for by hand (R-142, ADR 0046): the same columns as
+// the default video's, its own queue.
+func addRecordingVideo2K(tx *sql.Tx) error {
+	for _, q := range []string{
+		"ALTER TABLE recordings ADD COLUMN video2k_state TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE recordings ADD COLUMN video2k_progress INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE recordings ADD COLUMN video2k_bytes INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE recordings ADD COLUMN video2k_attempts INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE recordings ADD COLUMN video2k_at INTEGER NOT NULL DEFAULT 0",
+	} {
+		if _, err := tx.Exec(q); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Quality names a video rendered from a recording: the default one every recording gets (1080p,
+// R-115) or the 2K one the owner asks for (R-142).
+type Quality string
+
+const (
+	QualityDefault Quality = ""
+	Quality2K      Quality = "2k"
+)
+
+// Qualities lists them, the default first: it is taken from the queue first.
+var Qualities = []Quality{QualityDefault, Quality2K}
+
+// videoColumn names the column of a quality's video: "state", "progress", "bytes", "attempts" or
+// "at". The names come from this fixed list only, never from a request.
+func videoColumn(q Quality, col string) string {
+	if q == Quality2K {
+		return "video2k_" + col
+	}
+	return "video_" + col
+}
+
 // The states of the video that is rendered from a recording on the server (R-115, ADR 0029).
 const (
 	VideoNone      = ""          // nobody renders (no renderer is set up) or the recording is not finished
@@ -76,16 +114,24 @@ type Recording struct {
 	VideoBytes    int64
 	VideoAttempts int
 	VideoAt       time.Time
+	// The same for the 2K video (R-142).
+	Video2K         string
+	Video2KProgress int
+	Video2KBytes    int64
+	Video2KAttempts int
+	Video2KAt       time.Time
 }
 
-const recordingCols = "id, board_id, COALESCE(user_id, 0), name, mime, storage, upload_id, created_at, updated_at, duration_ms, bytes, finished, segments, video_state, video_progress, video_bytes, video_attempts, video_at"
+const recordingCols = "id, board_id, COALESCE(user_id, 0), name, mime, storage, upload_id, created_at, updated_at, duration_ms, bytes, finished, segments, video_state, video_progress, video_bytes, video_attempts, video_at, video2k_state, video2k_progress, video2k_bytes, video2k_attempts, video2k_at"
 
 func scanRecording(row scanner) (Recording, error) {
 	var r Recording
-	var created, updated, videoAt int64
+	var created, updated, videoAt, video2KAt int64
 	err := row.Scan(&r.ID, &r.BoardID, &r.UserID, &r.Name, &r.Mime, &r.Storage, &r.UploadID, &created, &updated, &r.DurationMs, &r.Bytes, &r.Finished, &r.Segments,
-		&r.Video, &r.VideoProgress, &r.VideoBytes, &r.VideoAttempts, &videoAt)
+		&r.Video, &r.VideoProgress, &r.VideoBytes, &r.VideoAttempts, &videoAt,
+		&r.Video2K, &r.Video2KProgress, &r.Video2KBytes, &r.Video2KAttempts, &video2KAt)
 	r.CreatedAt, r.UpdatedAt, r.VideoAt = time.Unix(created, 0), time.Unix(updated, 0), time.Unix(videoAt, 0)
+	r.Video2KAt = time.Unix(video2KAt, 0)
 	return r, err
 }
 
@@ -129,6 +175,12 @@ func (s *Store) RecordingsOf(boardID string) ([]Recording, error) {
 // closed or the network lost, and somebody must finish them.
 func (s *Store) IdleRecordings(before time.Time) ([]Recording, error) {
 	return s.listRecordings("SELECT "+recordingCols+" FROM recordings WHERE finished = 0 AND updated_at < ? ORDER BY created_at", before.Unix())
+}
+
+// UnfinishedRecordings counts the recordings of a user that are still being uploaded.
+func (s *Store) UnfinishedRecordings(userID int64) (n int, err error) {
+	err = s.db.QueryRow("SELECT COUNT(*) FROM recordings WHERE user_id = ? AND finished = 0", userID).Scan(&n)
+	return n, err
 }
 
 func (s *Store) listRecordings(query string, args ...any) ([]Recording, error) {
@@ -181,46 +233,74 @@ func (s *Store) QueueVideo(id string) error {
 	return err
 }
 
-// ClaimVideo hands the oldest queued recording to a renderer; ok is false when none waits.
-func (s *Store) ClaimVideo(now time.Time) (rec Recording, ok bool, err error) {
-	rec, err = scanRecording(s.db.QueryRow(`UPDATE recordings SET video_state = ?, video_attempts = video_attempts + 1, video_progress = 0, video_at = ?
-		WHERE id = (SELECT id FROM recordings WHERE video_state = ? ORDER BY created_at, id LIMIT 1)
-		RETURNING `+recordingCols, VideoRendering, now.Unix(), VideoQueued))
-	if errors.Is(err, sql.ErrNoRows) {
-		return Recording{}, false, nil
+// QueueVideo2K puts the 2K video of a finished recording in its queue (R-142); one that failed is
+// tried afresh, one queued, rendering or ready is left alone. ErrNotFound for a recording that is
+// missing or not finished.
+func (s *Store) QueueVideo2K(id string) error {
+	var finished bool
+	if err := s.db.QueryRow("SELECT finished FROM recordings WHERE id = ?", id).Scan(&finished); err != nil {
+		return notFound(err)
 	}
-	return rec, err == nil, err
+	if !finished {
+		return ErrNotFound
+	}
+	_, err := s.db.Exec(`UPDATE recordings SET video2k_state = ?, video2k_attempts = 0, video2k_progress = 0
+		WHERE id = ? AND video2k_state IN (?, ?)`, VideoQueued, id, VideoNone, VideoFailed)
+	return err
 }
 
-// NoteVideoProgress records how far (percent) the renderer is, and that it is alive.
-func (s *Store) NoteVideoProgress(id string, percent int, now time.Time) error {
+// ClaimVideo hands the oldest queued video to a renderer, the default ones before the 2K ones,
+// and says which it is; ok is false when none waits.
+func (s *Store) ClaimVideo(now time.Time) (rec Recording, q Quality, ok bool, err error) {
+	for _, q := range Qualities {
+		state, attempts, progress, at := videoColumn(q, "state"), videoColumn(q, "attempts"), videoColumn(q, "progress"), videoColumn(q, "at")
+		rec, err = scanRecording(s.db.QueryRow(`UPDATE recordings SET `+state+` = ?, `+attempts+` = `+attempts+` + 1, `+progress+` = 0, `+at+` = ?
+			WHERE id = (SELECT id FROM recordings WHERE `+state+` = ? ORDER BY created_at, id LIMIT 1)
+			RETURNING `+recordingCols, VideoRendering, now.Unix(), VideoQueued))
+		if !errors.Is(err, sql.ErrNoRows) {
+			return rec, q, err == nil, err
+		}
+	}
+	return Recording{}, QualityDefault, false, nil
+}
+
+// NoteVideoProgress records how far (percent) the renderer is with a video, and that it is alive.
+func (s *Store) NoteVideoProgress(id string, q Quality, percent int, now time.Time) error {
 	percent = min(max(percent, 0), 100)
-	return s.mustAffect(s.db.Exec("UPDATE recordings SET video_progress = ?, video_at = ? WHERE id = ? AND video_state = ?",
+	return s.mustAffect(s.db.Exec("UPDATE recordings SET "+videoColumn(q, "progress")+" = ?, "+videoColumn(q, "at")+" = ? WHERE id = ? AND "+videoColumn(q, "state")+" = ?",
 		percent, now.Unix(), id, VideoRendering))
 }
 
-// FinishVideo marks the video as ready, with its size.
-func (s *Store) FinishVideo(id string, bytes int64) error {
-	return s.mustAffect(s.db.Exec("UPDATE recordings SET video_state = ?, video_progress = 100, video_bytes = ? WHERE id = ? AND video_state = ?",
+// FinishVideo marks a video as ready, with its size.
+func (s *Store) FinishVideo(id string, q Quality, bytes int64) error {
+	state := videoColumn(q, "state")
+	return s.mustAffect(s.db.Exec("UPDATE recordings SET "+state+" = ?, "+videoColumn(q, "progress")+" = 100, "+videoColumn(q, "bytes")+" = ? WHERE id = ? AND "+state+" = ?",
 		VideoReady, bytes, id, VideoRendering))
 }
 
-// FailVideo returns the recording to the queue, or marks it failed when the renderer already
-// took it maxAttempts times.
-func (s *Store) FailVideo(id string, maxAttempts int) error {
-	return s.mustAffect(s.db.Exec(`UPDATE recordings SET video_state = CASE WHEN video_attempts >= ? THEN ? ELSE ? END
-		WHERE id = ? AND video_state = ?`, maxAttempts, VideoFailed, VideoQueued, id, VideoRendering))
+// FailVideo returns a video to the queue, or marks it failed when the renderer already took it
+// maxAttempts times.
+func (s *Store) FailVideo(id string, q Quality, maxAttempts int) error {
+	state := videoColumn(q, "state")
+	return s.mustAffect(s.db.Exec(`UPDATE recordings SET `+state+` = CASE WHEN `+videoColumn(q, "attempts")+` >= ? THEN ? ELSE ? END
+		WHERE id = ? AND `+state+` = ?`, maxAttempts, VideoFailed, VideoQueued, id, VideoRendering))
 }
 
 // RequeueStaleVideos treats the renderings nothing was heard of since `before` as failed (the
 // renderer died); it returns how many there were.
 func (s *Store) RequeueStaleVideos(before time.Time, maxAttempts int) (int64, error) {
-	res, err := s.db.Exec(`UPDATE recordings SET video_state = CASE WHEN video_attempts >= ? THEN ? ELSE ? END
-		WHERE video_state = ? AND video_at < ?`, maxAttempts, VideoFailed, VideoQueued, VideoRendering, before.Unix())
-	if err != nil {
-		return 0, err
+	var total int64
+	for _, q := range Qualities {
+		state := videoColumn(q, "state")
+		res, err := s.db.Exec(`UPDATE recordings SET `+state+` = CASE WHEN `+videoColumn(q, "attempts")+` >= ? THEN ? ELSE ? END
+			WHERE `+state+` = ? AND `+videoColumn(q, "at")+` < ?`, maxAttempts, VideoFailed, VideoQueued, VideoRendering, before.Unix())
+		if err != nil {
+			return total, err
+		}
+		n, _ := res.RowsAffected()
+		total += n
 	}
-	return res.RowsAffected()
+	return total, nil
 }
 
 // QueueMissingVideos queues every finished recording that has no video yet (for the recordings

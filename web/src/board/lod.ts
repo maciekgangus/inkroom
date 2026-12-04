@@ -35,35 +35,56 @@ export function decimate<T extends number[]>(
 ): T[] {
 	const n = points.length;
 	if (tolerance <= 0 || n <= 2) return points;
+	// Squared distances throughout (no square roots, no Math.hypot) and a stack of plain numbers:
+	// the same points stay, several times faster (it was the most of a far view's first paint).
+	const tol2 = tolerance * tolerance;
+	const half = size * 0.5;
 	const keep = new Uint8Array(n);
 	keep[0] = keep[n - 1] = 1;
-	const stack: [number, number][] = [[0, n - 1]];
-	while (stack.length) {
-		const [a, b] = stack.pop() as [number, number];
+	const stack = new Int32Array(2 * n);
+	let top = 0;
+	stack[top++] = 0;
+	stack[top++] = n - 1;
+	while (top) {
+		const b = stack[--top];
+		const a = stack[--top];
 		if (b - a < 2) continue;
-		const [ax, ay, ap = 0] = points[a];
-		const dx = points[b][0] - ax;
-		const dy = points[b][1] - ay;
-		const dp = (points[b][2] ?? 0) - ap;
+		const pa = points[a];
+		const pb = points[b];
+		const ax = pa[0];
+		const ay = pa[1];
+		const ap = pa[2] ?? 0;
+		const dx = pb[0] - ax;
+		const dy = pb[1] - ay;
+		const dp = (pb[2] ?? 0) - ap;
 		const len2 = dx * dx + dy * dy;
 		let worst = -1;
 		let at = -1;
 		for (let i = a + 1; i < b; i++) {
 			const p = points[i];
-			const t = len2
-				? Math.max(0, Math.min(1, ((p[0] - ax) * dx + (p[1] - ay) * dy) / len2))
-				: 0;
-			const off = Math.hypot(p[0] - (ax + t * dx), p[1] - (ay + t * dy));
-			const width = Math.abs((p[2] ?? 0) - (ap + t * dp)) * size * 0.5;
-			const e = Math.max(off, width);
+			const px = p[0] - ax;
+			const py = p[1] - ay;
+			let t = len2 ? (px * dx + py * dy) / len2 : 0;
+			if (t < 0) t = 0;
+			else if (t > 1) t = 1;
+			const ox = px - t * dx;
+			const oy = py - t * dy;
+			let e = ox * ox + oy * oy;
+			if (half) {
+				const w = ((p[2] ?? 0) - (ap + t * dp)) * half;
+				if (w * w > e) e = w * w;
+			}
 			if (e > worst) {
 				worst = e;
 				at = i;
 			}
 		}
-		if (worst > tolerance) {
+		if (worst > tol2) {
 			keep[at] = 1;
-			stack.push([a, at], [at, b]);
+			stack[top++] = a;
+			stack[top++] = at;
+			stack[top++] = at;
+			stack[top++] = b;
 		}
 	}
 	const out: T[] = [];

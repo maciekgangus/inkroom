@@ -38,7 +38,7 @@ test("the menu of a stroke is narrow and a graph's is wide; no row wraps; the op
 	expect(Math.abs(stroke - Math.min(320, vw - 24))).toBeLessThanOrEqual(1);
 	const tops = await page
 		.locator(
-			".properties [aria-label^='prop size '], .properties [aria-label^='prop dash ']",
+			".properties button[aria-label^='prop size '], .properties button[aria-label^='prop dash ']",
 		)
 		.evaluateAll((els) =>
 			els.map((e) => Math.round(e.getBoundingClientRect().top)),

@@ -14,7 +14,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/maciekgangus/inkroom/server/internal/calc"
 	"github.com/maciekgangus/inkroom/server/internal/logx"
+	"github.com/maciekgangus/inkroom/server/internal/mail"
 	"github.com/maciekgangus/inkroom/server/internal/metrics"
 	"github.com/maciekgangus/inkroom/server/internal/recstore"
 	"github.com/maciekgangus/inkroom/server/internal/store"
@@ -69,6 +71,16 @@ func main() {
 	if !a.auth.GoogleEnabled() {
 		slog.Warn("GOOGLE_CLIENT_ID or GOOGLE_CLIENT_SECRET is not set: signing in with Google is off")
 	}
+	mailer, err := mail.FromEnv(os.Getenv)
+	if err != nil {
+		fatal("lesson e-mail settings", err)
+	}
+	a.configureMailer(mailer, os.Getenv("PUBLIC_URL"))
+	if _, off := mailer.(mail.Noop); off {
+		slog.Warn("RESEND_API_KEY is not set: lesson notification e-mails are off")
+	} else if os.Getenv("PUBLIC_URL") == "" {
+		slog.Warn("PUBLIC_URL is not set: lesson e-mails go out without links")
+	}
 	a.configureVersion(serverVersion(os.Getenv("APP_VERSION"), buildVersion))
 	a.configureLegal(os.Getenv("OPERATOR_NAME"), os.Getenv("CONTACT_EMAIL"))
 	a.configureAdmin(os.Getenv("CF_ACCESS_TEAM_DOMAIN"), os.Getenv("CF_ACCESS_AUD"))
@@ -83,19 +95,33 @@ func main() {
 			slog.Warn("ADMIN_DEV_OPEN: the admin page is open to direct requests (development only)")
 		}
 	}
+	limitsFromEnv(os.Getenv)
 	if v := os.Getenv("IMAGE_UPLOADS_PER_IP"); v != "" {
 		a.imageIPLimit = newRateLimiter(time.Now, imageUploadLimit(v), imageUploadWindow, clientLimiterKeys)
+	}
+	a.ai.SetURL(getenv("SEGMENTSVC_URL", defaultSegmentsvcURL))
+	aiCfg := aiConfigFromEnv(os.Getenv)
+	a.configureAI(providerFromEnv(os.Getenv, aiCfg), aiCfg)
+	a.configureBetterAI(betterFromEnv(os.Getenv, aiCfg))
+	if a.chat.model == nil {
+		slog.Warn("AI_API_KEY is not set: the AI chat is off")
+	}
+	if sock := os.Getenv("CALC_SOCKET"); sock != "" {
+		a.configureCalc(calc.New(sock))
+	} else if a.chat.model != nil {
+		slog.Warn("CALC_SOCKET is not set: the AI chat calculates without Python")
 	}
 	seedDevUser(a)
 	a.auth.TrustProxyHeaders = os.Getenv("TRUST_PROXY_HEADERS") == "1"
 	if !a.auth.TrustProxyHeaders {
 		slog.Warn("TRUST_PROXY_HEADERS is not set: proxy headers (CF-Connecting-IP, X-Forwarded-Proto) are not trusted; set it when running behind the Cloudflare tunnel")
 	}
-	srv := &http.Server{Addr: listenAddr(), Handler: a.Handler()}
+	srv := newHTTPServer(listenAddr(), a.Handler())
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	go a.runRecordingSweeper(ctx)
+	go a.runReminders(ctx)
 	metricsSrv := startMetrics()
 	renderSrv := startRenderPort(a)
 	go func() {
@@ -177,6 +203,13 @@ func startMetrics() *http.Server {
 		}
 	}()
 	return srv
+}
+
+// newHTTPServer is the public server. It limits how long a client may take to send its headers and
+// how long an idle keep-alive connection stays (slowloris, security audit 2026-12). There is no
+// ReadTimeout or WriteTimeout on purpose: they would cut off uploads, recordings and WebSockets.
+func newHTTPServer(addr string, h http.Handler) *http.Server {
+	return &http.Server{Addr: addr, Handler: h, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 2 * time.Minute}
 }
 
 // startRenderPort serves the job port of the renderer (R-115) on RENDER_ADDR (default

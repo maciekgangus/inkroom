@@ -108,6 +108,31 @@ describe("BoardTitle (R-045)", () => {
 		expect(onRename).not.toHaveBeenCalled();
 	});
 
+	test("Enter during IME composition does not save or close", async () => {
+		mount();
+		open();
+		type("Fizyka");
+		act(() => {
+			input()?.dispatchEvent(
+				new KeyboardEvent("keydown", {
+					key: "Enter",
+					isComposing: true,
+					bubbles: true,
+				}),
+			);
+			input()?.dispatchEvent(
+				new KeyboardEvent("keydown", {
+					key: "Enter",
+					keyCode: 229,
+					bubbles: true,
+				}),
+			);
+		});
+		await flush();
+		expect(onRename).not.toHaveBeenCalled();
+		expect(input()).not.toBeNull();
+	});
+
 	test("when saving fails the old name comes back and the owner is told", async () => {
 		onRename = vi.fn(async () => {
 			throw new Error("boom");

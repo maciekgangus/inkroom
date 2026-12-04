@@ -7,6 +7,7 @@ type Tool = Settings["tool"];
 const DEFAULT_KEYS: Partial<Record<Tool, string>> = {
 	select: "KeyQ",
 	pen: "KeyF",
+	highlighter: "KeyH",
 	text: "KeyT",
 	pan: "KeyM",
 	eraser: "KeyE",
@@ -14,12 +15,14 @@ const DEFAULT_KEYS: Partial<Record<Tool, string>> = {
 	shape: "KeyK",
 	laser: "KeyP",
 	plane: "KeyU",
+	space: "KeyB",
 };
 
 /** The tools that have a key, in the order they are listed, with the name shown. */
 export const KEYED_TOOLS: { tool: Tool; name: string }[] = [
 	{ tool: "select", name: "Zaznacz" },
 	{ tool: "pen", name: "Pióro" },
+	{ tool: "highlighter", name: "Zakreślacz" },
 	{ tool: "text", name: "Tekst" },
 	{ tool: "pan", name: "Łapka" },
 	{ tool: "eraser", name: "Gumka" },
@@ -27,6 +30,7 @@ export const KEYED_TOOLS: { tool: Tool; name: string }[] = [
 	{ tool: "shape", name: "Kształty" },
 	{ tool: "laser", name: "Wskaźnik" },
 	{ tool: "plane", name: "Układ współrzędnych" },
+	{ tool: "space", name: "Przestrzeń 3D" },
 ];
 
 /** Keys that already do something else on the board or in the browser: no tool can have them. */
@@ -157,10 +161,12 @@ export function resetShortcuts(memoryOnly = false): void {
 /** The tools that start a new drawing: choosing one lets go of what was selected. */
 export const dropsSelection = (tool: Tool): boolean =>
 	tool === "pen" ||
+	tool === "highlighter" ||
 	tool === "line" ||
 	tool === "shape" ||
 	tool === "text" ||
-	tool === "plane";
+	tool === "plane" ||
+	tool === "space";
 
 /** Switches the tool. */
 export function selectTool(settings: Settings, tool: Tool): void {
@@ -203,4 +209,19 @@ export function colorForKey(
 	const m = /^Digit([1-4])$/.exec(e.code);
 	if (!m) return null;
 	return [...quick, extra][Number(m[1]) - 1] ?? null;
+}
+
+/**
+ * Whether a key press means undo or redo on the board (R-008, R-030):
+ * Ctrl/Cmd+Z undoes; Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y redo.
+ * Ignored when Alt is held (AltGr on European keyboards sends Ctrl+Alt).
+ */
+export function historyAction(e: KeyboardEvent): "undo" | "redo" | null {
+	if (!(e.ctrlKey || e.metaKey) || e.altKey) return null;
+	const k = e.key.toLowerCase();
+	if (k === "z" || (!/^[a-z]$/.test(k) && e.code === "KeyZ"))
+		return e.shiftKey ? "redo" : "undo";
+	if ((k === "y" || (!/^[a-z]$/.test(k) && e.code === "KeyY")) && !e.shiftKey)
+		return "redo";
+	return null;
 }

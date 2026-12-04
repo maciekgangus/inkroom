@@ -23,6 +23,26 @@ const (
 	maxBodyBytes     = 4 << 10
 )
 
+// maxBoardsPerAccount caps the boards one account owns (each may hold store.MaxBoardBytes). A
+// variable so tests can lower it.
+var maxBoardsPerAccount = 500
+
+const boardCapMessage = "Masz już maksymalną liczbę tablic, usuń niepotrzebne"
+
+// boardCapReached answers 409 and reports true when the account owns as many boards as allowed.
+func (a *app) boardCapReached(w http.ResponseWriter, ownerID int64) bool {
+	n, err := a.st.CountBoardsOwnedBy(ownerID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Błąd serwera")
+		return true
+	}
+	if n >= maxBoardsPerAccount {
+		writeError(w, http.StatusConflict, boardCapMessage)
+		return true
+	}
+	return false
+}
+
 type boardJSON struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
@@ -81,8 +101,7 @@ func readName(w http.ResponseWriter, r *http.Request, allowEmpty bool) (string, 
 	var body struct {
 		Name string `json:"name"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes)).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "Nieprawidłowe żądanie")
+	if !readBody(w, r, &body) {
 		return "", false
 	}
 	name := strings.TrimSpace(body.Name)
@@ -109,8 +128,7 @@ func (a *app) createBoard(w http.ResponseWriter, r *http.Request) {
 		Name     string `json:"name"`
 		FolderID string `json:"folderId"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes)).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "Nieprawidłowe żądanie")
+	if !readBody(w, r, &body) {
 		return
 	}
 	name := strings.TrimSpace(body.Name)
@@ -132,6 +150,9 @@ func (a *app) createBoard(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "Nie ma takiego folderu")
 			return
 		}
+	}
+	if a.boardCapReached(w, u.ID) {
+		return
 	}
 	b, err := a.st.CreateBoard(newBoardID(), u.ID, name)
 	if err != nil {
@@ -323,6 +344,9 @@ func (a *app) copyBoard(w http.ResponseWriter, r *http.Request) {
 
 // copyTo copies a board for the given owner and answers with the new board's id and name.
 func (a *app) copyTo(w http.ResponseWriter, b store.Board, ownerID int64) {
+	if a.boardCapReached(w, ownerID) {
+		return
+	}
 	a.hub.Flush() // what people drew a moment ago may not be in the database yet
 	cp, err := a.st.CopyBoard(b.ID, newBoardID(), ownerID, copyName(b.Name), newBoardID)
 	if err != nil {
@@ -389,12 +413,8 @@ func (a *app) boardPreviewPicture(w http.ResponseWriter, r *http.Request) {
 	}
 	tag := previewTag(b)
 	png, err := a.st.Preview(b.ID, tag)
-	if errors.Is(err, store.ErrNotFound) {
-		writeError(w, http.StatusNotFound, "Brak podglądu")
-		return
-	}
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Błąd serwera")
+		storeFail(w, err, "Brak podglądu")
 		return
 	}
 	if notModified(w, r, tag) {
@@ -440,8 +460,9 @@ func (a *app) setBoardPreviewPicture(w http.ResponseWriter, r *http.Request) {
 // forgetBoard takes a board off the caller's list of boards they were invited to (R-051). The
 // board stays as it is, and opening its link again lists it again.
 func (a *app) forgetBoard(w http.ResponseWriter, r *http.Request) {
-	u, ok := a.accountUser(w, r)
+	u, ok := a.auth.User(r) // DELETE has no body, so no JSON check
 	if !ok {
+		writeError(w, http.StatusUnauthorized, "Nie jesteś zalogowany")
 		return
 	}
 	if err := a.st.RemoveVisit(u.ID, r.PathValue("id")); err != nil {
@@ -453,8 +474,8 @@ func (a *app) forgetBoard(w http.ResponseWriter, r *http.Request) {
 
 // Limits of a saved view: the zoom the board allows and a generous reach for the position.
 const (
-	minViewScale = 0.1
-	maxViewScale = 5
+	minViewScale = 0.05
+	maxViewScale = 10
 	maxViewReach = 1e7
 )
 
@@ -503,8 +524,7 @@ func (a *app) setView(w http.ResponseWriter, r *http.Request) {
 		Y     float64 `json:"y"`
 		Scale float64 `json:"scale"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes)).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "Nieprawidłowe żądanie")
+	if !readBody(w, r, &body) {
 		return
 	}
 	v = store.View{X: body.X, Y: body.Y, Scale: body.Scale}

@@ -137,4 +137,32 @@ describe("EditableName (R-113)", () => {
 		act(() => edit().click());
 		expect(input()?.maxLength).toBe(100);
 	});
+
+	test("Enter during IME composition does not save or close", async () => {
+		const onSave = vi.fn();
+		act(() =>
+			render(<EditableName name="Lekcja 1" editable onSave={onSave} />, root),
+		);
+		act(() => edit().click());
+		type("Nowa");
+		act(() => {
+			input()?.dispatchEvent(
+				new KeyboardEvent("keydown", {
+					key: "Enter",
+					isComposing: true,
+					bubbles: true,
+				}),
+			);
+			input()?.dispatchEvent(
+				new KeyboardEvent("keydown", {
+					key: "Enter",
+					keyCode: 229,
+					bubbles: true,
+				}),
+			);
+		});
+		await flush();
+		expect(onSave).not.toHaveBeenCalled();
+		expect(input()).not.toBeNull();
+	});
 });

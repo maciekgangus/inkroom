@@ -1,6 +1,8 @@
 import { intersects, strokeBounds } from "./bounds";
 import type { PlaneFn } from "./functions";
 import { packStroke, pointCount } from "./points";
+import type { SpaceCam, SpaceSolid } from "./space";
+import type { Con } from "./space-cons";
 import { cellSpan, SpatialIndex } from "./spatial-index";
 import type { Rect } from "./viewport";
 /** A point of a stroke: x, y and pen pressure (0..1). */
@@ -45,6 +47,7 @@ export type ElementKind =
 	| "parabola"
 	| "axes"
 	| "plane"
+	| "space"
 	| "text"
 	| "image";
 
@@ -94,8 +97,31 @@ export interface Stroke {
 	pi?: boolean;
 	/** For a coordinate plane (R-092): the function graphs on it, each a formula with coefficients. */
 	fns?: PlaneFn[];
+	/** For a coordinate plane (R-126): the point of the plane in the middle of its sheet; missing means (0, 0). */
+	view?: [number, number];
+	/**
+	 * For a 3D sheet (R-132, ADR 0036): how it is looked at. Shared by everyone, changed with
+	 * `Board.setView`, never an undo step.
+	 */
+	cam?: SpaceCam;
+	/** For a 3D sheet: its solids (one for now). */
+	solids?: SpaceSolid[];
+	/** For a 3D sheet: false hides the names of the vertices; missing means shown. */
+	labels?: boolean;
+	/** For a 3D sheet: false leaves out the hidden edges; missing means drawn dashed. */
+	hidden?: boolean;
+	/** For a 3D sheet: false leaves the faces unpainted; missing means tinted. */
+	faces?: boolean;
+	/** For a 3D sheet (R-133, ADR 0038): the constructions on its solid, as references to it. */
+	cons?: Con[];
 	/** Width of a text area in board units: the text wraps to it (R-044); missing for a text at a point. */
 	width?: number;
+	/** The task the element belongs to (R-150, ADR 0051); missing when it is in none. */
+	task?: string;
+	/** Part of its task's prompt (the question), not of the work on it. */
+	prompt?: boolean;
+	/** The card its task lies on (R-152), as `colour.pattern`. */
+	card?: string;
 	id: string;
 	authorId: string;
 	color: string;
@@ -352,6 +378,47 @@ export class Board {
 		return true;
 	}
 
+	/**
+	 * Changes how a 3D sheet is looked at (R-132): sent like any change, but no undo step, like
+	 * moving the view of the board (ADR 0036). Returns false if the sheet is gone.
+	 */
+	setView(id: string, cam: SpaceCam): boolean {
+		const old = this.byId.get(id);
+		if (!old) return false;
+		const next = { ...old, cam };
+		this.replace(next);
+		this.onOp?.({ t: "update", stroke: next });
+		return true;
+	}
+
+	/**
+	 * Sends a version of an element to the others without changing it here or recording it: a 3D
+	 * solid's shape being dragged (R-134, ADR 0039), shown here on the live layer. The change that
+	 * stays follows with `updateElement`. Returns false if the element is gone.
+	 */
+	sendLive(next: Stroke): boolean {
+		if (!this.byId.has(next.id)) return false;
+		this.onOp?.({ t: "update", stroke: next });
+		return true;
+	}
+
+	/**
+	 * Ends a drag sent with `sendLive`: one change, one undo step, from `before` (the element when
+	 * the drag began) to `after`. The server sends our live versions back to us too, so what stands
+	 * here now may be one of them; undoing must go back to the start (ADR 0039).
+	 */
+	endLive(authorId: string, before: Stroke, after: Stroke): boolean {
+		if (!this.byId.has(after.id)) return false;
+		this.replace(after);
+		this.record(authorId, {
+			type: "update",
+			stroke: after,
+			changes: [{ before, after }],
+		});
+		this.onOp?.({ t: "update", stroke: after });
+		return true;
+	}
+
 	/** Undoes `authorId`'s last action. Returns false if there is none. */
 	undo(authorId: string): boolean {
 		const h = this.history(authorId);
@@ -403,7 +470,7 @@ export class Board {
 	/** Replaces all strokes (server snapshot). */
 	setStrokes(strokes: Stroke[]): void {
 		for (const s of strokes) packStroke(s);
-		this.strokes = [...strokes].sort(byOrder);
+		this.strokes = strokes.toSorted(byOrder);
 		this.byId = new Map(this.strokes.map((s) => [s.id, s]));
 		this.index.clear();
 		for (const s of this.strokes) this.index.add(s);
@@ -494,7 +561,10 @@ export class Board {
 	): void {
 		if (what === "revert" || what === "reapply") {
 			for (const c of action.changes ?? []) {
-				const version = what === "revert" ? c.before : c.after;
+				let version = what === "revert" ? c.before : c.after;
+				// How a 3D sheet is looked at is not undone with its other changes (ADR 0036).
+				const cam = this.byId.get(version.id)?.cam;
+				if (cam && version.cam) version = { ...version, cam };
 				this.replace(version);
 				this.onOp?.({ t: "update", stroke: version });
 			}

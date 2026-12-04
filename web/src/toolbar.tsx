@@ -14,6 +14,8 @@ import { toolKey } from "./shortcuts";
 import { StrokeControls } from "./stroke-controls";
 import { displayColor, useTheme } from "./theme";
 import {
+	HIGHLIGHTER_MORE_COLORS,
+	HIGHLIGHTER_QUICK_COLORS,
 	rememberColor,
 	rememberLineStyle,
 	rememberOpacity,
@@ -41,6 +43,18 @@ export const MORE_COLORS = [
 	"#ff7043",
 ];
 export { SIZES } from "./stroke-controls";
+export { HIGHLIGHTER_MORE_COLORS, HIGHLIGHTER_QUICK_COLORS };
+
+export type PenTool = "pen" | "highlighter" | "laser";
+
+export const PEN_TOOLS: { tool: PenTool; label: string }[] = [
+	{ tool: "pen", label: "Pióro" },
+	{ tool: "highlighter", label: "Zakreślacz" },
+	{ tool: "laser", label: "Wskaźnik" },
+];
+
+const isPenTool = (t: Settings["tool"]): t is PenTool =>
+	t === "pen" || t === "highlighter" || t === "laser";
 
 interface Props {
 	settings: Settings;
@@ -57,22 +71,24 @@ interface Props {
 const TOOLS: { tool: Settings["tool"]; label: string }[] = [
 	{ tool: "select", label: "Zaznacz" },
 	{ tool: "pen", label: "Pióro" },
+	{ tool: "eraser", label: "Gumka" },
+	{ tool: "pan", label: "Ręka" },
 	{ tool: "line", label: "Linia" },
 	{ tool: "shape", label: "Kształty" },
 	{ tool: "plane", label: "Układ współrzędnych" },
+	{ tool: "space", label: "Przestrzeń 3D" },
 	{ tool: "text", label: "Tekst" },
-	{ tool: "eraser", label: "Gumka" },
-	{ tool: "pan", label: "Ręka" },
-	{ tool: "laser", label: "Wskaźnik" },
 ];
 
 /** Tools that draw something in the chosen colour. */
 const colourTools: Settings["tool"][] = [
 	"pen",
+	"highlighter",
 	"line",
 	"shape",
 	"text",
 	"plane",
+	"space",
 ];
 
 /** Tool palette: tools, color, size, undo/redo. Mutates `settings` in place. */
@@ -132,6 +148,21 @@ export function Toolbar({
 			setPaletteOpen(false),
 		);
 	}, [paletteOpen]);
+	const [penOpen, setPenOpen] = useState(false);
+	const lastPenRef = useRef<PenTool>(
+		isPenTool(settings.tool) ? settings.tool : "pen",
+	);
+	if (isPenTool(settings.tool)) lastPenRef.current = settings.tool;
+	const activePen = lastPenRef.current;
+	const penListOpen = penOpen && isPenTool(settings.tool);
+	useEffect(() => {
+		if (!isPenTool(settings.tool) && penOpen) setPenOpen(false);
+	}, [settings.tool, penOpen]);
+	useEffect(() => {
+		if (!penListOpen) return;
+		return closeOnDismiss(".pen-wrap", () => setPenOpen(false));
+	}, [penListOpen]);
+
 	const [shapesOpen, setShapesOpen] = useState(false);
 	// The list belongs to the shape tool: leaving it closes the list.
 	const listOpen = shapesOpen && settings.tool === "shape";
@@ -142,25 +173,34 @@ export function Toolbar({
 	const theme = useTheme();
 	const on = (active: boolean) => (active ? "active" : "");
 	const drawing = colourTools.includes(settings.tool);
-	const custom = !QUICK_COLORS.includes(settings.color);
-	// Picking a colour while erasing or panning goes back to the pen; shapes and text stay.
+	const isHighlighter = settings.tool === "highlighter";
+	const quickColors = isHighlighter ? HIGHLIGHTER_QUICK_COLORS : QUICK_COLORS;
+	const moreColors = isHighlighter
+		? HIGHLIGHTER_MORE_COLORS
+		: [...COLORS.slice(3), ...MORE_COLORS];
+	const allColors = isHighlighter
+		? [...HIGHLIGHTER_QUICK_COLORS, ...HIGHLIGHTER_MORE_COLORS]
+		: [...COLORS, ...MORE_COLORS];
+	const extraKind = isHighlighter ? "highlighter" : "pen";
+	const custom = !quickColors.includes(settings.color);
+	// Picking a colour while erasing or panning goes back to the pen; highlighter, shapes and text stay.
 	const pick = (color: string) => {
-		// A colour from beyond the quick ones is kept in the fourth slot (R-079).
-		if (!QUICK_COLORS.includes(color)) setExtraColor(color);
+		// A colour from beyond the quick ones is kept in the fourth slot (R-079, R-131).
+		if (!quickColors.includes(color)) setExtraColor(color, extraKind);
 		set({
 			color,
 			tool: colourTools.includes(settings.tool) ? settings.tool : "pen",
 		});
 	};
-	const extra = custom ? settings.color : getExtraColor();
+	const extra = custom ? settings.color : getExtraColor(extraKind);
 	const swatch = (c: string, after?: () => void) => (
 		<button
 			type="button"
 			key={c}
 			aria-label={`color ${c}`}
 			title={
-				QUICK_COLORS.includes(c)
-					? `Kolor ${QUICK_COLORS.indexOf(c) + 1} (klawisz ${QUICK_COLORS.indexOf(c) + 1})`
+				quickColors.includes(c)
+					? `Kolor ${quickColors.indexOf(c) + 1} (klawisz ${quickColors.indexOf(c) + 1})`
 					: undefined
 			}
 			aria-pressed={drawing && settings.color === c}
@@ -182,7 +222,7 @@ export function Toolbar({
 		<CustomColor
 			label="custom color"
 			current={settings.color}
-			own={![...COLORS, ...MORE_COLORS].includes(settings.color)}
+			own={!allColors.includes(settings.color)}
 			display={(c) => displayColor(c, theme)}
 			open={picking}
 			onToggle={() => setPicking(!picking)}
@@ -195,6 +235,65 @@ export function Toolbar({
 		<div class={`toolbar ${layout === "rail" ? "rail" : ""}`}>
 			<div class="group">
 				{TOOLS.map(({ tool, label }) => {
+					if (tool === "pen") {
+						const penActive = isPenTool(settings.tool);
+						const penMeta =
+							PEN_TOOLS.find((p) => p.tool === activePen) ?? PEN_TOOLS[0];
+						const penKey = toolKey(activePen);
+						return (
+							<div class="pen-wrap" key="pen">
+								<button
+									type="button"
+									aria-label={activePen}
+									aria-pressed={penActive}
+									aria-expanded={penListOpen}
+									aria-haspopup="menu"
+									title={
+										penKey
+											? `${penMeta.label} (${penKey.label})`
+											: penMeta.label
+									}
+									class={`${on(penActive)} has-list`}
+									onClick={() => {
+										setShapesOpen(false);
+										if (isPenTool(settings.tool)) {
+											setPenOpen((o) => !o);
+											return;
+										}
+										setPenOpen(false);
+										set({ tool: lastPenRef.current });
+									}}
+								>
+									<Icon name={activePen} />
+								</button>
+								{penListOpen && (
+									<div class="pen-list" role="menu">
+										{PEN_TOOLS.map((p) => {
+											const k = toolKey(p.tool);
+											return (
+												<button
+													type="button"
+													role="menuitem"
+													key={p.tool}
+													aria-label={`pen mode ${p.tool}`}
+													title={k ? `${p.label} (${k.label})` : p.label}
+													class={on(settings.tool === p.tool)}
+													onClick={() => {
+														setPenOpen(false);
+														set({ tool: p.tool });
+													}}
+												>
+													<Icon name={p.tool} />
+													<span>{p.label}</span>
+													{k && <span class="menu-key">{k.label}</span>}
+												</button>
+											);
+										})}
+									</div>
+								)}
+							</div>
+						);
+					}
 					const isShapeTool = tool === "shape";
 					const current =
 						SHAPES.find((s) => s.kind === (settings.shape ?? "rect")) ??
@@ -211,6 +310,7 @@ export function Toolbar({
 							}
 							class={`${on(settings.tool === tool)}${isShapeTool ? " has-list" : ""}`}
 							onClick={() => {
+								setPenOpen(false);
 								// The shape button opens its list when the tool is already on.
 								if (isShapeTool && settings.tool === "shape") {
 									setShapesOpen(!shapesOpen);
@@ -287,7 +387,7 @@ export function Toolbar({
 							<div class="settings-list">
 								<span class="settings-title">Kolor</span>
 								<div class="settings-colors">
-									{[...COLORS, ...MORE_COLORS].map((c) =>
+									{allColors.map((c) =>
 										swatch(c, () => setSettingsOpen(false)),
 									)}
 									{customColor}
@@ -301,7 +401,7 @@ export function Toolbar({
 			) : (
 				<>
 					<div class={`group${hasSelection ? " dimmed" : ""}`}>
-						{QUICK_COLORS.map((c) => swatch(c, () => setPaletteOpen(false)))}
+						{quickColors.map((c) => swatch(c, () => setPaletteOpen(false)))}
 						<div class="flyout-wrap palette-wrap">
 							<button
 								type="button"
@@ -330,7 +430,7 @@ export function Toolbar({
 							</button>
 							{paletteOpen && (
 								<div class="palette" ref={paletteRef}>
-									{[...COLORS.slice(3), ...MORE_COLORS].map((c) =>
+									{moreColors.map((c) =>
 										swatch(c, () => setPaletteOpen(false)),
 									)}
 									<span class="palette-rule" aria-hidden="true" />
@@ -346,10 +446,20 @@ export function Toolbar({
 			)}
 			{images && <ImageControls {...images} />}
 			<div class="group">
-				<button type="button" aria-label="undo" title="Cofnij" onClick={onUndo}>
+				<button
+					type="button"
+					aria-label="undo"
+					title="Cofnij (Ctrl+Z)"
+					onClick={onUndo}
+				>
 					<Icon name="undo" />
 				</button>
-				<button type="button" aria-label="redo" title="Ponów" onClick={onRedo}>
+				<button
+					type="button"
+					aria-label="redo"
+					title="Ponów (Ctrl+Y / Ctrl+Shift+Z)"
+					onClick={onRedo}
+				>
 					<Icon name="redo" />
 				</button>
 			</div>

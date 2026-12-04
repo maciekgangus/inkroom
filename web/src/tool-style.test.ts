@@ -2,6 +2,10 @@ import { beforeEach, describe, expect, test } from "vitest";
 import type { Settings } from "./board/controller";
 import {
 	colorFor,
+	HIGHLIGHTER_DEFAULT_OPACITY,
+	HIGHLIGHTER_MORE_COLORS,
+	HIGHLIGHTER_QUICK_COLORS,
+	HIGHLIGHTER_SIZES,
 	lineStyleFor,
 	opacityFor,
 	rememberColor,
@@ -283,5 +287,147 @@ describe("thickness, opacity and the last tool survive a reload (R-097)", () => 
 		restoreStart(fresh);
 		expect(fresh.tool).toBe("pen");
 		expect(sizeFor("pen")).toBeUndefined();
+	});
+});
+
+describe("highlighter defaults and isolation (R-131)", () => {
+	beforeEach(() => resetToolStyles());
+	const reload = () => resetToolStyles(false);
+
+	test("highlighter exposes its own quick colors, 14 palette colors, wide sizes and 35% default opacity", () => {
+		expect(HIGHLIGHTER_QUICK_COLORS).toEqual(["#facc15", "#4ade80", "#f472b6"]);
+		expect(HIGHLIGHTER_MORE_COLORS).toHaveLength(14);
+		expect(
+			new Set([...HIGHLIGHTER_QUICK_COLORS, ...HIGHLIGHTER_MORE_COLORS]).size,
+		).toBe(17);
+		expect(HIGHLIGHTER_SIZES).toEqual([15, 25, 45]);
+		expect(HIGHLIGHTER_DEFAULT_OPACITY).toBe(0.35);
+	});
+
+	test("lineStyleFor highlighter defaults to solid and also allows natural", () => {
+		expect(lineStyleFor("highlighter")).toBe("solid");
+		rememberLineStyle("highlighter", "natural");
+		reload();
+		expect(lineStyleFor("highlighter")).toBe("natural");
+	});
+
+	test("switching pen -> highlighter -> pen applies highlighter defaults and never leaks opacity back to pen", () => {
+		const s: Settings = {
+			tool: "pen",
+			color: "#111111",
+			size: 2,
+			lineStyle: "natural",
+		};
+		switchTool(s, "highlighter");
+		expect(s.tool).toBe("highlighter");
+		expect(s.color).toBe("#facc15");
+		expect(s.size).toBe(25);
+		expect(s.opacity).toBe(0.35);
+		expect(s.lineStyle).toBe("solid");
+
+		switchTool(s, "pen");
+		expect(s.tool).toBe("pen");
+		expect(s.color).toBe("#111111");
+		expect(s.size).toBe(2);
+		expect(s.opacity).toBe(1);
+		expect(s.lineStyle).toBe("natural");
+	});
+
+	test("switching pen -> highlighter -> never-used line gives line the pen settings, not highlighter defaults", () => {
+		const s: Settings = {
+			tool: "pen",
+			color: "#d32f2f",
+			size: 4,
+			opacity: 0.8,
+			lineStyle: "natural",
+		};
+		switchTool(s, "highlighter");
+		expect(s.color).toBe("#facc15");
+		switchTool(s, "line");
+		expect(s.color).toBe("#d32f2f");
+		expect(s.size).toBe(4);
+		expect(s.opacity).toBe(0.8);
+		expect(s.lineStyle).toBe("solid");
+	});
+
+	test("modified highlighter settings persist across switches and reloads", () => {
+		const s: Settings = {
+			tool: "pen",
+			color: "#111111",
+			size: 2,
+			lineStyle: "natural",
+		};
+		switchTool(s, "highlighter");
+		s.color = "#4ade80";
+		rememberColor("highlighter", "#4ade80");
+		s.size = 20;
+		rememberSize("highlighter", 20);
+		s.opacity = 0.5;
+		rememberOpacity("highlighter", 0.5);
+		s.lineStyle = "dashed";
+		rememberLineStyle("highlighter", "dashed");
+
+		switchTool(s, "pen");
+		expect(s.color).toBe("#111111");
+		expect(s.opacity).toBe(1);
+
+		reload();
+		const fresh: Settings = {
+			tool: "pen",
+			color: "#111111",
+			size: 2,
+			lineStyle: "natural",
+		};
+		switchTool(fresh, "highlighter");
+		expect(fresh.color).toBe("#4ade80");
+		expect(fresh.size).toBe(20);
+		expect(fresh.opacity).toBe(0.5);
+		expect(fresh.lineStyle).toBe("dashed");
+	});
+
+	test("reloading when last tool was highlighter with no saved props restores highlighter defaults", () => {
+		const s: Settings = {
+			tool: "pen",
+			color: "#111111",
+			size: 2,
+			lineStyle: "natural",
+		};
+		switchTool(s, "highlighter");
+		reload();
+		const fresh: Settings = {
+			tool: "pen",
+			color: "#111111",
+			size: 2,
+			lineStyle: "natural",
+		};
+		restoreStart(fresh);
+		expect(fresh.tool).toBe("highlighter");
+		expect(fresh.color).toBe("#facc15");
+		expect(fresh.size).toBe(25);
+		expect(fresh.opacity).toBe(0.35);
+		expect(fresh.lineStyle).toBe("solid");
+	});
+
+	test("switching highlighter -> laser -> reload restores highlighter (laser is never start tool)", () => {
+		const s: Settings = {
+			tool: "pen",
+			color: "#111111",
+			size: 2,
+			lineStyle: "natural",
+		};
+		switchTool(s, "highlighter");
+		switchTool(s, "laser");
+		reload();
+		const fresh: Settings = {
+			tool: "pen",
+			color: "#111111",
+			size: 2,
+			lineStyle: "natural",
+		};
+		restoreStart(fresh);
+		expect(fresh.tool).toBe("highlighter");
+		expect(fresh.color).toBe("#facc15");
+		expect(fresh.size).toBe(25);
+		expect(fresh.opacity).toBe(0.35);
 	});
 });

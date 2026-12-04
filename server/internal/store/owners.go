@@ -37,6 +37,15 @@ type BoardOwner struct {
 	AddedAt  time.Time
 }
 
+// addMissingOwners gives every board's owner_id its row in board_owners. This release writes both
+// together, but a rollback to one from before R-122 creates boards without the row, and the
+// migration that filled the table does not run again.
+func (s *Store) addMissingOwners() error {
+	_, err := s.db.Exec(`INSERT OR IGNORE INTO board_owners (board_id, user_id, added_at)
+		SELECT id, owner_id, created_at FROM boards`)
+	return err
+}
+
 // IsBoardOwner reports whether userID is an owner of boardID.
 func (s *Store) IsBoardOwner(boardID string, userID int64) (bool, error) {
 	var one int

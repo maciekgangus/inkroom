@@ -107,7 +107,7 @@
 /* Sliders one under another on one grid: icon, track and value in columns of the same widths. */
 .prop-group.sliders {
 	display: grid;
-	grid-template-columns: 40px 1fr 56px;
+	grid-template-columns: 40px 1fr minmax(84px, auto);
 	column-gap: 0;
 	row-gap: 0;
 	align-items: center;
@@ -120,7 +120,7 @@
 	place-items: center;
 	height: 40px;
 }
-.prop-group.sliders .slider input {
+.prop-group.sliders .slider input:where([type="range"]) {
 	min-width: 0;
 	margin: 0 6px;
 }
@@ -337,7 +337,7 @@
 }
 /* The page styles text fields with padding and a border; a slider must have neither, or its
    thumb travels over a narrower stretch than the fill that is drawn for it. */
-.slider input {
+.slider input:where([type="range"]) {
 	box-sizing: border-box;
 	flex: 1;
 	min-width: 120px;
@@ -382,6 +382,29 @@
 	font-family: var(--mono);
 	font-size: 13px;
 	color: var(--muted);
+	white-space: nowrap;
+}
+/* The width can be typed (R-031, R-038): sized to fit the widest value of the slider's step. */
+.slider .slider-field {
+	box-sizing: border-box;
+	width: calc((var(--chars, 4) + 1) * 1ch + 18px);
+	height: 32px;
+	padding: 0 6px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	background: var(--surface);
+	color: var(--text);
+	font-family: var(--mono);
+	font-size: 14px;
+	font-variant-numeric: tabular-nums;
+	text-align: right;
+	text-overflow: clip;
+}
+
+/* Puts the origin of a plane's graph back in the middle of its sheet (R-126). */
+.properties button.plane-home {
+	padding: 0 10px;
+	color: var(--accent);
 }
 
 /* The function graphs of a coordinate plane (R-092). */
@@ -515,7 +538,7 @@
 }
 .fn-coef {
 	display: grid;
-	grid-template-columns: 40px 76px 1fr;
+	grid-template-columns: 40px 84px 1fr;
 	align-items: center;
 	gap: 8px;
 }
@@ -524,17 +547,20 @@
 	text-align: center;
 	color: var(--text);
 }
-.fn-coef input[type="number"] {
+.fn-coef .fn-coef-field {
 	box-sizing: border-box;
 	width: 100%;
 	height: 36px;
-	padding: 0 8px;
+	padding: 0 6px;
 	border: 1px solid var(--border);
 	border-radius: var(--radius);
 	background: var(--surface);
+	color: var(--text);
 	font-family: var(--mono);
 	font-size: 14px;
+	font-variant-numeric: tabular-nums;
 	text-align: right;
+	text-overflow: clip;
 }
 /* The number field shows the value; the slider takes what room is left. */
 .fn-coef .slider {
@@ -589,7 +615,7 @@
 		}
 	}
 	.prop-group.sliders {
-		grid-template-columns: 44px 1fr 56px;
+		grid-template-columns: 44px 1fr minmax(92px, auto);
 	}
 	.prop-group.sliders .slider-icon {
 		height: 44px;
@@ -609,7 +635,7 @@
 		grid-template-columns: 44px 1fr;
 	}
 	.fn-coef {
-		grid-template-columns: 44px 76px 1fr;
+		grid-template-columns: 44px 92px 1fr;
 	}
 	.fn .slider-icon {
 		width: 44px;
@@ -625,8 +651,13 @@
 		width: 24px;
 		height: 24px;
 	}
-	.fn-coef input[type="number"] {
+	.fn-coef .fn-coef-field {
 		height: 44px;
+		font-size: 16px;
+	}
+	/* 16px, or Safari zooms the page in when the field takes the focus. */
+	.slider .slider-field {
+		height: 40px;
 		font-size: 16px;
 	}
 	.panel-tile {
@@ -635,11 +666,145 @@
 	}
 }
 @media (pointer: coarse) {
-	.properties .slider input {
+	.properties .slider input:where([type="range"]) {
 		background: linear-gradient(
 			to right,
 			var(--accent) calc(12px + (100% - 24px) * var(--p, 0)),
 			var(--border) calc(12px + (100% - 24px) * var(--p, 0))
 		);
 	}
+}
+
+/* The 3D sheet's part of the menu (R-132). Turning it is the first thing offered: a whole row. */
+.properties button.space-turn {
+	flex: 1;
+	justify-content: center;
+	background: var(--accent-soft);
+	color: var(--accent);
+	font-weight: 600;
+}
+/* The solid: a field with its picture and name; the list of solids opens under it, in the menu,
+   grouped like the list of ready tasks. */
+.space-kind {
+	display: flex;
+	flex-direction: column;
+	flex: 1;
+	gap: 4px;
+	min-width: 0;
+}
+.properties button.space-kind-button {
+	display: flex;
+	align-items: center;
+	justify-content: flex-start;
+	gap: 10px;
+	width: auto;
+	margin: 0 6px;
+	padding: 0 10px;
+	border-color: var(--border);
+	background: var(--surface);
+	color: var(--text);
+	text-align: left;
+}
+.properties button.space-kind-button[aria-expanded="true"] {
+	border-color: var(--accent);
+}
+.properties .space-kind button.space-kind-button svg {
+	flex: none;
+	width: 20px;
+	height: 20px;
+	color: var(--icon);
+}
+.space-kind-name {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.properties .space-kind button.space-kind-button svg:last-child {
+	width: 16px;
+	height: 16px;
+	transition: transform 0.15s;
+}
+.properties
+	.space-kind
+	button.space-kind-button[aria-expanded="true"]
+	svg:last-child {
+	transform: rotate(180deg);
+}
+/* The list of solids floats on the page (outside the menu, which scrolls and would cut it off). */
+.space-kind-pop {
+	position: fixed;
+	z-index: 5;
+	box-sizing: border-box;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	padding: 6px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-lg);
+	background: var(--surface);
+	box-shadow: var(--shadow);
+	font-family: inherit;
+}
+.space-kind-group + .space-kind-group {
+	margin-top: 4px;
+	padding-top: 4px;
+	border-top: 1px solid var(--border);
+}
+.space-kind-title {
+	padding: 4px 8px 2px;
+	color: var(--muted);
+	font-size: 12px;
+	font-weight: 600;
+}
+.space-kind-pop .space-kind-list button {
+	display: flex;
+	align-items: center;
+	justify-content: flex-start;
+	gap: 10px;
+	box-sizing: border-box;
+	width: 100%;
+	height: 36px;
+	padding: 0 8px;
+	border: 0;
+	border-radius: var(--radius);
+	background: transparent;
+	color: var(--text);
+	font: inherit;
+	font-size: 14px;
+	text-align: left;
+	cursor: pointer;
+}
+@media (hover: hover) {
+	.space-kind-pop .space-kind-list button:hover {
+		background: var(--surface-hover);
+	}
+}
+.space-kind-pop .space-kind-list button.active {
+	background: var(--accent-soft);
+	color: var(--accent);
+}
+.space-kind-pop .space-kind-list button svg {
+	flex: none;
+	width: 20px;
+	height: 20px;
+	color: var(--icon);
+}
+.space-kind-pop .space-kind-list button.active svg {
+	color: var(--accent);
+}
+@media (pointer: coarse) {
+	.space-kind-pop .space-kind-list button {
+		height: 40px;
+	}
+}
+/* The short name of a size (a, H, r) in the place of a slider's icon, as on a drawing. */
+.prop-group.sliders .dim-name {
+	font-style: italic;
+	font-weight: 600;
+	color: var(--icon);
+}
+.properties button.space-persp,
+.properties button.space-reshape {
+	flex: 1;
 }

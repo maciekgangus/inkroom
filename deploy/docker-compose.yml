@@ -31,9 +31,12 @@ services:
       # The port the renderer takes its jobs from (R-115). Not published: the renderer reaches it on
       # the compose network. It is open only when RENDER_TOKEN is set (in .env).
       RENDER_ADDR: ":8081"
+      # The calc container's socket (R-154): without it the chat calculates without Python.
+      CALC_SOCKET: /run/calc/calc.sock
     logging: *logging
     volumes:
       - data:/data
+      - calc-run:/run/calc
     restart: unless-stopped
     # On a machine with no database yet (a new server after a disaster) the app waits for the
     # copy to come back from R2 first; where a database exists this does nothing (ADR 0016).
@@ -91,6 +94,26 @@ services:
       - app
     restart: unless-stopped
 
+  # Python with SymPy for the AI chat's calculations (R-154, ADR 0053). The code it runs is written
+  # by a language model, so the container has no network at all (the app reaches it through a
+  # socket on the calc-run volume), a read-only file system and no privileges; every run has its
+  # own limits of 256 MB and 5 s inside.
+  calc:
+    image: ghcr.io/maciekgangus/inkroom-calc:${INKROOM_TAG:-latest}
+    network_mode: none
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cpus: 1
+    mem_limit: 768m
+    pids_limit: 64
+    logging: *logging
+    volumes:
+      - calc-run:/run/calc
+    restart: unless-stopped
+
   # A shell on the volume for restore.sh; not started by `up` (profile tools).
   shell:
     image: busybox:1.37
@@ -119,3 +142,4 @@ services:
 
 volumes:
   data:
+  calc-run:

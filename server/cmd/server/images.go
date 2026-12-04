@@ -24,10 +24,23 @@ const (
 // imageUploadLimit is the limit set in IMAGE_UPLOADS_PER_IP, or the default when it is not a
 // positive number. The e2e suite raises it: all its tests upload from one address.
 func imageUploadLimit(env string) int {
+	return envLimit(env, maxImageUploadsPerIP)
+}
+
+// envLimit is the positive number in env, or def when env is anything else.
+func envLimit(env string, def int) int {
 	if n, err := strconv.Atoi(env); err == nil && n > 0 {
 		return n
 	}
-	return maxImageUploadsPerIP
+	return def
+}
+
+// limitsFromEnv raises (or lowers) the caps on open WebSocket connections per address and on
+// boards per account, for the e2e tests: they open hundreds of tabs and boards from one address
+// and one account. Production leaves both unset.
+func limitsFromEnv(getenv func(string) string) {
+	maxWSPerIP = envLimit(getenv("WS_CONNS_PER_IP"), maxWSPerIP)
+	maxBoardsPerAccount = envLimit(getenv("BOARDS_PER_ACCOUNT"), maxBoardsPerAccount)
 }
 
 // allowedImageTypes are sniffed from the bytes, never taken from the client. SVG is left out on
@@ -74,6 +87,7 @@ func (a *app) uploadImage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Błąd serwera")
 		return
 	}
+	a.hub.AddImageBytes(board.ID, int64(len(data))) // the open room counts it, as the store does
 	writeJSON(w, http.StatusCreated, map[string]string{"id": id})
 }
 

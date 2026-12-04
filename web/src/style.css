@@ -1,4 +1,5 @@
 :root {
+	color-scheme: light;
 	--bg: #f7f7f9;
 	--surface: #fff;
 	--surface-hover: #f1f1f4;
@@ -92,6 +93,7 @@ button,
 input {
 	font-family: inherit;
 	color: inherit;
+	text-overflow: ellipsis;
 }
 h1 {
 	margin: 0;
@@ -269,9 +271,23 @@ input::placeholder {
 	justify-content: space-between;
 }
 
+.visually-hidden:where(:not(:focus-within, :active)) {
+	position: absolute;
+	clip-path: inset(50%);
+	overflow: hidden;
+	width: 1px;
+	height: 1px;
+	margin: -1px;
+	padding: 0;
+	border: 0;
+	white-space: nowrap;
+}
+
 /* Login, guest name and "no such board" pages */
 .center {
+	min-height: 100%;
 	height: 100%;
+	overflow-y: auto;
 	box-sizing: border-box;
 	padding: 16px;
 	display: flex;
@@ -284,10 +300,26 @@ input::placeholder {
 		radial-gradient(circle, var(--border) 1px, transparent 1px) 0 0 / 22px 22px,
 		var(--bg);
 }
+@supports (justify-content: safe center) {
+	.center {
+		justify-content: safe center;
+	}
+}
 .center p {
 	margin: 0;
 }
-.center form {
+/* A standalone message (missing board) sits on the same card as the forms. */
+.center-card {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 12px;
+}
+.center .center-card {
+	text-align: center;
+}
+.center form,
+.center-card {
 	width: min(340px, 100%);
 	box-sizing: border-box;
 	padding: 24px;
@@ -296,6 +328,16 @@ input::placeholder {
 	background: var(--surface);
 	box-shadow: var(--shadow);
 	text-align: left;
+}
+.auth-field {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+.auth-field label {
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--muted);
 }
 
 /* "Continue with Google" under the login and registration forms (R-063) */
@@ -438,15 +480,28 @@ input::placeholder {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
+	box-sizing: border-box;
+	/* As tall as a head with its + button (32px + 4px), so a group without one is spaced alike. */
+	min-height: 36px;
 	padding: 0 4px 4px 10px;
 }
+@media (pointer: coarse) {
+	.sidebar-group-head {
+		min-height: 48px;
+	}
+}
 .sidebar-heading {
+	display: flex;
+	align-items: center;
+	box-sizing: border-box;
+	min-height: 36px;
 	font-size: 12px;
 	font-weight: 600;
 	color: var(--muted);
 	padding: 0 10px 4px;
 }
 .sidebar-group-head .sidebar-heading {
+	min-height: 0;
 	padding: 0;
 }
 .sidebar-add-btn {
@@ -558,8 +613,9 @@ input::placeholder {
 	opacity: 0;
 }
 @media (hover: none) {
-	.sidebar-item-row .sidebar-item {
-		padding-right: 42px;
+	/* Every row leaves room for the "…" button, so all counts stand in one column. */
+	.sidebar-nav .sidebar-item {
+		padding-right: 50px;
 	}
 	.sidebar-item-row:hover .org-count,
 	.sidebar-item-row:focus-within .org-count {
@@ -658,6 +714,109 @@ input::placeholder {
 }
 .new-board-form button.primary {
 	height: 44px;
+}
+/* "Najbliższe zajęcia" above the boards (R-139): a teacher's next lessons, one tap to the board. */
+.upcoming {
+	margin-top: 12px;
+	padding: 12px 14px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	background: var(--surface);
+}
+.upcoming-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	margin-bottom: 6px;
+}
+.upcoming-head h2 {
+	margin: 0;
+	font-size: 15px;
+	font-weight: 650;
+}
+.upcoming-calendar {
+	height: 36px;
+	gap: 6px;
+	padding: 0 10px;
+	border-color: transparent;
+	background: transparent;
+	color: var(--muted);
+	font-size: 14px;
+}
+.upcoming-list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+.upcoming-item {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	padding: 8px 0;
+	border-top: 1px solid var(--border);
+}
+.upcoming-item:first-child {
+	border-top: none;
+}
+.upcoming-when {
+	display: flex;
+	flex-direction: column;
+	width: 92px;
+	flex: none;
+	font-variant-numeric: tabular-nums;
+}
+.upcoming-day {
+	font-size: 13px;
+	font-weight: 600;
+}
+.is-live .upcoming-day {
+	color: var(--accent);
+}
+.upcoming-time,
+.upcoming-who {
+	font-size: 13px;
+	color: var(--muted);
+}
+.upcoming-what {
+	display: flex;
+	flex-direction: column;
+	flex: 1;
+	min-width: 0;
+}
+.upcoming-title {
+	font-size: 15px;
+	font-weight: 550;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.upcoming-item > button {
+	flex: none;
+	font-size: 14px;
+}
+/* On a phone the time goes in one line above the title, so the title keeps its width. */
+@media (max-width: 560px) {
+	.upcoming-item {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		column-gap: 10px;
+		row-gap: 2px;
+	}
+	.upcoming-when {
+		flex-direction: row;
+		gap: 6px;
+		width: auto;
+		grid-column: 1;
+	}
+	.upcoming-what {
+		grid-column: 1;
+	}
+	.upcoming-item > button {
+		grid-column: 2;
+		grid-row: 1 / span 2;
+		padding: 0 10px;
+	}
 }
 .workspace-bar {
 	display: flex;
@@ -1022,12 +1181,11 @@ input::placeholder {
 	gap: 8px;
 	margin-top: 12px;
 	padding: 8px 14px;
-	border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+	border: 1px solid var(--border);
 	border-radius: var(--radius);
-	background: var(--accent-soft);
-	color: var(--accent-text);
+	background: var(--surface);
+	color: var(--muted);
 	font-size: 13px;
-	font-weight: 500;
 }
 .org-order-hint {
 	margin: 12px 0 0;
@@ -1186,9 +1344,6 @@ input::placeholder {
 	border-color: var(--border);
 	color: var(--text);
 	text-decoration: none;
-}
-.board-person-btn.is-friend {
-	text-decoration-color: color-mix(in srgb, var(--accent) 45%, transparent);
 }
 .sidebar-suggest-dot {
 	width: 6px;
@@ -1489,6 +1644,11 @@ a.open-link {
 }
 
 /* Action popover menu (cards & sidebar folders) */
+.action-popover.popover-up {
+	top: auto;
+	bottom: calc(100% + 4px);
+	transform-origin: bottom right;
+}
 .action-popover {
 	position: absolute;
 	top: calc(100% + 4px);
@@ -1568,6 +1728,8 @@ a.open-link {
 
 /* 4:3 preview box — crisp frame in both light & dark themes */
 .preview-box {
+	/* The loading streak is a colour of the white page, also in dark mode (inverted below). */
+	--streak: #e4e4ea;
 	flex: none;
 	width: 100%;
 	aspect-ratio: 4 / 3;
@@ -1579,8 +1741,10 @@ a.open-link {
 	overflow: hidden;
 }
 :root[data-theme="dark"] .preview-box {
+	--streak: #d4d6e0;
 	border-color: #d4d6e0;
-	background: #f5f6fa;
+	/* Only the colour: the shorthand would take the loading streak away. */
+	background-color: #f5f6fa;
 	filter: invert(0.91) hue-rotate(180deg);
 }
 .preview-box.loading {
@@ -1588,7 +1752,7 @@ a.open-link {
 		linear-gradient(
 			100deg,
 			transparent 30%,
-			color-mix(in srgb, var(--border) 70%, transparent) 50%,
+			color-mix(in srgb, var(--streak) 70%, transparent) 50%,
 			transparent 70%
 		)
 		0 0 / 200% 100% #fff;
@@ -1740,9 +1904,9 @@ a.open-link {
 	animation: filter-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .bulk-island button {
-	height: 36px;
+	height: 40px;
 	padding: 0 12px;
-	font-size: 13px;
+	font-size: 14px;
 }
 .bulk-island .danger-outline {
 	border-color: var(--danger);
@@ -1800,9 +1964,9 @@ a.open-link {
 	height: 16px;
 }
 
-/* Organization dialogs — unified with DESIGN.md (460px, 17px title, hairline sections) */
+/* Organization dialogs — unified with DESIGN.md (420px, 17px title, hairline sections) */
 .shortcuts-dialog.org-dialog {
-	width: min(460px, calc(100vw - 24px));
+	width: min(420px, calc(100vw - 24px));
 	box-sizing: border-box;
 	max-height: calc(100dvh - 32px);
 	overflow-y: auto;
@@ -1852,10 +2016,9 @@ a.open-link {
 	gap: 6px;
 }
 .org-label {
-	font-size: 13px;
+	font-size: 12px;
 	font-weight: 600;
-	letter-spacing: -0.005em;
-	color: var(--text);
+	color: var(--muted);
 }
 .org-pill-group {
 	display: flex;
@@ -2025,8 +2188,8 @@ a.open-link {
 	font-weight: 600;
 	padding: 1px 7px;
 	border-radius: 999px;
-	background: var(--accent-soft);
-	color: var(--accent-text);
+	background: var(--surface-hover);
+	color: var(--muted);
 	flex: none;
 }
 .org-owner-row-actions,
@@ -2037,11 +2200,11 @@ a.open-link {
 .org-owner-remove,
 .org-owner-save,
 .org-contact-boards-btn {
-	height: 32px;
-	padding: 0 10px;
-	font-size: 13px;
+	height: 36px;
+	padding: 0 12px;
+	font-size: 14px;
 	gap: 5px;
-	color: var(--muted);
+	color: var(--text);
 }
 .org-contact-boards-btn {
 	color: var(--text);
@@ -2142,8 +2305,10 @@ a.open-link {
 	flex-wrap: wrap;
 }
 .org-inline-link {
+	align-self: flex-start;
 	height: auto;
 	min-height: 0;
+	margin-left: -6px;
 	padding: 2px 6px;
 	border-color: transparent;
 	background: transparent;
@@ -2170,7 +2335,7 @@ a.open-link {
 }
 .org-suggest-label {
 	font-size: 12px;
-	font-weight: 500;
+	font-weight: 600;
 	color: var(--muted);
 }
 .org-suggest-chips {
@@ -2240,9 +2405,9 @@ a.open-link {
 	flex: none;
 }
 .org-owner-row .row button {
-	height: 32px;
-	padding: 0 10px;
-	font-size: 13px;
+	height: 36px;
+	padding: 0 12px;
+	font-size: 14px;
 }
 .org-quick-row {
 	flex-wrap: nowrap;
@@ -2412,8 +2577,8 @@ a.open-link {
 		height: 44px;
 	}
 	.panel-search input[type="search"] {
-		min-height: 48px;
-		height: 48px;
+		min-height: 44px;
+		height: 44px;
 		padding-right: 54px;
 	}
 	.panel-search.has-query input[type="search"] {
@@ -2449,13 +2614,58 @@ a.open-link {
 		text-decoration: none;
 	}
 }
+/* The list/tiles switch is a framed pair: its buttons give way to the frame, so the whole switch is
+   as tall as the 44px buttons beside it. */
+@media (pointer: coarse) {
+	.view-switch-segmented button.icon-btn {
+		min-height: 38px;
+		height: 38px;
+		width: 40px;
+		min-width: 40px;
+	}
+}
 @media (max-width: 600px) {
+	.org-dialog-foot .org-privacy-inline {
+		flex: 1 1 100%;
+	}
+	.org-contact-row {
+		flex-wrap: wrap;
+	}
+	.org-contact-row .org-owner-id {
+		flex: 1 1 100%;
+	}
+	.org-contact-actions {
+		margin-left: 44px;
+	}
+	.bulk-island {
+		width: calc(100vw - 24px);
+	}
+	.bulk-island button {
+		flex: 1 1 auto;
+	}
+	.bulk-count {
+		flex: 1 1 100%;
+	}
 	.board {
 		flex-wrap: wrap;
 	}
+	/* A list row on a phone: owners on their own line, then date and size from the left, and the
+	   pin and menu on the right of the same line, so every row lines up. */
 	.board-list-right {
 		width: 100%;
-		justify-content: space-between;
+		justify-content: flex-start;
+	}
+	.board-list-right .owner {
+		flex: 1 1 100%;
+	}
+	.board-list-right .board-controls {
+		margin-left: auto;
+	}
+	/* The map gives way to the tool rail: 8px between them (rail 86px, map chrome 14px). */
+	.minimap canvas {
+		width: min(260px, calc(100vw - 120px)) !important;
+		height: auto !important;
+		aspect-ratio: 26 / 17;
 	}
 	.panel-toast {
 		left: 16px;
@@ -2485,6 +2695,10 @@ canvas {
 	touch-action: none;
 	-webkit-user-select: none;
 	user-select: none;
+}
+#bg,
+#cards {
+	pointer-events: none;
 }
 .board-bg {
 	position: fixed;
@@ -2995,6 +3209,18 @@ canvas {
 	overflow: hidden;
 	z-index: 1;
 }
+/* The tool's cursor under a pen on a tablet, whose browser shows none (R-129). Moved with a
+   transform by the pointer handlers; no display here, so the hidden attribute still hides it. */
+.pen-cursor {
+	position: fixed;
+	left: 0;
+	top: 0;
+	z-index: 1;
+	pointer-events: none;
+	user-select: none;
+	-webkit-user-select: none;
+	will-change: transform;
+}
 .cursor {
 	position: absolute;
 	left: 0;
@@ -3247,6 +3473,17 @@ canvas {
 	border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
 	background: var(--accent-soft);
 }
+/* Graph mode of a plane (R-126): at the top, clear of the panel and the map at the bottom. */
+.toast.graph-bar {
+	top: 76px;
+	bottom: auto;
+	max-width: calc(100vw - 32px);
+	box-sizing: border-box;
+}
+.toast.graph-bar .toast-undo {
+	height: 36px;
+	padding: 0 14px;
+}
 .toast.notice .toast-close {
 	width: 30px;
 	min-width: 30px;
@@ -3261,7 +3498,8 @@ canvas {
 	height: 16px;
 }
 
-/* The shape button has a list of shapes behind it (R-033): a small corner mark hints at it. */
+/* The pen and shape buttons have lists behind them (R-033, R-131): a small corner mark hints at it. */
+.pen-wrap,
 .shape-wrap,
 .flyout-wrap {
 	position: relative;
@@ -3280,6 +3518,7 @@ canvas {
 	border-bottom-color: currentColor;
 	opacity: 0.55;
 }
+.pen-list,
 .shape-list,
 .style-list,
 .stroke-popover {
@@ -3296,6 +3535,7 @@ canvas {
 	background: var(--surface);
 	box-shadow: var(--shadow);
 }
+.toolbar .pen-list button,
 .toolbar .shape-list button,
 .toolbar .style-list button {
 	display: flex;
@@ -3311,14 +3551,29 @@ canvas {
 	font-size: 14px;
 	text-align: left;
 }
+.toolbar .pen-list button:hover,
 .toolbar .shape-list button:hover,
 .toolbar .style-list button:hover {
 	background: var(--surface-hover);
 }
+.toolbar .pen-list button.active,
 .toolbar .shape-list button.active,
 .toolbar .style-list button.active {
 	background: var(--accent-soft);
 	color: var(--accent);
+}
+.toolbar .pen-list button svg {
+	flex-shrink: 0;
+}
+.toolbar .pen-list .menu-key {
+	margin-left: auto;
+	font-size: 12px;
+	color: var(--muted);
+	font-variant-numeric: tabular-nums;
+}
+.toolbar .pen-list button.active .menu-key {
+	color: currentColor;
+	opacity: 0.75;
 }
 
 .stroke-popover {
@@ -3338,7 +3593,7 @@ canvas {
 /* The shapes list is a grid of icons under the titles of the categories (R-039). */
 .shape-list {
 	min-width: 232px;
-	max-height: calc(100vh - 96px);
+	max-height: calc(100dvh - 96px);
 	overflow-y: auto;
 	padding: 8px;
 }
@@ -3448,10 +3703,16 @@ canvas {
 .participants-more {
 	width: auto;
 	min-width: 28px;
+	height: 28px;
 	padding: 0 6px;
+	border: 0;
 	border-radius: 14px;
 	background: var(--surface-hover);
-	color: var(--muted);
+	color: var(--text);
+	font: inherit;
+	font-size: 13px;
+	font-weight: 600;
+	cursor: pointer;
 }
 
 /*
@@ -3503,9 +3764,6 @@ canvas {
 	.toolbar .group {
 		padding: 0 2px;
 	}
-	.toolbar {
-		padding: 6px 4px;
-	}
 	.toolbar button {
 		min-width: 35px;
 		width: 35px;
@@ -3513,6 +3771,12 @@ canvas {
 	.toolbar .swatch {
 		margin: 5.5px;
 	}
+}
+.topbar-side {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 8px;
 }
 .share-wrap {
 	position: relative;
@@ -3533,9 +3797,12 @@ canvas {
 }
 .topbar .board-title,
 .topbar .participants,
-.topbar .board-menu {
+.topbar .board-menu,
+.topbar .toolbar-note {
 	position: static;
 	flex: none;
+	/* The border counts into the 40px, so every island of the top bar is as high as the bar. */
+	box-sizing: border-box;
 }
 .topbar .board-title {
 	width: 280px;
@@ -3573,8 +3840,17 @@ canvas {
 	pointer-events: none;
 	transition: opacity 80ms;
 }
+@supports (content: "a" / "") {
+	.participant::after,
+	.participants-more::after {
+		content: attr(data-name) / "";
+	}
+}
 .participant:hover::after,
-.participants-more:hover::after {
+.participant:focus-visible::after,
+.participants-more:hover::after,
+.participants-more:focus-visible::after,
+.participants-more.open::after {
 	opacity: 1;
 }
 
@@ -3625,11 +3901,11 @@ canvas {
 	opacity: 0.86;
 }
 
-/* The map of the board, above the zoom controls. */
+/* The map of the board, 8px above the zoom controls (54px tall, 50px with touch-size buttons). */
 .minimap {
 	position: fixed;
 	right: 12px;
-	bottom: 68px;
+	bottom: 74px;
 	z-index: 1;
 	padding: 6px;
 	border: 1px solid var(--border);
@@ -3639,6 +3915,11 @@ canvas {
 	backdrop-filter: blur(12px);
 	box-shadow: var(--shadow);
 	touch-action: none;
+}
+@media (pointer: coarse) {
+	.minimap {
+		bottom: 70px;
+	}
 }
 .minimap canvas {
 	position: static; /* not the full-screen board canvases */
@@ -3713,6 +3994,73 @@ button.participant {
 	min-height: 65px;
 }
 
+/* The loader of a board (R-144): over the board, under the toolbars (they have a z-index, it has
+   none and comes after the canvases). It catches the pen until the board is on. */
+.board-loader {
+	position: fixed;
+	inset: 0;
+	display: grid;
+	place-items: center;
+	padding: 16px;
+	touch-action: none;
+}
+.board-loader.applied {
+	pointer-events: none;
+}
+.board-loader-card {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 14px 18px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-lg);
+	background: color-mix(in srgb, var(--surface) 85%, transparent);
+	-webkit-backdrop-filter: blur(12px);
+	backdrop-filter: blur(12px);
+	box-shadow: var(--shadow);
+	color: var(--text);
+	font-size: 15px;
+	font-variant-numeric: tabular-nums;
+}
+.board-loader-share {
+	min-width: 4ch;
+	color: var(--muted);
+	text-align: right;
+}
+/* A phone: smaller, so it keeps clear of the toolbar standing on the left (R-110). */
+@media (max-width: 480px) {
+	.board-loader-card {
+		gap: 10px;
+		padding: 11px 14px;
+		font-size: 14px;
+	}
+	.board-loader-spinner {
+		width: 16px;
+		height: 16px;
+		border-width: 2px;
+	}
+}
+/* Turned by the compositor, so it keeps turning while the page is busy taking the board in. */
+.board-loader-spinner {
+	flex: none;
+	width: 20px;
+	height: 20px;
+	border: 2.5px solid color-mix(in srgb, var(--accent) 22%, transparent);
+	border-top-color: var(--accent);
+	border-radius: 50%;
+	animation: board-loader-spin 0.8s linear infinite;
+}
+@keyframes board-loader-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.board-loader-spinner {
+		animation-duration: 2.4s;
+	}
+}
+
 /* The bar of a PDF being loaded: the text, a thin bar and the cancel button, in one line. It has
    a fixed width, so the button does not move under the finger as the page number grows. */
 .pdf-progress {
@@ -3779,15 +4127,35 @@ button.participant {
 	border: 1px solid var(--border);
 	border-radius: var(--radius-lg);
 	box-shadow: var(--shadow);
-	padding: 18px 20px;
-	width: min(380px, 100%);
+	padding: 12px 20px 20px;
+	width: min(420px, 100%);
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
 }
-.shortcuts-dialog h2 {
-	margin: 0;
-	font-size: 18px;
+dialog.shortcuts-dialog {
+	margin: auto;
+	color: var(--text);
+	max-width: calc(100vw - 32px);
+	max-height: calc(100dvh - 32px);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+dialog.shortcuts-dialog:not([open]) {
+	display: none;
+}
+dialog.shortcuts-dialog::backdrop {
+	background: #0006;
+	overflow: hidden;
+}
+.shortcut-head {
+	padding-bottom: 4px;
+	border-bottom: 1px solid var(--border);
+}
+.shortcut-foot {
+	justify-content: flex-end;
+	padding-top: 12px;
+	border-top: 1px solid var(--border);
 }
 .shortcut-row {
 	display: flex;
@@ -3796,8 +4164,8 @@ button.participant {
 	gap: 12px;
 }
 .shortcut-row button {
-	min-width: 96px;
-	font-family: var(--mono);
+	min-width: 95px;
+	font-variant-numeric: tabular-nums;
 }
 .shortcut-row button.waiting {
 	border-color: var(--accent);
@@ -3805,15 +4173,12 @@ button.participant {
 }
 .shortcut-error {
 	margin: 0;
-	color: #d32f2f;
+	color: var(--danger);
 	font-size: 13px;
 }
 
 /* One more tool (the laser) must still fit the bar of a narrow iPad in one row. */
 @media (max-width: 900px) {
-	.toolbar {
-		padding: 4px;
-	}
 	.toolbar .group {
 		padding: 0 1px;
 		gap: 0;
@@ -3827,14 +4192,14 @@ button.participant {
  * The settings of a narrow bar (R-082): colour, width and style behind one button that shows the
  * colour and the width now, opening a list of three sections.
  */
-.toolbar .settings-button {
+.toolbar .group > .settings-wrap > .settings-button {
 	width: auto;
-	min-width: 56px;
+	min-width: 52px;
 	gap: 6px;
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	padding: 0 12px;
+	padding: 0 10px;
 }
 .settings-color {
 	width: 20px;
@@ -3858,7 +4223,7 @@ button.participant {
 	gap: 6px;
 	width: 292px;
 	box-sizing: border-box;
-	max-height: calc(100vh - 96px);
+	max-height: calc(100dvh - 96px);
 	overflow-y: auto;
 	padding: 12px;
 	border: 1px solid var(--border);
@@ -3907,17 +4272,30 @@ button.participant {
 .topbar.rail .toolbar.rail {
 	position: fixed;
 	top: 68px;
-	left: 8px;
+	/* As wide as the mark in the corner above it, and under it. */
+	left: 12px;
 	flex-direction: column;
 	flex-wrap: nowrap;
 	width: auto;
 	max-width: none;
 	transform: none;
-	padding: 6px 4px;
+	padding: 2px 1px;
 }
 .toolbar.rail .group {
 	flex-direction: column;
-	padding: 4px 0;
+	padding: 2px 0;
+}
+/* In the column the settings button is a square like the rest: the colour over the width. */
+.toolbar.rail .group > .settings-wrap > .settings-button {
+	flex-direction: column;
+	gap: 3px;
+	width: var(--bar-button);
+	min-width: var(--bar-button);
+	padding: 0;
+}
+.toolbar.rail .settings-color {
+	width: 18px;
+	height: 18px;
 }
 .toolbar.rail .group + .group {
 	border-left: 0;
@@ -3929,8 +4307,10 @@ button.participant {
 	position: static;
 }
 .toolbar.rail .settings-list {
+	max-width: calc(100vw - 104px);
 	max-height: calc(100dvh - 68px - 12px);
 }
+.toolbar.rail .pen-list,
 .toolbar.rail .shape-list,
 .toolbar.rail .style-list,
 .toolbar.rail .stroke-popover,
@@ -3943,6 +4323,69 @@ button.participant {
 .topbar.compact .board-title {
 	width: 200px;
 }
+/*
+ * A tablet (R-110): the buttons make an L round the mark in the corner, as little of the board
+ * covered as can be. Held upright the tools are the rail down the left edge, so the name (folded
+ * into a button), the people and the other buttons stand in a row along the top beside the mark.
+ */
+.topbar.l-row {
+	left: 60px;
+	right: 12px;
+	width: auto;
+	max-width: none;
+	margin: 0;
+	flex-wrap: nowrap;
+	justify-content: flex-start;
+}
+/* Held across the tools take the top, starting beside the mark, and the rest stand under the mark. */
+.topbar.l-column {
+	top: 60px;
+	left: 12px;
+	width: auto;
+	max-width: none;
+	flex-direction: column;
+	flex-wrap: nowrap;
+	align-items: flex-start;
+	transform: none;
+}
+.topbar.l-column .toolbar,
+.topbar.l-column .toolbar-note {
+	position: fixed;
+	top: 12px;
+	left: 60px;
+	max-width: calc(100vw - 72px);
+}
+.topbar.l-column .topbar-side,
+.topbar.l-column .participants {
+	flex-direction: column;
+	align-items: flex-start;
+}
+.topbar.l-column .participants {
+	align-items: center;
+	width: 40px;
+	height: auto;
+	padding: 5px 0;
+}
+/* The people stand at the end of either arm: when somebody joins they grow into free room, and the
+   buttons before them stay where the hand knows them. */
+.topbar.l-row .participants,
+.topbar.l-column .participants {
+	order: 1;
+}
+/* What hangs from a button of the column opens on its right, not off the left edge. */
+.topbar.l-column .board-title-pop,
+.topbar.l-column .share-said {
+	top: 0;
+	left: calc(100% + 8px);
+	right: auto;
+}
+.topbar.l-column .participant::after,
+.topbar.l-column .participants-more::after {
+	top: 50%;
+	left: calc(100% + 10px);
+	right: auto;
+	transform: translateY(-50%);
+}
 
 /*
  * The account window (R-085): the frame of the shortcuts window, restyled like the object menus and
@@ -3950,9 +4393,9 @@ button.participant {
  * labels, 44px fields, and a folded danger zone (an outlined button, not a red slab).
  */
 .account-dialog {
-	width: min(420px, 100%);
+	width: min(420px, calc(100vw - 24px));
 	box-sizing: border-box;
-	padding: 6px 16px 16px;
+	padding: 12px 20px 20px;
 	gap: 0;
 	outline: none;
 }
@@ -3960,15 +4403,103 @@ button.participant {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	min-height: 40px;
-	padding-left: 2px;
+	min-height: 44px;
+	padding-bottom: 4px;
+	border-bottom: 1px solid var(--border);
 }
-.account-title,
 .account-label {
 	margin: 0;
 	font-size: 12px;
 	font-weight: 600;
 	color: var(--muted);
+}
+/* A setting switched by one checkbox, with a muted line under its name (R-137). */
+.account-check {
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
+	cursor: pointer;
+}
+.account-check input {
+	width: 18px;
+	height: 18px;
+	margin: 2px 0 0;
+	accent-color: var(--accent);
+	flex: none;
+}
+.account-check span {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	font-size: 14px;
+}
+.account-check small {
+	font-size: 12px;
+	color: var(--muted);
+}
+/* The phone calendar subscription (R-138): the secret link and what to do with it. */
+.feed-hint {
+	margin: 0;
+	font-size: 12px;
+	color: var(--muted);
+	line-height: 1.45;
+}
+.feed-link {
+	width: 100%;
+	font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+	font-size: 13px;
+	color: var(--text);
+	background: var(--bg);
+	text-overflow: ellipsis;
+}
+.feed-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+.feed-actions > button {
+	flex: 1;
+	padding: 0 8px;
+}
+/* 16px on touch screens, so focusing the link does not zoom the page on an iPad. */
+@media (pointer: coarse) {
+	.feed-link {
+		font-size: 16px;
+	}
+}
+.feed-add {
+	flex: 1 0 100%;
+	box-sizing: border-box;
+	height: 40px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	padding: 0 14px;
+	border: 1px solid var(--text);
+	border-radius: var(--radius);
+	background: var(--text);
+	color: var(--surface);
+	font-size: 15px;
+	font-weight: 500;
+	text-decoration: none;
+}
+.feed-add:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
+.feed-on {
+	align-self: flex-start;
+	min-height: 40px;
+}
+/* A dialog title, as in every other dialog (DESIGN.md: Title). */
+.account-title,
+.shortcuts-dialog h2 {
+	margin: 0;
+	font-size: 17px;
+	font-weight: 650;
+	letter-spacing: -0.01em;
+	color: var(--text);
 }
 .account-close {
 	display: grid;
@@ -4339,7 +4870,6 @@ button.participant {
 	font-size: 14px;
 	-webkit-user-select: none;
 	user-select: none;
-	animation: update-banner-in 160ms ease-out;
 }
 .update-banner svg {
 	width: 18px;
@@ -4385,17 +4915,6 @@ button.participant {
 		min-width: 44px;
 	}
 }
-@keyframes update-banner-in {
-	from {
-		opacity: 0;
-		transform: translate(-50%, 8px);
-	}
-}
-@media (prefers-reduced-motion: reduce) {
-	.update-banner {
-		animation: none;
-	}
-}
 
 /*
  * Touch screens: solid cards instead of blurred glass. A blurred backdrop over the full-screen
@@ -4431,6 +4950,47 @@ button.participant {
 }
 
 /* The toolbar over a text being typed, laid out like a word processor's (R-101) */
+/* The formula under the caret, set live under the text field (R-103): a small frosted island,
+   the ink as the text has it, rising like a toast. Never takes the pointer from the board. */
+.math-preview {
+	position: fixed;
+	z-index: 3;
+	box-sizing: border-box;
+	max-width: calc(100vw - 16px);
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	background: color-mix(in srgb, var(--surface) 92%, transparent);
+	-webkit-backdrop-filter: blur(12px);
+	backdrop-filter: blur(12px);
+	box-shadow: var(--shadow);
+	pointer-events: none;
+	animation: math-preview-rise 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.math-preview canvas {
+	/* not the board's canvas: in the flow, its size set by the formula */
+	position: static;
+	inset: auto;
+	display: block;
+	touch-action: auto;
+}
+.math-preview-note {
+	display: block;
+	padding: 8px 12px;
+	color: var(--muted);
+	font-size: 13px;
+}
+@keyframes math-preview-rise {
+	from {
+		opacity: 0;
+		translate: 0 6px;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.math-preview {
+		animation: none;
+	}
+}
+
 .text-toolbar {
 	position: fixed;
 	z-index: 3;
@@ -4782,7 +5342,7 @@ button.participant {
 		bottom: 68px;
 	}
 	.minimap {
-		bottom: 124px;
+		bottom: 126px;
 	}
 	.panel {
 		padding-bottom: 120px;
@@ -4906,8 +5466,8 @@ button.participant {
 	width: min(280px, calc(100vw - 80px));
 }
 
-/* A touch screen (R-110): the tools are a little smaller, 36px with 18px icons, so the bars and the
-   rail fit better; the colour well keeps its own size. */
+/* A touch screen (R-110): 36px buttons with 18px icons in the bar and its lists and on the bottom
+   islands. */
 @media (pointer: coarse) {
 	.toolbar button:not(.swatch),
 	.zoom button,
@@ -4918,10 +5478,13 @@ button.participant {
 		min-width: 36px;
 		height: 36px;
 	}
-	/* The settings button shows the colour and the width side by side: it keeps its own width. */
-	.toolbar button.settings-button {
-		width: auto;
-		min-width: 56px;
+	/* The rows of the pen menu and settings list span their menu, as on a computer. */
+	.toolbar .pen-list button,
+	.toolbar .settings-styles button,
+	.toolbar button.snap-toggle {
+		width: 100%;
+		min-width: 0;
+		height: 40px;
 	}
 	.toolbar button:not(.swatch) svg,
 	.zoom button svg,
@@ -4934,6 +5497,58 @@ button.participant {
 	.zoom .level {
 		width: 56px;
 	}
+	/* Beside the bar they are islands like the name and the people: 40px, as on a computer. */
+	.topbar .board-menu {
+		width: 40px;
+		min-width: 40px;
+		height: 40px;
+	}
+}
+
+/*
+ * The slim bar (R-110): the tool bar is 40px thick, like the name and the people beside it, and so
+ * is the column of an upright tablet. Only what stands in the bar is sized here; the rows and tiles
+ * of its lists keep their own sizes. A mouse gets 32px buttons, a finger or a pen 36px.
+ */
+.toolbar {
+	--bar-button: 32px;
+	--bar-swatch: 20px;
+	padding: 3px;
+}
+@media (pointer: coarse) {
+	.toolbar {
+		--bar-button: 36px;
+		--bar-swatch: 22px;
+		padding: 1px 4px;
+	}
+}
+.toolbar .group > button:not(.swatch),
+.toolbar .group > div > button:not(.swatch),
+.toolbar .group > .palette-wrap > .swatch.more {
+	width: var(--bar-button);
+	min-width: var(--bar-button);
+	height: var(--bar-button);
+}
+.toolbar .group > button:not(.swatch) svg,
+.toolbar .group > div > button:not(.swatch) svg,
+.topbar .board-menu svg {
+	width: 18px;
+	height: 18px;
+}
+.toolbar .group > div > button.has-list::after {
+	right: 3px;
+	bottom: 3px;
+}
+/* A quick colour and the ring round the chosen one fit the place of one button. */
+.toolbar .group > .swatch {
+	width: var(--bar-swatch);
+	min-width: var(--bar-swatch);
+	height: var(--bar-swatch);
+	margin: calc((var(--bar-button) - var(--bar-swatch)) / 2);
+}
+.toolbar .group > .palette-wrap > .swatch.more .well {
+	width: var(--bar-button);
+	height: var(--bar-button);
 }
 
 /*
@@ -4957,6 +5572,7 @@ button.participant {
 	}
 	.context-menu,
 	.person-popover,
+	.pen-list,
 	.shape-list,
 	.style-list,
 	.stroke-popover,
@@ -4974,7 +5590,8 @@ button.participant {
 	.feedback-thanks {
 		transform-origin: bottom left;
 	}
-	.shortcuts-backdrop {
+	.shortcuts-backdrop,
+	dialog.shortcuts-dialog::backdrop {
 		animation: fade-in 160ms ease-out;
 	}
 	.shortcuts-dialog {
@@ -4982,6 +5599,9 @@ button.participant {
 	}
 	.toast {
 		animation: rise-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+	}
+	.update-banner {
+		animation: rise-in 160ms ease-out;
 	}
 	/* The one entrance of a page: the card of the login, registration and guest name forms. */
 	.center form {
@@ -5187,7 +5807,8 @@ button.participant {
 	background: transparent;
 	color: var(--muted);
 }
-.recordings-pop .danger {
+.recordings-pop .danger,
+.recordings-pop .rec-2k {
 	min-height: 0;
 	padding: 4px 8px;
 	font-size: 13px;
@@ -5445,5 +6066,1077 @@ button.participant {
 	}
 	.video-stage {
 		inset: 124px 8px 84px; /* the chips of the top bar take two rows */
+	}
+}
+
+@media (forced-colors: active) {
+	button:focus-visible,
+	a:focus-visible,
+	input:focus-visible,
+	textarea:focus-visible,
+	select:focus-visible {
+		outline: 2px solid Highlight;
+		outline-offset: 2px;
+	}
+	button[aria-pressed="true"],
+	button[aria-selected="true"],
+	.toolbar button.active,
+	.backgrounds button.active,
+	.org-pill[aria-pressed="true"] {
+		border: 2px solid Highlight;
+	}
+	.swatch,
+	.settings-color,
+	.participant,
+	.cursor {
+		forced-color-adjust: none;
+	}
+	.swatch,
+	.settings-color {
+		border: 1px solid CanvasText;
+	}
+	.snap-check {
+		border: 1px solid ButtonText;
+	}
+	.snap-toggle.active .snap-check {
+		border-color: Highlight;
+	}
+	.snap-check::after {
+		border: 1px solid ButtonText;
+	}
+}
+
+/* Lesson calendar (R-136): month / week / day / list views in the Inkroom design system —
+   one indigo for lessons and the selected state, signal red only for today and the now-line,
+   hairline borders everywhere, 12px controls / 18px containers, Inter with tabular figures
+   for every time, both themes through the CSS variables above. */
+.calendar-page {
+	max-width: 1200px;
+	margin: 0 auto;
+	/* The fixed .corner island (feedback + theme) is up to ~100px tall on a phone — keep it clear. */
+	padding-bottom: calc(120px + env(safe-area-inset-bottom));
+}
+.calendar-top h1 {
+	font-size: 24px;
+	font-weight: 650;
+	letter-spacing: -0.02em;
+	margin: 0;
+}
+.cal-back {
+	display: inline-flex;
+	align-items: center;
+	box-sizing: border-box;
+	height: 40px;
+	padding: 0 14px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	background: var(--surface);
+	color: var(--text);
+	font-size: 15px;
+	font-weight: 500;
+	text-decoration: none;
+}
+.cal-back:hover {
+	background: var(--surface-hover);
+}
+
+/* Toolbar: prev / today / next + period on the left, view pills + primary on the right,
+   every control on one 40px baseline. */
+.calendar-toolbar {
+	flex-wrap: wrap;
+	gap: 8px;
+	margin: 16px 0 12px;
+}
+.calendar-nav {
+	gap: 8px;
+	align-items: center;
+}
+.cal-icon-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 40px;
+	height: 40px;
+	min-width: 0;
+	padding: 0;
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	background: var(--surface);
+	color: var(--icon);
+	cursor: pointer;
+}
+.cal-icon-btn:hover {
+	background: var(--surface-hover);
+}
+.calendar-period {
+	font-size: 17px;
+	font-weight: 650;
+	letter-spacing: -0.01em;
+	margin-left: 4px;
+	white-space: nowrap;
+}
+.calendar-actions {
+	gap: 8px;
+	align-items: center;
+}
+/* The view pills sit inline in the toolbar (no label column above them), at 40px like the buttons. */
+.calendar-actions .filter-field {
+	flex-direction: row;
+	align-items: center;
+	gap: 8px;
+}
+.calendar-toolbar .segmented {
+	gap: 6px;
+}
+.calendar-toolbar .segmented button {
+	height: 40px;
+	padding: 0 14px;
+	font-size: 15px;
+}
+.calendar-actions .primary {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	height: 40px;
+}
+.calendar-view {
+	margin-bottom: 36px;
+}
+
+/* Month view: a hairline grid in an 18px container, compact chips, today a red disc. */
+.cal-month {
+	border: 1px solid var(--border);
+	border-radius: var(--radius-lg);
+	background: var(--surface);
+	overflow: hidden;
+}
+.cal-month-head,
+.cal-month-week {
+	display: grid;
+	grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+.cal-month-head {
+	border-bottom: 1px solid var(--border);
+}
+.cal-dow {
+	padding: 10px 10px 8px;
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--muted);
+}
+.cal-month-week {
+	min-height: 104px;
+	border-bottom: 1px solid var(--border);
+}
+.cal-month-week:last-child {
+	border-bottom: none;
+}
+.cal-day {
+	position: relative;
+	border-right: 1px solid var(--border);
+	padding: 6px;
+	min-width: 0;
+}
+.cal-day:last-child {
+	border-right: none;
+}
+/* The whole cell is the quick-create target, not just its top 40px. */
+.cal-day-bg {
+	position: absolute;
+	inset: 0;
+	width: auto;
+	height: auto;
+	min-width: 0;
+	padding: 0;
+	border: none;
+	border-radius: 0;
+	background: transparent;
+	cursor: pointer;
+}
+.cal-day-bg:hover {
+	background: var(--surface-hover);
+}
+.cal-day-num {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 26px;
+	height: 26px;
+	border-radius: 999px;
+	font-size: 13px;
+	font-variant-numeric: tabular-nums;
+	color: var(--text);
+	pointer-events: none;
+}
+.cal-out .cal-day-num {
+	color: var(--muted);
+}
+.cal-out .cal-day-events {
+	opacity: 0.55;
+}
+.cal-today-num {
+	/* --danger-fill is defined in both themes and passes AA for small text. */
+	background: var(--danger-fill);
+	color: #fff;
+}
+.cal-day-events {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	margin-top: 4px;
+	pointer-events: none;
+}
+/* Lesson colours per student (R-136): one hue per class, mixed with the theme's surface and
+   text, so the same rules work in light and dark. A long press opens the lesson menu on
+   iPad, so no callout either. */
+.cal-ev,
+.cal-block {
+	--lesson: var(--accent);
+	--lesson-bg: color-mix(in srgb, var(--lesson) 16%, var(--surface));
+	--lesson-text: color-mix(in srgb, var(--lesson) 65%, var(--text));
+	-webkit-touch-callout: none;
+	-webkit-user-select: none;
+	user-select: none;
+}
+/* Lifted by a long press of a finger or pen (R-140): raised under the finger while it drags. */
+.cal-ev.is-lifted,
+.cal-block.is-lifted {
+	z-index: 5;
+	transform: scale(1.04);
+	box-shadow:
+		0 0 0 2px var(--lesson),
+		0 8px 20px rgb(0 0 0 / 0.22);
+	transition:
+		transform 0.12s ease-out,
+		box-shadow 0.12s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+	.cal-ev.is-lifted,
+	.cal-block.is-lifted {
+		transform: none;
+		transition: none;
+	}
+}
+.cal-c1 {
+	--lesson: #0d9488;
+}
+.cal-c2 {
+	--lesson: #d97706;
+}
+.cal-c3 {
+	--lesson: #db2777;
+}
+.cal-c4 {
+	--lesson: #16a34a;
+}
+.cal-c5 {
+	--lesson: #0284c7;
+}
+.cal-ev {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	width: 100%;
+	min-width: 0;
+	height: auto;
+	min-height: 24px;
+	padding: 1px 6px;
+	border: none;
+	border-radius: 999px;
+	background: var(--lesson-bg);
+	color: var(--lesson-text);
+	font-size: 12px;
+	line-height: 1.3;
+	text-align: left;
+	white-space: nowrap;
+	overflow: hidden;
+	cursor: pointer;
+	/* The day cell below has pointer-events: none; the chip re-enables them (CSS, so the
+	   <=560px dot mode can switch them back off and keep the whole cell tappable). */
+	pointer-events: auto;
+}
+.cal-ev:hover {
+	background: color-mix(in srgb, var(--lesson-bg) 80%, var(--lesson));
+}
+.cal-ev-time {
+	flex: none;
+	font-variant-numeric: tabular-nums;
+	font-weight: 600;
+}
+.cal-ev-title {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.cal-ev-done,
+.cal-ev-cancelled {
+	background: var(--surface-hover);
+	color: var(--muted);
+}
+.cal-ev-done:hover,
+.cal-ev-cancelled:hover {
+	background: var(--border);
+}
+.cal-ev-cancelled {
+	text-decoration: line-through;
+}
+.cal-ev-more {
+	pointer-events: auto;
+	align-self: flex-start;
+	height: auto;
+	min-height: 0;
+	border: none;
+	background: none;
+	cursor: pointer;
+	padding: 0 6px;
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+	color: var(--muted);
+}
+
+/* Week / day time grid: sticky solid day header, hour lines, muted tabular gutter. */
+.cal-time-scroll {
+	border: 1px solid var(--border);
+	border-radius: var(--radius-lg);
+	background: var(--surface);
+	overflow: auto;
+	max-height: max(320px, calc(100vh - 240px));
+}
+.cal-time-head {
+	display: flex;
+	position: sticky;
+	top: 0;
+	z-index: 2;
+	background: var(--surface);
+	border-bottom: 1px solid var(--border);
+}
+.cal-time-gutter {
+	flex: 0 0 56px;
+	position: relative;
+}
+/* A day header and its column have the same minimum (border-box, despite the header's
+   padding), so they stay aligned when the week is wider than the screen; 95px fits a week
+   on an iPad in portrait. */
+.cal-time-col-head {
+	flex: 1;
+	box-sizing: border-box;
+	min-width: 95px;
+	padding: 10px 8px;
+	border-left: 1px solid var(--border);
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--text);
+	text-align: center;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.cal-time-body {
+	display: flex;
+	position: relative;
+}
+.cal-hour-label {
+	position: absolute;
+	right: 8px;
+	transform: translateY(-50%);
+	font-size: 11px;
+	line-height: 1;
+	color: var(--muted);
+	font-variant-numeric: tabular-nums;
+	pointer-events: none;
+}
+.cal-time-col {
+	position: relative;
+	flex: 1;
+	box-sizing: border-box;
+	min-width: 95px;
+	border-left: 1px solid var(--border);
+	touch-action: pan-y;
+}
+.cal-hour-line {
+	position: absolute;
+	left: 0;
+	right: 0;
+	border-top: 1px solid var(--border);
+	pointer-events: none;
+}
+.cal-today {
+	background: color-mix(in srgb, var(--danger-fill) 4%, transparent);
+}
+.cal-time-col-head.cal-today {
+	color: var(--danger-fill);
+}
+.cal-now-line {
+	position: absolute;
+	left: 0;
+	right: 0;
+	border-top: 2px solid var(--danger-fill);
+	z-index: 1;
+	pointer-events: none;
+}
+.cal-now-line::before {
+	content: "";
+	position: absolute;
+	left: -4px;
+	top: -5px;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: var(--danger-fill);
+}
+/* Lesson blocks: one line that ellipsizes at narrow widths instead of wrapping. */
+.cal-block {
+	position: absolute;
+	z-index: 1;
+	display: flex;
+	align-items: baseline;
+	gap: 4px;
+	overflow: hidden;
+	padding: 2px 6px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	background: var(--lesson-bg);
+	color: var(--lesson-text);
+	font-size: 12px;
+	line-height: 1.3;
+	text-align: left;
+	white-space: nowrap;
+	cursor: pointer;
+	user-select: none;
+}
+.cal-block:hover {
+	background: color-mix(in srgb, var(--lesson-bg) 80%, var(--lesson));
+}
+/* The teacher's bottom edge: dragging it changes the end of the lesson (R-136). */
+.cal-block-resize {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	height: 6px;
+	cursor: ns-resize;
+}
+.cal-block-time {
+	flex: none;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+.cal-block-title {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.cal-block.cal-ev-done,
+.cal-block.cal-ev-cancelled {
+	background: var(--surface-hover);
+	color: var(--muted);
+}
+.cal-block.cal-ev-done:hover,
+.cal-block.cal-ev-cancelled:hover {
+	background: var(--border);
+}
+.cal-block.cal-ev-cancelled {
+	text-decoration: line-through;
+}
+.cal-drag {
+	position: absolute;
+	left: 0;
+	right: 0;
+	z-index: 1;
+	border: 1px solid var(--accent);
+	border-radius: var(--radius);
+	background: color-mix(in srgb, var(--accent) 18%, transparent);
+	pointer-events: none;
+}
+
+/* List view: day groups 36px apart, rows as hairline cards with a fixed tabular time column. */
+.cal-list ul {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+.cal-list-day {
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--muted);
+	margin: 36px 0 12px;
+}
+.cal-list section:first-of-type .cal-list-day {
+	margin-top: 0;
+}
+.cal-list-empty {
+	margin: 0;
+	padding: 48px 16px;
+	text-align: center;
+}
+.cal-list-item {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	box-sizing: border-box;
+	width: 100%;
+	height: auto;
+	min-height: 56px;
+	padding: 12px 16px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	background: var(--surface);
+	color: var(--text);
+	font-size: 15px;
+	text-align: left;
+	cursor: pointer;
+}
+.cal-list-item:hover {
+	background: var(--surface-hover);
+}
+.cal-list-time {
+	flex: 0 0 92px;
+	font-size: 13px;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	color: var(--muted);
+	white-space: nowrap;
+}
+.cal-list-title {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 15px;
+	font-weight: 600;
+}
+.cal-list-meta {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex: 0 1 auto;
+	min-width: 0;
+	margin-left: auto;
+}
+.cal-list-who {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--muted);
+	font-size: 13px;
+}
+.cal-list-board {
+	flex: none;
+	font-size: 12px;
+	color: var(--muted);
+	border: 1px solid var(--border);
+	border-radius: 999px;
+	padding: 2px 8px;
+	white-space: nowrap;
+}
+.cal-status {
+	flex: none;
+	font-size: 12px;
+	color: var(--muted);
+	border: 1px solid var(--border);
+	border-radius: 999px;
+	padding: 2px 8px;
+	white-space: nowrap;
+}
+
+/* Requests, forms, unavailability: 36px above the heading, card rows below it. */
+.cal-requests h2,
+.cal-unavail h2 {
+	font-size: 17px;
+	font-weight: 650;
+	letter-spacing: -0.01em;
+	margin: 36px 0 12px;
+}
+.cal-requests ul {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+.cal-requests li {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+	padding: 10px 12px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	background: var(--surface);
+	font-size: 14px;
+	font-variant-numeric: tabular-nums;
+}
+.cal-requests li button {
+	flex: none;
+	margin-left: 0;
+}
+.cal-form {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	min-width: 280px;
+}
+.cal-form label {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--muted);
+}
+.cal-details-who {
+	font-size: 14px;
+	color: var(--muted);
+	margin: 0;
+}
+.cal-unavail {
+	margin-bottom: 24px;
+}
+.cal-unavail ul {
+	list-style: none;
+	margin: 0 0 12px;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+.cal-unavail li {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+	padding: 10px 12px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	background: var(--surface);
+	font-size: 14px;
+	font-variant-numeric: tabular-nums;
+}
+.cal-unavail li button {
+	flex: none;
+	margin-left: auto;
+}
+/* The add form: 44px fields and a 44px button on one line. */
+.cal-unavail form input {
+	flex: 1 1 150px;
+	min-width: 0;
+}
+.cal-unavail form > button {
+	flex: none;
+	height: 44px;
+}
+
+/* Narrow screens (phones, iPad split view): the toolbar stacks, the week grid scrolls sideways. */
+@media (max-width: 768px) {
+	.calendar-toolbar {
+		flex-direction: column;
+		align-items: flex-start;
+	}
+	.calendar-actions {
+		width: 100%;
+		justify-content: space-between;
+	}
+	.cal-month-week {
+		min-height: 72px;
+	}
+	.cal-day {
+		padding: 4px;
+	}
+	.cal-dow {
+		padding: 8px 6px 6px;
+		text-align: center;
+	}
+	.cal-time-scroll {
+		max-height: max(300px, calc(100vh - 220px));
+	}
+	.cal-time-gutter {
+		flex-basis: 48px;
+	}
+	.cal-hour-label {
+		right: 6px;
+		font-size: 10px;
+	}
+	.cal-time-col,
+	.cal-time-col-head {
+		min-width: 95px;
+	}
+}
+
+/* Phones: the month chips collapse to dots, the day number centres, list rows fold into
+   two lines (time + title, then the meta row aligned under the title). */
+@media (max-width: 560px) {
+	.calendar-actions .filter-label {
+		display: none;
+	}
+	.cal-list-item {
+		flex-wrap: wrap;
+		row-gap: 2px;
+	}
+	.cal-list-time {
+		flex-basis: 84px;
+	}
+	.cal-list-meta {
+		flex-basis: 100%;
+		margin-left: 0;
+		padding-left: 96px;
+		box-sizing: border-box;
+	}
+	.cal-month-week {
+		min-height: 56px;
+	}
+	.cal-day {
+		padding: 2px;
+		text-align: center;
+	}
+	.cal-day-num {
+		width: 22px;
+		height: 22px;
+		font-size: 12px;
+	}
+	.cal-ev {
+		width: 8px;
+		min-width: 0;
+		height: 8px;
+		min-height: 0;
+		padding: 0;
+		border-radius: 999px;
+		/* A dot is too small for the pale chip fill: the student's colour at full strength. */
+		background: var(--lesson);
+		/* Decorative dots on phones: the whole 56px day cell stays the tap target. */
+		pointer-events: none;
+	}
+	.cal-ev-done,
+	.cal-ev-cancelled {
+		background: var(--grid-strong);
+	}
+	.cal-ev-time,
+	.cal-ev-title,
+	.cal-ev-more {
+		display: none;
+	}
+	.cal-day-events {
+		flex-direction: row;
+		flex-wrap: wrap;
+		justify-content: center;
+		gap: 4px;
+		margin-top: 4px;
+	}
+	.cal-dow {
+		padding: 8px 2px 6px;
+		font-size: 11px;
+	}
+}
+
+/* The hour gutter stays visible while the week grid scrolls sideways on narrow screens. */
+.cal-time-head > .cal-time-gutter,
+.cal-time-body > .cal-time-gutter {
+	position: sticky;
+	left: 0;
+	z-index: 1;
+	background: var(--surface);
+}
+
+/* Touch screens: 44px targets for the toolbar icon buttons and view pills, roomier chips. */
+@media (pointer: coarse) {
+	.cal-icon-btn {
+		width: 44px;
+		height: 44px;
+	}
+	.calendar-toolbar .segmented button {
+		height: 44px;
+	}
+	.cal-ev {
+		min-height: 28px;
+	}
+}
+
+/* Lesson details: the board as a real button (not a link), the role pill, the list role filter (R-136). */
+.cal-board-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	height: 40px;
+	padding: 0 14px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	background: var(--surface);
+	color: var(--text);
+	font-size: 15px;
+	font-weight: 500;
+	cursor: pointer;
+}
+.cal-board-btn:hover {
+	background: var(--surface-hover);
+}
+.cal-role-pill {
+	margin-left: 8px;
+	padding: 2px 10px;
+	border-radius: 999px;
+	background: var(--accent-soft);
+	color: var(--accent-text);
+	font-size: 12px;
+	font-weight: 600;
+}
+.cal-role-student {
+	background: var(--surface-hover);
+	color: var(--muted);
+}
+.cal-list-filter {
+	margin-bottom: 12px;
+}
+/* The board chip inside a list row (the row itself is the button, so this stays a span). */
+.cal-list-board {
+	border: 1px solid var(--border);
+	border-radius: 999px;
+	padding: 2px 10px;
+	font-size: 12px;
+	color: var(--muted);
+}
+
+/* The AI chat's button (R-145) tells what goes on while the chat is away: a breathing bar while
+   the model works, an ink dot for an answer not yet seen. */
+.chat-button {
+	position: relative;
+}
+.chat-button[aria-pressed="true"] {
+	background: var(--accent-soft);
+	color: var(--accent-text);
+}
+.chat-mark {
+	position: absolute;
+	right: 50%;
+	bottom: 5px;
+	width: 14px;
+	height: 3px;
+	border-radius: 999px;
+	translate: 50% 0;
+	background: var(--icon);
+	opacity: 0;
+	transition: opacity 0.15s;
+}
+.chat-button[data-state="busy"] .chat-mark {
+	animation: chat-mark-breathe 1.2s ease-in-out infinite;
+}
+.chat-button[data-state="fresh"] .chat-mark {
+	right: 7px;
+	bottom: auto;
+	top: 7px;
+	width: 8px;
+	height: 8px;
+	translate: 0;
+	background: var(--text);
+	opacity: 1;
+	animation: pop-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes chat-mark-breathe {
+	from,
+	to {
+		opacity: 0.25;
+	}
+	50% {
+		opacity: 1;
+	}
+}
+/* "Zapytaj AI" while something is selected: a primary button floating at the bottom middle. */
+.chat-pill {
+	position: fixed;
+	z-index: 30;
+	left: 50%;
+	bottom: calc(16px + env(safe-area-inset-bottom));
+	translate: -50% 0;
+	gap: 8px;
+	box-shadow: var(--shadow);
+	white-space: nowrap;
+	animation: chat-pill-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes chat-pill-in {
+	from {
+		opacity: 0;
+		translate: -50% 6px;
+	}
+}
+/* Cutting a rectangle out of the board: outside the frame the board dims as under a dialog. */
+.chat-crop {
+	position: fixed;
+	z-index: 60;
+	inset: 0;
+	cursor: crosshair;
+	touch-action: none;
+	user-select: none;
+	-webkit-user-select: none;
+	background: rgb(0 0 0 / 0.12);
+	animation: fade-in 0.16s ease-out both;
+}
+.chat-crop:has(.chat-crop-box) {
+	background: transparent;
+}
+.chat-crop-box {
+	position: fixed;
+	border: 2px solid var(--accent);
+	box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.4);
+	pointer-events: none;
+}
+.chat-crop-hint {
+	position: fixed;
+	z-index: 1;
+	left: 50%;
+	bottom: calc(24px + env(safe-area-inset-bottom));
+	translate: -50% 0;
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 6px 6px 6px 16px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-lg);
+	background: color-mix(in srgb, var(--surface) 85%, transparent);
+	-webkit-backdrop-filter: blur(12px);
+	backdrop-filter: blur(12px);
+	box-shadow: var(--shadow);
+	color: var(--text);
+	font-size: 15px;
+	white-space: nowrap;
+	animation: rise-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@media (max-width: 420px) {
+	.chat-crop-hint {
+		gap: 8px;
+		font-size: 13px;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.chat-button .chat-mark,
+	.chat-pill,
+	.chat-crop,
+	.chat-crop-hint {
+		animation: none !important;
+		transition: none;
+	}
+}
+/* Tasks on the board (R-150): the number of each as a tab above its top left corner, and the
+   dashed frame of the one being looked at. HTML above the canvas, so no picture of the board
+   carries them. */
+.tasks {
+	position: fixed;
+	inset: 0;
+	overflow: hidden;
+	pointer-events: none;
+	z-index: 1;
+}
+.task-frame {
+	position: absolute;
+	box-sizing: border-box;
+	border: 1.5px dashed var(--accent);
+	border-radius: var(--radius);
+}
+/* The button is only a comfortable target round the number: it never shows a fill of its own,
+   also not the one every button gets under the pointer. */
+.tasks .task-chip,
+.tasks .task-chip:hover:not(:disabled) {
+	position: absolute;
+	translate: -50% -50%;
+	min-width: 36px;
+	height: 36px;
+	padding: 0;
+	border: 0;
+	background: transparent;
+}
+.tasks .task-chip {
+	pointer-events: none;
+}
+.tasks .task-chip[data-active="true"] {
+	pointer-events: auto;
+}
+.task-chip span {
+	display: grid;
+	place-items: center;
+	box-sizing: border-box;
+	min-width: 26px;
+	height: 26px;
+	padding: 0 6px;
+	border: 1px solid var(--border);
+	border-radius: 999px;
+	background: var(--surface);
+	box-shadow: 0 1px 2px #10122014;
+	color: var(--text);
+	font-size: 13px;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+.task-chip[data-framed="true"] span {
+	border-color: var(--accent);
+	background: var(--accent);
+	color: var(--surface);
+}
+/* What can be done with the tasks of the selection: floating at the bottom middle. */
+.task-bar {
+	position: fixed;
+	z-index: 30;
+	left: 50%;
+	bottom: calc(16px + env(safe-area-inset-bottom));
+	translate: -50% 0;
+	display: flex;
+	gap: 8px;
+	white-space: nowrap;
+}
+.task-bar button {
+	box-shadow: var(--shadow);
+	font-size: 14px;
+}
+/* The choice of a task's card, above the bar's buttons. */
+.task-card-panel {
+	position: absolute;
+	bottom: calc(100% + 8px);
+	left: 50%;
+	translate: -50% 0;
+	display: grid;
+	justify-items: center;
+	gap: 8px;
+	margin: 0;
+	padding: 10px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-lg);
+	background: var(--surface);
+	box-shadow: var(--shadow);
+}
+.task-card-row {
+	display: flex;
+	gap: 6px;
+}
+.task-card-panel button {
+	min-height: 40px;
+	box-shadow: none;
+}
+.task-card-panel button[aria-pressed="true"] {
+	border-color: var(--accent);
+	box-shadow: 0 0 0 1px var(--accent);
+}
+.task-card-panel .task-swatch,
+.task-card-panel .task-swatch:hover:not(:disabled) {
+	width: 40px;
+	min-width: 40px;
+	padding: 0;
+	border-radius: 999px;
+	background: var(--swatch, var(--surface));
+}
+/* Above "Zapytaj AI" when that is there too. */
+body:has(.chat-pill) .task-bar {
+	bottom: calc(64px + env(safe-area-inset-bottom));
+}
+/* On a narrow screen the bottom corners reach the middle, in two rows (the zoom above the
+   background): the buttons go above both. */
+@media (max-width: 760px) {
+	.task-bar,
+	body:has(.chat-pill) .task-bar {
+		bottom: calc(126px + env(safe-area-inset-bottom));
 	}
 }

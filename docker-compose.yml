@@ -15,9 +15,28 @@ services:
       # Explicit bind inside the container, so the server's dev-switch guard (listenAddr) knows
       # this bind was chosen on purpose and does not force loopback.
       BIND_ADDR: "0.0.0.0:8080"
+      # The AI chat's calculations (R-154): the calc container below, through a socket.
+      CALC_SOCKET: /run/calc/calc.sock
     volumes:
       - data:/data
+      - calc-run:/run/calc
+    restart: unless-stopped
+
+  # Python with SymPy for the AI chat (R-154, ADR 0053), as on the server: no network, read-only.
+  calc:
+    build: calc
+    network_mode: none
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 768m
+    pids_limit: 64
+    volumes:
+      - calc-run:/run/calc
     restart: unless-stopped
 
 volumes:
   data:
+  calc-run:

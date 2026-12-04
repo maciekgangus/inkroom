@@ -406,6 +406,63 @@ Bez tych dwóch zmiennych nic się nie zmienia: aplikacja nie kolejkuje wideo, a
 (obraz bazowy Playwright niesie przeglądarkę). Wideo idzie do bucketu bez limitu rozmiaru po stronie
 aplikacji (około 300 MB na gęstą godzinę); przy limicie miejsca w R2 pilnuj reguły usuwania.
 
+## 13. Środowisko testowe: staging (ADR 0035)
+
+Każdy tag `vX.Y.Z` trafia najpierw na **staging**, a na produkcję dopiero po promocji (`docs/wydawanie-wersji.md`, sekcje 4 i 5). Staging to osobna VM `inkroom-staging` (`192.168.0.52`, 2 vCPU, 4 GB) na tym samym Proxmoxie, zakładana przez Terraform w repo `homelab-setup`. Działa na tym samym folderze `deploy/` co produkcja, więc sprawdza też samo wdrożenie.
+
+| | Produkcja | Staging |
+|---|---|---|
+| Obraz | `INKROOM_TAG=stable` | bez `INKROOM_TAG` (`:latest`) |
+| Aktualizacja | o 4:00 | co 5 minut (`staging/inkroom-update-staging.conf`) |
+| Adres | `inkroom.lesniakmaciek.dev` | `inkroom-staging.lesniakmaciek.dev`, za Cloudflare Access |
+| Kopie bazy (R2) | bucket produkcji | **osobny** bucket stagingu |
+| Nagrania (S3) | bucket produkcji | **osobny** bucket albo dysk VM |
+| Renderer | według potrzeby | wyłączony (`COMPOSE_PROFILES=` puste) |
+| Agent logów | `INKROOM_ENV=prod` (domyślnie) | `INKROOM_ENV=staging`: alerty go pomijają |
+
+### Jednorazowo w Cloudflare i Google
+
+1. **R2:** dwa nowe buckety (np. `inkroom-staging-backups` i `inkroom-staging-recordings`) z tokenem Object Read & Write tylko do nich, oraz **osobny token Object Read only** do bucketu z kopiami **produkcji** (dla `refresh-staging.sh`). Na obu bucketach reguła cyklu życia kasuje stare pliki (kopie po 3 dniach, nagrania po 7), żeby produkcja i staging razem zmieściły się w darmowych 10 GB R2.
+2. **Tunel:** Zero Trust, Networks, Tunnels: nowy tunel (własny token, nie produkcji!) z hostname `inkroom-staging.lesniakmaciek.dev` na `http://app:8080`. Tylko jeden poziom subdomeny: darmowy certyfikat obejmuje `*.lesniakmaciek.dev`, a nie `*.inkroom.lesniakmaciek.dev`.
+3. **Access:** aplikacja Access na `inkroom-staging.lesniakmaciek.dev` (cała domena), polityka tylko z Twoim e-mailem. Staging ma prawdziwe dane z produkcji, więc nie może być publiczny.
+4. **Turnstile:** nic do zmiany, widżet ma domenę `lesniakmaciek.dev`, która obejmuje też subdomeny.
+5. **Google OAuth:** w kliencie OAuth dopisz `https://inkroom-staging.lesniakmaciek.dev/api/auth/google/callback` do adresów przekierowania (albo zostaw Google puste: przycisk zniknie).
+
+### Na VM stagingu
+
+Jak w sekcjach 3 i 4 (logowanie do `ghcr.io`, folder `~/workdir`, jednostki systemd), z różnicami:
+
+```sh
+cp -r deploy/. ~/workdir/ && cd ~/workdir
+cp env.template .env   # wypełnij: tunel, buckety i klucze STAGINGU, PUBLIC_URL stagingu,
+                       # INKROOM_ENV=staging i PROD_R2_* (token tylko do odczytu), bez INKROOM_TAG
+sudo install -D -m 0644 staging/inkroom-update-staging.conf /etc/systemd/system/inkroom-update.timer.d/staging.conf
+sudo systemctl daemon-reload && sudo systemctl enable --now inkroom-update.timer
+./refresh-staging.sh   # pierwsze dane: kopia produkcji
+```
+
+Agent logów (sekcja 11): w `agent/.env` dopisz `INKROOM_ENV=staging`.
+
+### Przełączenie produkcji na `:stable` (raz)
+
+Kolejność ma znaczenie: tag `:stable` musi istnieć, zanim produkcja zacznie go śledzić, inaczej nocna aktualizacja nie pobierze obrazu.
+
+1. `gh workflow run promote -R maciekgangus/inkroom -f version=<wersja, która dziś działa na produkcji>`: tworzy `:stable` z obecnej wersji.
+2. Na VM produkcji: `INKROOM_TAG=stable` w `~/workdir/.env`, potem `sudo systemctl start inkroom-update.service` (ma być `already up to date` albo `updated to …:stable`, ta sama wersja).
+3. Agent produkcji: skopiuj nowy `deploy/agent/` i `docker compose up -d` w nim (etykieta `env=prod`).
+
+## 14. E-maile o zajęciach przez Resend (R-137, ADR 0043)
+
+Raz, w przeglądarce: konto na <https://resend.com>, **Domains → Add domain** (np. `lesniakmaciek.dev`), rekordy DNS z Resend dopisane w Cloudflare (SPF, DKIM), poczekaj na „Verified”. **API Keys → Create** z uprawnieniem „Sending access” tylko do tej domeny. Do `.env` na homelabie:
+
+```
+RESEND_API_KEY=re_...
+RESEND_FROM=Inkroom <lekcje@lesniakmaciek.dev>
+PUBLIC_URL=https://inkroom.lesniakmaciek.dev
+```
+
+`RESEND_FROM` musi być adresem w zweryfikowanej domenie; klucz bez nadawcy zatrzymuje start aplikacji. `PUBLIC_URL` daje linki w e-mailach (tablica zajęć, ustawienia konta); bez niego e-maile idą bez linków. Bez `RESEND_API_KEY` e-maile są wyłączone (w logu „lesson notification e-mails are off”). Błędy wysyłki są tylko w logu („lesson e-mail not sent”), nie psują kalendarza.
+
 ## Gdy coś nie działa
 
 | Objaw | Co sprawdzić |

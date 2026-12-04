@@ -1,10 +1,25 @@
 import { expect, type Page, test } from "@playwright/test";
 import { E2E_LOGIN } from "./helpers";
 
+async function ensureTeacher(page: Page) {
+	const req = page.context().request;
+	const usersRes = await req.get("/api/admin/users");
+	expect(usersRes.ok()).toBe(true);
+	const users = (await usersRes.json()) as { id: number; email: string }[];
+	const e2eUser = users.find((u) => u.email === E2E_LOGIN.login);
+	if (!e2eUser) throw new Error(`missing ${E2E_LOGIN.login} in admin users`);
+	const res = await req.post(`/api/admin/users/${e2eUser.id}/teacher`, {
+		headers: { "X-Admin-Request": "1" },
+		data: { teacher: true },
+	});
+	expect(res.ok()).toBe(true);
+}
+
 async function seedBoardWithRecording(page: Page) {
 	const req = page.context().request;
 	const login = await req.post("/api/login", { data: E2E_LOGIN });
 	expect(login.ok()).toBe(true);
+	await ensureTeacher(page);
 
 	const boardRes = await req.post("/api/boards", {
 		data: { name: "Nagrania iPad" },
@@ -240,4 +255,103 @@ test("video view renders controls and status cleanly within the viewport", async
 	).toBeVisible();
 	await expect(page.getByText("Ta lekcja nie ma wideo")).toBeVisible();
 	expect(errors).toEqual([]);
+});
+
+test("owner without teacher role sees list, rename and delete, without record button (R-130)", async ({
+	page,
+}) => {
+	const { boardId, recId } = await seedBoardWithRecording(page);
+	await page.route("**/api/me", async (route) => {
+		const res = await route.fetch();
+		const body = (await res.json()) as Record<string, unknown>;
+		await route.fulfill({ response: res, json: { ...body, teacher: false } });
+	});
+	await page.goto(`/b/${boardId}`);
+	await page.waitForSelector(".topbar");
+	await page.waitForSelector(".participants");
+
+	await page.locator(".topbar [aria-label='Nagrania']").tap();
+	const dialog = page.locator(".recordings-pop");
+	await expect(dialog).toBeVisible();
+	assertInViewport(
+		await dialog.boundingBox(),
+		page.viewportSize(),
+		".recordings-pop",
+	);
+	await expect(dialog.getByRole("button", { name: "Nagrywaj" })).toHaveCount(0);
+	await expect(dialog.getByText("Lekcja testowa")).toBeVisible();
+	await expect(
+		dialog.locator(`a[href='/b/${boardId}/r/${recId}']`),
+	).toBeVisible();
+	await expect(
+		dialog.locator("[aria-label='Zmień nazwę nagrania']"),
+	).toBeVisible();
+	await expect(dialog.locator("[aria-label='Usuń nagranie']")).toBeVisible();
+});
+
+test("admin panel shows teacher column and toggles role (R-130)", async ({
+	page,
+}) => {
+	const sent: { headers: Record<string, string>; body: unknown }[] = [];
+	await page.route("**/api/admin/users", (route) =>
+		route.fulfill({
+			json: [
+				{
+					id: 99,
+					email: "maciek@example.test",
+					username: "maciekgangus",
+					createdAt: "2026-11-01T10:00:00Z",
+					owned: 2,
+					visited: 0,
+					lastActive: "2026-12-01T10:00:00Z",
+					bytes: 2048,
+					teacher: false,
+				},
+				{
+					id: 100,
+					email: "anna@example.test",
+					username: "anna",
+					createdAt: "2026-11-02T10:00:00Z",
+					owned: 1,
+					visited: 0,
+					lastActive: "2026-11-20T10:00:00Z",
+					bytes: 512,
+					teacher: true,
+				},
+			],
+		}),
+	);
+	await page.route("**/api/admin/users/99/teacher", async (route) => {
+		const req = route.request();
+		sent.push({
+			headers: req.headers(),
+			body: req.postDataJSON(),
+		});
+		await route.fulfill({ status: 204 });
+	});
+	await page.goto("/admin");
+	await page.getByRole("tab", { name: "Użytkownicy" }).click();
+	const headerBtn = page
+		.locator("#view-users th button.sort-btn")
+		.filter({ hasText: "Nauczyciel" });
+	await expect(headerBtn).toBeVisible();
+
+	const toggle = page.locator(
+		'[role="switch"][aria-label="Rola nauczyciela dla maciekgangus"]',
+	);
+	await expect(toggle).toHaveAttribute("aria-checked", "false");
+	await expect(toggle).toContainText("Nie");
+
+	await toggle.click();
+	await expect(toggle).toHaveAttribute("aria-checked", "true");
+	await expect(toggle).toContainText("Tak");
+	expect(sent).toHaveLength(1);
+	expect(sent[0].headers["x-admin-request"]).toBe("1");
+	expect(sent[0].body).toEqual({ teacher: true });
+
+	await toggle.click();
+	await expect(toggle).toHaveAttribute("aria-checked", "false");
+	await expect(toggle).toContainText("Nie");
+	expect(sent).toHaveLength(2);
+	expect(sent[1].body).toEqual({ teacher: false });
 });

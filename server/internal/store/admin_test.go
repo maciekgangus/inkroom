@@ -133,6 +133,53 @@ func TestRenameUser(t *testing.T) {
 	}
 }
 
+func TestSetTeacher(t *testing.T) {
+	s := open(t)
+	ann, bob := seedAdmin(t, s)
+	users, err := s.AdminUsers()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range users {
+		if u.Teacher {
+			t.Fatalf("new user %+v starts as teacher", u)
+		}
+	}
+	if got, err := s.UserByID(ann.ID); err != nil || got.Teacher {
+		t.Fatalf("UserByID initial = %+v, %v", got, err)
+	}
+	if err := s.SetTeacher(ann.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.UserByID(ann.ID); err != nil || !got.Teacher {
+		t.Fatalf("after SetTeacher(true) = %+v, %v", got, err)
+	}
+	if got, err := s.UserByID(bob.ID); err != nil || got.Teacher {
+		t.Fatalf("bob changed unexpectedly: %+v, %v", got, err)
+	}
+	users, err = s.AdminUsers()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range users {
+		if u.ID == ann.ID && !u.Teacher {
+			t.Fatalf("AdminUsers did not reflect teacher=true: %+v", u)
+		}
+		if u.ID == bob.ID && u.Teacher {
+			t.Fatalf("AdminUsers showed bob as teacher: %+v", u)
+		}
+	}
+	if err := s.SetTeacher(ann.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.UserByID(ann.ID); err != nil || got.Teacher {
+		t.Fatalf("after SetTeacher(false) = %+v, %v", got, err)
+	}
+	if err := s.SetTeacher(9999, true); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing user = %v, want ErrNotFound", err)
+	}
+}
+
 func TestDeleteUserTakesTheirBoardsAndSessions(t *testing.T) {
 	s := open(t)
 	ann, bob := seedAdmin(t, s)

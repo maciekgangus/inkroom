@@ -50,16 +50,22 @@ describe("ZoomControls", () => {
 		expect(onReset).toHaveBeenCalledOnce();
 	});
 
-	test("minus and plus are disabled at the limits", () => {
+	const button = (label: string) =>
+		root.querySelector(`[aria-label="${label}"]`) as HTMLButtonElement;
+
+	test("minus and plus are disabled at the limits, 5% and 1000%", () => {
+		mount(0.05);
+		expect(button("zoom reset").textContent).toBe("5%");
+		expect(button("zoom out").disabled).toBe(true);
+		mount(10);
+		expect(button("zoom reset").textContent).toBe("1000%");
+		expect(button("zoom in").disabled).toBe(true);
+	});
+
+	test("the old limits, 10% and 500%, can be zoomed past", () => {
 		mount(0.1);
-		expect(
-			(root.querySelector('[aria-label="zoom out"]') as HTMLButtonElement)
-				.disabled,
-		).toBe(true);
+		expect(button("zoom out").disabled).toBe(false);
 		mount(5);
-		expect(
-			(root.querySelector('[aria-label="zoom in"]') as HTMLButtonElement)
-				.disabled,
-		).toBe(true);
+		expect(button("zoom in").disabled).toBe(false);
 	});
 });

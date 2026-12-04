@@ -1,7 +1,7 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useId, useState } from "preact/hooks";
 import * as api from "./api";
 import { Captcha } from "./captcha";
-import { Logo } from "./logo";
+import { GoogleMark, Logo } from "./logo";
 
 /** What the server answered after a visit to Google: `?google=denied` or `?google=error` (R-063). */
 const GOOGLE_NOTICES: Record<string, string> = {
@@ -14,25 +14,7 @@ function GoogleLink({ enabled }: { enabled: boolean }) {
 	if (!enabled) return null;
 	return (
 		<a class="google-link" href="/api/auth/google/start">
-			<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-				<title>Google</title>
-				<path
-					fill="#4285F4"
-					d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5a5.6 5.6 0 0 1-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.8z"
-				/>
-				<path
-					fill="#34A853"
-					d="M12 24c3.2 0 6-1.1 7.9-2.9l-3.9-3c-1.1.7-2.5 1.2-4 1.2-3.1 0-5.7-2.1-6.7-4.9H1.3v3.1A12 12 0 0 0 12 24z"
-				/>
-				<path
-					fill="#FBBC05"
-					d="M5.3 14.4a7.2 7.2 0 0 1 0-4.8V6.5H1.3a12 12 0 0 0 0 10.9l4-3z"
-				/>
-				<path
-					fill="#EA4335"
-					d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4A12 12 0 0 0 1.3 6.5l4 3.1C6.3 6.9 8.9 4.8 12 4.8z"
-				/>
-			</svg>
+			<GoogleMark size={18} />
 			Kontynuuj z Google
 		</a>
 	);
@@ -83,6 +65,8 @@ export function AuthForms({ onAuth, navigate, search = "" }: LoginProps) {
 	const [error, setError] = useState(notice ?? "");
 	const [busy, setBusy] = useState(false);
 	const google = useGoogle();
+	const loginId = useId();
+	const passwordId = useId();
 
 	const run = async (form: HTMLFormElement) => {
 		const data = new FormData(form);
@@ -113,20 +97,30 @@ export function AuthForms({ onAuth, navigate, search = "" }: LoginProps) {
 					run(e.currentTarget as HTMLFormElement);
 				}}
 			>
-				<input
-					name="login"
-					type="text"
-					placeholder="E-mail lub nazwa użytkownika"
-					autocomplete="username"
-					required
-				/>
-				<input
-					name="password"
-					type="password"
-					placeholder="Hasło"
-					autocomplete="current-password"
-					required
-				/>
+				<div class="auth-field">
+					<label htmlFor={loginId}>E-mail lub nazwa użytkownika</label>
+					<input
+						id={loginId}
+						name="login"
+						type="text"
+						placeholder="np. anna@example.com"
+						autoComplete="username"
+						autoCapitalize="none"
+						autoCorrect="off"
+						spellcheck={false}
+						required
+					/>
+				</div>
+				<div class="auth-field">
+					<label htmlFor={passwordId}>Hasło</label>
+					<input
+						id={passwordId}
+						name="password"
+						type="password"
+						autoComplete="current-password"
+						required
+					/>
+				</div>
 				{error && (
 					<p class="error" role="alert">
 						{error}
@@ -160,6 +154,9 @@ export function RegisterPage({ navigate }: RegisterProps) {
 	const [error, setError] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [google, setGoogle] = useState(false);
+	const emailId = useId();
+	const usernameId = useId();
+	const passwordId = useId();
 
 	useEffect(() => {
 		api.config().then(
@@ -224,31 +221,49 @@ export function RegisterPage({ navigate }: RegisterProps) {
 					submit(e.currentTarget as HTMLFormElement);
 				}}
 			>
-				<input
-					name="email"
-					type="email"
-					placeholder="E-mail"
-					autocomplete="email"
-					required
-				/>
-				<input
-					name="username"
-					type="text"
-					placeholder="Nazwa użytkownika (3-24 znaki: a-z, 0-9, . _ -)"
-					autocomplete="username"
-					minLength={3}
-					maxLength={24}
-					pattern="[A-Za-z0-9._-]+"
-					required
-				/>
-				<input
-					name="password"
-					type="password"
-					placeholder="Hasło (min. 8 znaków)"
-					autocomplete="new-password"
-					minLength={8}
-					required
-				/>
+				<div class="auth-field">
+					<label htmlFor={emailId}>E-mail</label>
+					<input
+						id={emailId}
+						name="email"
+						type="email"
+						placeholder="np. anna@example.com"
+						autoComplete="email"
+						autoCapitalize="none"
+						autoCorrect="off"
+						spellcheck={false}
+						required
+					/>
+				</div>
+				<div class="auth-field">
+					<label htmlFor={usernameId}>Nazwa użytkownika</label>
+					<input
+						id={usernameId}
+						name="username"
+						type="text"
+						placeholder="3–24 znaki: a-z, 0-9, . _ -"
+						autoComplete="username"
+						autoCapitalize="none"
+						autoCorrect="off"
+						spellcheck={false}
+						minLength={3}
+						maxLength={24}
+						pattern="[A-Za-z0-9._-]+"
+						required
+					/>
+				</div>
+				<div class="auth-field">
+					<label htmlFor={passwordId}>Hasło</label>
+					<input
+						id={passwordId}
+						name="password"
+						type="password"
+						placeholder="Minimum 8 znaków"
+						autoComplete="new-password"
+						minLength={8}
+						required
+					/>
+				</div>
 				<Captcha siteKey={siteKey} onToken={setToken} attempt={attempt} />
 				{error && (
 					<p class="error" role="alert">

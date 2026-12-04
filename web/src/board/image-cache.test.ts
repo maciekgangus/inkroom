@@ -3,6 +3,7 @@ import { ImageCache, type ImageLike } from "./image-cache";
 
 class FakeImage implements ImageLike {
 	src = "";
+	decoding?: "async" | "sync" | "auto";
 	complete = false;
 	naturalWidth = 0;
 	naturalHeight = 0;
@@ -28,9 +29,10 @@ describe("ImageCache", () => {
 		return { cache, created, onLoad };
 	};
 
-	test("requests the image from the board's image endpoint", () => {
+	test("requests the image from the board's image endpoint with async decoding", () => {
 		const { cache, created } = make();
 		cache.get("abc");
+		expect(created[0].decoding).toBe("async");
 		expect(created[0].src).toBe("/api/boards/b1/images/abc");
 	});
 
@@ -109,5 +111,18 @@ describe("ImageCache", () => {
 			expect(cache.get("a")).not.toBeNull();
 			expect(cache.get("b")).not.toBeNull();
 		});
+	});
+});
+
+describe("ImageCache src encoding", () => {
+	test("a src from the network cannot climb out of the board's image path", () => {
+		const created: FakeImage[] = [];
+		const cache = new ImageCache("b1", vi.fn(), () => {
+			const img = new FakeImage();
+			created.push(img);
+			return img;
+		});
+		cache.get("../../auth/me");
+		expect(created[0].src).toBe("/api/boards/b1/images/..%2F..%2Fauth%2Fme");
 	});
 });

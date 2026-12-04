@@ -3,11 +3,39 @@ import type { Dash } from "./board/style";
 
 const KEY = "inkroom.toolStyles";
 
-/** The tools that draw with a line, each remembering its own look (R-097). */
-export type StyledTool = "pen" | "line" | "shape";
+/** Quick colours on the bar when the highlighter is active, bound to keys 1–3 (R-131). */
+export const HIGHLIGHTER_QUICK_COLORS = ["#facc15", "#4ade80", "#f472b6"];
+
+/** Extra highlighter colours behind the fourth colour slot (14 hues to fill the 7×2 palette). */
+export const HIGHLIGHTER_MORE_COLORS = [
+	"#fb923c",
+	"#38bdf8",
+	"#c084fc",
+	"#fb7185",
+	"#a3e635",
+	"#2dd4bf",
+	"#818cf8",
+	"#fef08a",
+	"#bbf7d0",
+	"#fbcfe8",
+	"#fed7aa",
+	"#bae6fd",
+	"#e9d5ff",
+	"#94a3b8",
+];
+
+/** Ready widths of the highlighter (board px; shown ×2 as 30, 50 and 90 px; R-131). */
+export const HIGHLIGHTER_SIZES = [15, 25, 45];
+
+/** Default opacity of the highlighter so underlying ink and PDFs stay readable (R-131). */
+export const HIGHLIGHTER_DEFAULT_OPACITY = 0.35;
+
+/** The tools that draw with a line, each remembering its own look (R-097, R-131). */
+export type StyledTool = "pen" | "highlighter" | "line" | "shape";
 
 const DEFAULTS: Record<StyledTool, Dash> = {
 	pen: "natural", // R-073
+	highlighter: "solid", // R-131
 	line: "solid",
 	shape: "solid",
 };
@@ -37,12 +65,12 @@ const isSize = (n: unknown): n is number =>
 const isOpacity = (n: unknown): n is number =>
 	typeof n === "number" && n >= 0.01 && n <= 1;
 
-/** Lines and shapes have no natural pen (R-073). */
+/** Lines and shapes have no natural pen (R-073); pen and highlighter allow all four styles. */
 const fits = (tool: StyledTool, dash: unknown): dash is Dash =>
 	dash === "solid" ||
 	dash === "dashed" ||
 	dash === "dotted" ||
-	(dash === "natural" && tool === "pen");
+	(dash === "natural" && (tool === "pen" || tool === "highlighter"));
 
 function load(): Kept {
 	if (kept) return kept;
@@ -136,39 +164,70 @@ export function rememberOpacity(tool: string, opacity: number): void {
 
 /**
  * Puts on the settings what a drawing tool had last: its line style, colour, thickness and
- * opacity. With `adopt`, what it never had is taken from the settings in hand and kept for it
- * from now on (a tool used for the first time); without, the defaults stay unsaved.
+ * opacity. The highlighter has its own defaults and never inherits from or leaks into other tools;
+ * for pen, line and shapes, `adopt` keeps what was in hand (unless coming from the highlighter,
+ * which falls back to pen defaults so highlighter settings never leak).
  */
-function wear(settings: Settings, tool: StyledTool, adopt: boolean): void {
+function wear(
+	settings: Settings,
+	tool: StyledTool,
+	adopt: boolean,
+	fromHighlighter = false,
+): void {
 	settings.lineStyle = lineStyleFor(tool);
+	if (tool === "highlighter") {
+		settings.color = colorFor(tool) ?? HIGHLIGHTER_QUICK_COLORS[0];
+		settings.size = sizeFor(tool) ?? HIGHLIGHTER_SIZES[1];
+		settings.opacity = opacityFor(tool) ?? HIGHLIGHTER_DEFAULT_OPACITY;
+		return;
+	}
 	const color = colorFor(tool);
 	if (color) settings.color = color;
-	else if (adopt) rememberColor(tool, settings.color);
+	else {
+		const next = fromHighlighter
+			? (colorFor("pen") ?? "#111111")
+			: settings.color;
+		settings.color = next;
+		if (adopt) rememberColor(tool, next);
+	}
 	const size = sizeFor(tool);
 	if (size !== undefined) settings.size = size;
-	else if (adopt) rememberSize(tool, settings.size);
+	else {
+		const next = fromHighlighter ? (sizeFor("pen") ?? 2) : settings.size;
+		settings.size = next;
+		if (adopt) rememberSize(tool, next);
+	}
 	const opacity = opacityFor(tool);
 	if (opacity !== undefined) settings.opacity = opacity;
-	else if (adopt && settings.opacity !== undefined)
+	else if (fromHighlighter) {
+		const next = opacityFor("pen") ?? 1;
+		settings.opacity = next;
+		if (adopt) rememberOpacity(tool, next);
+	} else if (adopt && settings.opacity !== undefined) {
 		rememberOpacity(tool, settings.opacity);
+	}
 }
 
 /**
- * Switches the tool and, for pen, line and shapes, restores the line style, colour, thickness and
- * opacity that tool had last, so a dashed blue line and a solid red pen do not have to be set
- * again after each switch (R-097). What is in hand goes to the tool being left, and a tool used
- * for the first time starts with what is in hand.
+ * Switches the tool and, for pen, highlighter, line and shapes, restores the line style, colour,
+ * thickness and opacity that tool had last, so a dashed blue line, a yellow highlighter and a
+ * solid red pen do not have to be set again after each switch (R-097, R-131). What is in hand
+ * goes to the tool being left, and a tool used for the first time starts with what is in hand
+ * (except highlighter, which always uses its own defaults).
  */
 export function switchTool(settings: Settings, tool: Settings["tool"]): void {
 	const from = settings.tool;
 	if (isStyled(from)) {
 		rememberColor(from, settings.color);
 		rememberSize(from, settings.size);
-		if (settings.opacity !== undefined) rememberOpacity(from, settings.opacity);
+		rememberOpacity(from, settings.opacity ?? 1);
 	}
+	const fromHighlighter =
+		from === "highlighter" ||
+		(!isStyled(from) && load().last === "highlighter");
 	settings.tool = tool;
 	if (!isStyled(tool)) return;
-	wear(settings, tool, true);
+	wear(settings, tool, true, fromHighlighter);
 	const k = load();
 	if (k.last !== tool) {
 		k.last = tool;

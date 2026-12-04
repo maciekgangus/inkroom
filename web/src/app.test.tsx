@@ -64,6 +64,9 @@ const LOGGED_OUT: Reply = { status: 401, body: { error: "not logged in" } };
 const LOGGED_IN: Reply = {
 	body: { email: "ola@example.com", username: "ola.k" },
 };
+const TEACHER: Reply = {
+	body: { email: "ola@example.com", username: "ola.k", teacher: true },
+};
 
 describe("App", () => {
 	let root: HTMLElement;
@@ -255,6 +258,22 @@ describe("App", () => {
 			await click("Załóż konto");
 			expect(navigate).toHaveBeenCalledWith("/register");
 		});
+
+		test("login inputs have associated labels and disable identifier autocorrect", async () => {
+			mockApi({ "GET /api/me": LOGGED_OUT });
+			await mount({ path: "/" });
+			await waitText("Zaloguj");
+			const login = root.querySelector(
+				'input[name="login"]',
+			) as HTMLInputElement;
+			const pass = root.querySelector(
+				'input[name="password"]',
+			) as HTMLInputElement;
+			expect(login.labels).toHaveLength(1);
+			expect(pass.labels).toHaveLength(1);
+			expect(login.getAttribute("autocapitalize")).toBe("none");
+			expect(login.getAttribute("autocorrect")).toBe("off");
+		});
 	});
 
 	describe("register page (R-054)", () => {
@@ -355,6 +374,23 @@ describe("App", () => {
 			expect(navigate).toHaveBeenCalledWith("/");
 		});
 
+		test("registration inputs have associated labels and disable identifier autocorrect", async () => {
+			await open();
+			for (const name of ["email", "username", "password"]) {
+				const el = root.querySelector(
+					`input[name="${name}"]`,
+				) as HTMLInputElement;
+				expect(el.labels, name).toHaveLength(1);
+			}
+			for (const name of ["email", "username"]) {
+				const el = root.querySelector(
+					`input[name="${name}"]`,
+				) as HTMLInputElement;
+				expect(el.getAttribute("autocapitalize")).toBe("none");
+				expect(el.getAttribute("autocorrect")).toBe("off");
+			}
+		});
+
 		test("without a site key the page says registration is closed", async () => {
 			mockApi({
 				"GET /api/me": LOGGED_OUT,
@@ -417,6 +453,23 @@ describe("App", () => {
 			expect(text()).toContain("Moje tablice");
 			expect(text()).toContain("Tablice, do których mam dostęp");
 			expect(text()).toContain("Cudza");
+		});
+
+		test("while boards load, the sidebar column is already there, so the layout does not jump", async () => {
+			vi.stubGlobal(
+				"fetch",
+				vi.fn(async (path: string) =>
+					path === "/api/me"
+						? { ok: true, status: 200, json: async () => LOGGED_IN.body }
+						: new Promise(() => {}),
+				),
+			);
+			await mount({ path: "/" });
+			await waitText("Wczytywanie");
+			const shell = root.querySelector(".panel-shell") as HTMLElement;
+			expect(shell.firstElementChild?.classList.contains("panel-sidebar")).toBe(
+				true,
+			);
 		});
 
 		test("creates a board with a name and opens it", async () => {
@@ -1226,14 +1279,79 @@ describe("App", () => {
 			expect(boardItem("Matma").textContent).toContain("Tablica: tomek");
 		});
 
-		test("logging out returns to the login forms", async () => {
-			const api = mockApi({
+		test("shows the calendar link to a teacher only (R-135)", async () => {
+			mockApi({
 				"GET /api/me": LOGGED_IN,
+				"GET /api/boards": { body: boards },
+			});
+			await mount({ path: "/" });
+			await waitText("Matma");
+			expect(root.querySelector('a[href="/calendar"]')).toBeNull();
+		});
+
+		test("asks for the upcoming lessons above the boards for a teacher only (R-139)", async () => {
+			const asked = (calls: unknown[][]) =>
+				calls.some(([p]) => String(p).startsWith("/api/calendar?"));
+			let api = mockApi({
+				"GET /api/me": LOGGED_IN,
+				"GET /api/boards": { body: boards },
+			});
+			await mount({ path: "/" });
+			await waitText("Matma");
+			expect(asked(api.fn.mock.calls)).toBe(false);
+			render(null, root);
+			api = mockApi({
+				"GET /api/me": TEACHER,
+				"GET /api/boards": { body: boards },
+			});
+			await mount({ path: "/" });
+			await waitText("Matma");
+			expect(asked(api.fn.mock.calls)).toBe(true);
+		});
+
+		test("sends an account that is not a teacher away from the calendar (R-135)", async () => {
+			const api = mockApi({ "GET /api/me": LOGGED_IN });
+			const navigate = vi.fn();
+			await mount({ path: "/calendar", navigate });
+			await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith("/"));
+			expect(api.fn.mock.calls.map(([p]) => p)).not.toContainEqual(
+				expect.stringContaining("/api/calendar"),
+			);
+		});
+
+		test("the link from a lesson e-mail (/?konto) opens the account window (R-137)", async () => {
+			mockApi({
+				"GET /api/me": LOGGED_IN,
+				"GET /api/boards": { body: boards },
+			});
+			await mount({ path: "/", search: "?konto" });
+			await waitText("Powiadomienia");
+			expect(root.querySelector('input[name="lesson-mails"]')).not.toBeNull();
+		});
+
+		test("logging out returns to the login forms and clears preview cache", async () => {
+			localStorage.setItem(
+				"inkroom.preview.abc",
+				JSON.stringify({ tag: "t1", url: "data:image/png;base64,AA", at: 1 }),
+			);
+			const api = mockApi({
+				"GET /api/me": TEACHER,
 				"GET /api/boards": { body: boards },
 				"POST /api/logout": { status: 204 },
 			});
 			await mount({ path: "/" });
 			await waitText("Matma");
+			expect(
+				root.querySelector("fieldset.view-switch > legend"),
+			).not.toBeNull();
+			await act(async () => {
+				button("Filtr")?.click();
+			});
+			expect(root.querySelector("search.filter-menu")).not.toBeNull();
+			const searchInput = root.querySelector(
+				'input[name="search"]',
+			) as HTMLInputElement;
+			expect(searchInput.getAttribute("autocorrect")).toBe("off");
 			const calendar = root.querySelector(
 				'a[href="/calendar"]',
 			) as HTMLAnchorElement;
@@ -1245,6 +1363,7 @@ describe("App", () => {
 			await click("Wyloguj");
 			await waitText("Zaloguj");
 			expect(api.called("POST /api/logout")).toHaveLength(1);
+			expect(localStorage.getItem("inkroom.preview.abc")).toBeNull();
 		});
 	});
 
@@ -1270,6 +1389,12 @@ describe("App", () => {
 			await vi.waitFor(() =>
 				expect(root.querySelector('input[name="name"]')).not.toBeNull(),
 			);
+			const guestInput = root.querySelector(
+				'input[name="name"]',
+			) as HTMLInputElement;
+			expect(guestInput.labels).toHaveLength(1);
+			expect(guestInput.required).toBe(true);
+			expect(guestInput.getAttribute("autocomplete")).toBe("name");
 			expect(root.querySelector("canvas")).toBeNull();
 
 			fill("name", "Ola");
@@ -1300,6 +1425,19 @@ describe("App", () => {
 				expect(localStorage.getItem("inkroom.name")).toBeNull();
 			}
 			expect(createSocket).not.toHaveBeenCalled();
+		});
+
+		test("the board socket asks for the snapshot in chunks (R-120)", async () => {
+			mockApi({
+				"GET /api/me": LOGGED_IN,
+				[`GET /api/boards/${ID}`]: { body: { id: ID, name: "Matma" } },
+			});
+			const createSocket = vi.fn((_url: string) => fakeSocket());
+			await mount({ path: `/b/${ID}`, createSocket });
+			await vi.waitFor(() => expect(createSocket).toHaveBeenCalledOnce());
+			const url = new URL(createSocket.mock.calls[0][0]);
+			expect(url.pathname).toBe(`/ws/${ID}`);
+			expect(url.searchParams.get("chunks")).toBe("1");
 		});
 
 		describe("entering as the Administrator with a ticket from the admin panel (R-065)", () => {
@@ -1357,7 +1495,7 @@ describe("App", () => {
 			await vi.waitFor(() =>
 				expect(
 					root.querySelectorAll('canvas:not([aria-label="board map"])'),
-				).toHaveLength(2),
+				).toHaveLength(4),
 			);
 			await vi.waitFor(() =>
 				expect(createSocket).toHaveBeenCalledWith(
@@ -1389,7 +1527,7 @@ describe("App", () => {
 			await vi.waitFor(() =>
 				expect(
 					root.querySelectorAll('canvas:not([aria-label="board map"])'),
-				).toHaveLength(2),
+				).toHaveLength(4),
 			);
 			expect(root.querySelector('input[name="name"]')).toBeNull();
 			await vi.waitFor(() => expect(createSocket).toHaveBeenCalledOnce());
@@ -1407,7 +1545,7 @@ describe("App", () => {
 				await vi.waitFor(() =>
 					expect(
 						root.querySelectorAll('canvas:not([aria-label="board map"])'),
-					).toHaveLength(2),
+					).toHaveLength(4),
 				);
 				return { api, socket };
 			};
@@ -1444,6 +1582,25 @@ describe("App", () => {
 				expect(pick("grid")).toBeNull();
 			});
 
+			test("ownership given or taken live updates the owner tools without a reload (R-122)", async () => {
+				sessionStorage.setItem("inkroom.authorId", "me");
+				const { socket } = await open(false);
+				const peers = (owner: boolean) =>
+					act(async () => {
+						socket.onmessage?.({
+							data: JSON.stringify({
+								t: "peers",
+								peers: [{ id: "me", name: "ola.k", userId: 1, owner }],
+							}),
+						});
+					});
+				expect(pick("grid")).toBeNull();
+				await peers(true);
+				expect(pick("grid")).not.toBeNull();
+				await peers(false);
+				expect(pick("grid")).toBeNull();
+			});
+
 			test("the owner picks a background and it is saved", async () => {
 				const { api } = await open(true);
 				await act(async () => {
@@ -1463,6 +1620,9 @@ describe("App", () => {
 				"GET /api/contacts": { body: { contacts: [] } },
 				[`GET /api/boards/${ID}`]: {
 					body: { id: ID, name: "Matma", owner: true },
+				},
+				[`POST /api/boards/${ID}/owners`]: {
+					body: { added: { id: 7, username: "kasia.w" }, owners: [] },
 				},
 				"POST /api/contacts": {
 					status: 201,
@@ -1484,7 +1644,7 @@ describe("App", () => {
 			await vi.waitFor(() =>
 				expect(
 					root.querySelectorAll('canvas:not([aria-label="board map"])'),
-				).toHaveLength(2),
+				).toHaveLength(4),
 			);
 
 			await act(async () => {
@@ -1529,6 +1689,21 @@ describe("App", () => {
 				),
 			);
 
+			// The co-owner is added by account id, never by the name the peer shows.
+			await act(async () => kasiaChip.click());
+			const addOwnerBtn = [
+				...root.querySelectorAll('.person-popover button[role="menuitem"]'),
+			].find((b) =>
+				b.textContent?.includes("Dodaj jako współwłaściciela"),
+			) as HTMLButtonElement;
+			await act(async () => addOwnerBtn.click());
+			await vi.waitFor(() =>
+				expect(api.called(`POST /api/boards/${ID}/owners`)).toHaveLength(1),
+			);
+			expect(api.called(`POST /api/boards/${ID}/owners`)[0].body).toEqual({
+				userId: 7,
+			});
+
 			// Clicking a guest's avatar explains they don't have an Inkroom account.
 			const guestChip = root.querySelector(
 				'button.participant[data-name="Gość"]',
@@ -1537,6 +1712,84 @@ describe("App", () => {
 			expect(root.querySelector(".person-popover-note")?.textContent).toContain(
 				"Gość bez konta",
 			);
+		});
+
+		describe("lesson recording role (R-130)", () => {
+			const REC = {
+				id: "r1",
+				name: "Lekcja 1",
+				createdAt: "2026-12-01T08:00:00Z",
+				durationMs: 65_000,
+				bytes: 12 << 20,
+				finished: true,
+				video: "",
+				videoProgress: 0,
+				videoBytes: 0,
+			};
+
+			const openRecordings = async (teacher: boolean, owner: boolean) => {
+				mockApi({
+					"GET /api/me": {
+						body: { email: "ola@example.com", username: "ola.k", teacher },
+					},
+					[`GET /api/boards/${ID}`]: { body: { id: ID, name: "Matma", owner } },
+					[`GET /api/boards/${ID}/recordings`]: { body: [REC] },
+				});
+				await mount({ path: `/b/${ID}`, createSocket: fakeSocket });
+				await vi.waitFor(() =>
+					expect(
+						root.querySelectorAll('canvas:not([aria-label="board map"])'),
+					).toHaveLength(4),
+				);
+				await click("Nagrania");
+				await vi.waitFor(() =>
+					expect(document.body.querySelector(".recordings-pop")).not.toBeNull(),
+				);
+				await vi.waitFor(() =>
+					expect(
+						document.body.querySelector(".recordings-pop")?.textContent,
+					).toContain("Lekcja 1"),
+				);
+			};
+
+			test("owner without teacher role sees the recording list, rename and delete, but not the record button", async () => {
+				await openRecordings(false, true);
+				expect(
+					document.body.querySelector('button[aria-label="Nagrywaj"]'),
+				).toBeNull();
+				expect(
+					document.body.querySelector(`a[href="/b/${ID}/r/r1"]`),
+				).not.toBeNull();
+				expect(
+					document.body.querySelector('[aria-label="Zmień nazwę nagrania"]'),
+				).not.toBeNull();
+				expect(
+					document.body.querySelector('[aria-label="Usuń nagranie"]'),
+				).not.toBeNull();
+			});
+
+			test("owner with teacher role sees the record button", async () => {
+				await openRecordings(true, true);
+				expect(
+					document.body.querySelector('button[aria-label="Nagrywaj"]'),
+				).not.toBeNull();
+			});
+
+			test("non-owner with teacher role does not see the record, rename or delete buttons", async () => {
+				await openRecordings(true, false);
+				expect(
+					document.body.querySelector('button[aria-label="Nagrywaj"]'),
+				).toBeNull();
+				expect(
+					document.body.querySelector('[aria-label="Zmień nazwę nagrania"]'),
+				).toBeNull();
+				expect(
+					document.body.querySelector('[aria-label="Usuń nagranie"]'),
+				).toBeNull();
+				expect(
+					document.body.querySelector(`a[href="/b/${ID}/r/r1"]`),
+				).not.toBeNull();
+			});
 		});
 	});
 });

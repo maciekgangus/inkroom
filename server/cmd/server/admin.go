@@ -2,10 +2,8 @@ package main
 
 import (
 	_ "embed"
-	"encoding/json"
 	"errors"
 	"net/http"
-	"strconv"
 
 	"github.com/maciekgangus/inkroom/server/internal/cfaccess"
 	"github.com/maciekgangus/inkroom/server/internal/store"
@@ -65,7 +63,7 @@ func (a *app) adminOnly(next http.HandlerFunc) http.HandlerFunc {
 		// The admin page is embedded in the binary and uses one inline script, so the app's CSP
 		// (script-src 'self') would block it; this page gets its own policy that still allows no
 		// external scripts or frames (security audit 2026-11).
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 		next(w, r)
 	}
 }
@@ -118,21 +116,19 @@ func (a *app) adminListFeedback(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (a *app) adminMarkFeedback(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	id, ok := pathID(w, r)
 	var body struct {
 		Read bool `json:"read"`
 	}
-	if err != nil || json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes)).Decode(&body) != nil {
-		writeError(w, http.StatusBadRequest, "Nieprawidłowe żądanie")
+	if !ok || !readBody(w, r, &body) {
 		return
 	}
 	a.adminDone(w, a.st.SetFeedbackRead(id, body.Read))
 }
 
 func (a *app) adminDeleteFeedback(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "Nieprawidłowe żądanie")
+	id, ok := pathID(w, r)
+	if !ok {
 		return
 	}
 	a.adminDone(w, a.st.DeleteFeedback(id))

@@ -50,6 +50,8 @@ const server = spawn(path.join(tmp, "server"), [], {
 		...process.env,
 		DATA_DIR: dataDir,
 		PORT: String(PORT),
+		// A server with a seeded account refuses to listen on all interfaces (security audit 2026-11).
+		BIND_ADDR: `127.0.0.1:${PORT}`,
 		STATIC_DIR: path.join(ROOT, "web/dist"),
 		METRICS_ADDR: `127.0.0.1:${PORT + 1000}`,
 		SEED_USER_EMAIL: EMAIL,
@@ -147,12 +149,15 @@ async function openPage(boardId, view) {
 	const page = await context.newPage();
 	const cdp = await context.newCDPSession(page);
 	const browserCdp = await browser.newBrowserCDPSession();
+	// The snapshot is one message or, chunked (R-120), snapshot_start, chunks and snapshot_end:
+	// the bytes of all its frames are summed.
 	let snapshotBytes = 0;
 	page.on("websocket", (ws) =>
 		ws.on("framereceived", (f) => {
-			const len =
-				typeof f.payload === "string" ? f.payload.length : f.payload.byteLength;
-			if (len > snapshotBytes) snapshotBytes = len;
+			if (typeof f.payload !== "string") return;
+			const s = f.payload;
+			if (s.startsWith('{"t":"snapshot') || s.endsWith('"t":"snapshot"}'))
+				snapshotBytes += s.length;
 		}),
 	);
 	// The JS heap peak while loading (the parse spike), polled.

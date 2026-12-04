@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import * as api from "../api";
 import type { Background } from "../board/background";
 import { CanvasRenderer } from "../board/canvas-renderer";
+import type { Card } from "../board/card";
 import { ImageCache } from "../board/image-cache";
+import { cardsOf, tasksOf } from "../board/tasks";
 import { fontsChanged, setFontReadyHandler } from "../board/text";
 import { TEXT_FONT_FAMILY, textFont } from "../board/text-wrap";
 import { Viewport } from "../board/viewport";
@@ -19,6 +21,7 @@ const RATES = [0.5, 1, 1.5, 2];
 
 function syncLook(canvas: CanvasRenderer, bg: Background): void {
 	canvas.background = bg;
+	canvas.theme = currentTheme();
 	const style = getComputedStyle(document.documentElement);
 	canvas.gridColor =
 		style.getPropertyValue("--grid").trim() || canvas.gridColor;
@@ -51,6 +54,8 @@ export function ReplayView({ boardId, recId }: Props) {
 	const [name, setName] = useState("");
 	const [owner, setOwner] = useState(false);
 	const theme = useTheme();
+	const bgRef = useRef<HTMLCanvasElement>(null);
+	const cardsRef = useRef<HTMLCanvasElement>(null);
 	const committedRef = useRef<HTMLCanvasElement>(null);
 	const liveRef = useRef<HTMLCanvasElement>(null);
 	const audioRef = useRef<HTMLAudioElement>(null);
@@ -93,16 +98,33 @@ export function ReplayView({ boardId, recId }: Props) {
 		: 0;
 
 	useEffect(() => {
+		const bg = bgRef.current;
+		const cards = cardsRef.current;
 		const committed = committedRef.current;
 		const live = liveRef.current;
 		const audio = audioRef.current;
-		if (!ready || !committed || !live || !audio) return;
+		if (!ready || !bg || !committed || !live || !audio) return;
 		const { engine } = ready;
 		let gone = false;
 		const images = new ImageCache(boardId, () =>
 			canvas.redraw(engine.board.strokes),
 		);
-		const canvas = new CanvasRenderer(committed, live, viewport, images);
+		const canvas = new CanvasRenderer(
+			committed,
+			live,
+			viewport,
+			images,
+			undefined,
+			bg,
+			cards,
+		);
+		let counted: { version: number; list: Card[] } | null = null;
+		canvas.setCards(() => {
+			const { version, strokes } = engine.board;
+			if (counted?.version !== version)
+				counted = { version, list: cardsOf(tasksOf(strokes)) };
+			return counted.list;
+		});
 		canvas.ink = (c) => displayColor(c, currentTheme());
 		canvas.setQuery((rect, all) =>
 			all === engine.board.strokes ? engine.board.queryView(rect) : all,
@@ -200,7 +222,7 @@ export function ReplayView({ boardId, recId }: Props) {
 		};
 	}, [ready, boardId, viewport, duration]);
 
-	// The grid is drawn on the board canvas: tell it the kind and the theme's colour (as the board does).
+	// The grid is drawn on its own background canvas (R-032, ADR 0037): tell it the kind and the theme's colour (as the board does).
 	useEffect(() => {
 		const canvas = rendererRef.current;
 		if (!canvas) return;
@@ -268,6 +290,8 @@ export function ReplayView({ boardId, recId }: Props) {
 	return (
 		<>
 			<div class="board-bg" data-background={background} />
+			<canvas id="bg" ref={bgRef} />
+			<canvas id="cards" ref={cardsRef} />
 			<canvas id="board" ref={committedRef} />
 			<canvas id="live" ref={liveRef} />
 			<Cursors cursors={cursors} viewport={viewport} />
