@@ -380,9 +380,16 @@ export function ChatPanel(props: ChatPanelProps) {
 								type="button"
 								class="chat-new"
 								disabled={sending}
-								onClick={props.onCrop}
+								title={
+									props.hasSelection
+										? "Wyślij zaznaczone elementy"
+										: "Wytnij prostokąt z tablicy"
+								}
+								onClick={() =>
+									props.hasSelection ? start(props.capture()) : props.onCrop()
+								}
 							>
-								+ Prostokąt
+								+ Zaznaczenie
 							</button>
 						)}
 						{info.canAsk && (
@@ -403,16 +410,6 @@ export function ChatPanel(props: ChatPanelProps) {
 								hidden
 								onChange={(e) => startPhoto(e.currentTarget)}
 							/>
-						)}
-						{info.canAsk && props.hasSelection && (
-							<button
-								type="button"
-								class="chat-new"
-								disabled={sending}
-								onClick={() => start(props.capture())}
-							>
-								+ Zaznaczenie
-							</button>
 						)}
 					</nav>
 					{thread ? (

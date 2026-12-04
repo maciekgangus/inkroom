@@ -60,6 +60,7 @@ describe("ChatPanel (R-145)", () => {
 	const show = async (
 		capture: () => string | null = () => null,
 		open = true,
+		selection = true,
 	) => {
 		await act(() =>
 			render(
@@ -67,7 +68,7 @@ describe("ChatPanel (R-145)", () => {
 					open={open}
 					boardId="b"
 					author="Ola"
-					hasSelection
+					hasSelection={selection}
 					capture={capture}
 					onCrop={onCrop}
 					onInsert={onInsert}
@@ -293,11 +294,13 @@ describe("ChatPanel (R-145)", () => {
 		expect(root.querySelector("[role='status'].chat-skeleton")).not.toBeNull();
 	});
 
-	test("offers to cut a rectangle out of the board", async () => {
+	test("cuts a rectangle out of the board when nothing is selected", async () => {
 		vi.mocked(api.getChat).mockResolvedValue(info());
-		await show();
-		await click("Prostokąt");
+		await show(undefined, true, false);
+		expect(button("Prostokąt")).toBeUndefined();
+		await click("Zaznaczenie");
 		expect(onCrop).toHaveBeenCalled();
+		expect(api.newThread).not.toHaveBeenCalled();
 	});
 
 	test("puts a finished answer on the board or on the clipboard", async () => {
