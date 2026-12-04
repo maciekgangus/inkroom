@@ -4,8 +4,13 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import * as api from "./api";
 import { ChatPanel } from "./chat-panel";
 import type { ChatEvent, ChatInfo, Thread } from "./model";
+import { readPhoto } from "./photo";
 
 vi.mock("./api");
+vi.mock("./photo", async (real) => ({
+	...(await real<typeof import("./photo")>()),
+	readPhoto: vi.fn(),
+}));
 
 const draft: Thread = {
 	id: "t1",
@@ -367,6 +372,61 @@ describe("ChatPanel (R-145)", () => {
 		expect(execCommand).toHaveBeenCalledWith("copy");
 		expect(copiedText).toBe("Policz");
 		expect(root.textContent).toContain("Skopiowano");
+	});
+
+	test("starts a task from a photo (R-149)", async () => {
+		vi.mocked(api.getChat).mockResolvedValue(info());
+		vi.mocked(api.newThread).mockResolvedValue({
+			...draft,
+			status: "reading",
+			task: "",
+		});
+		vi.mocked(readPhoto).mockResolvedValue("data:image/jpeg;base64,AA==");
+		await show();
+		const input = root.querySelector<HTMLInputElement>(
+			"input[type='file']",
+		) as HTMLInputElement;
+		expect(input.accept).toBe("image/*");
+		const file = new File(["x"], "zadanie.jpg", { type: "image/jpeg" });
+		Object.defineProperty(input, "files", { value: [file] });
+		await act(() => {
+			input.dispatchEvent(new Event("change"));
+		});
+		await flush();
+		expect(readPhoto).toHaveBeenCalledWith(file);
+		expect(api.newThread).toHaveBeenCalledWith(
+			"b",
+			"data:image/jpeg;base64,AA==",
+			"Ola",
+			false,
+		);
+		expect(root.textContent).toContain("Czytam");
+	});
+
+	test("resizes from the top-left corner and remembers the size", async () => {
+		vi.mocked(api.getChat).mockResolvedValue(info());
+		await show();
+		const panel = root.querySelector<HTMLElement>(".chat") as HTMLElement;
+		vi.spyOn(panel, "getBoundingClientRect").mockReturnValue(
+			new DOMRect(500, 200, 480, 600),
+		);
+		const grip = root.querySelector(".chat-resize") as HTMLElement;
+		const at = (type: string, x: number, y: number) =>
+			act(() => {
+				grip.dispatchEvent(
+					new MouseEvent(type, { clientX: x, clientY: y, bubbles: true }),
+				);
+			});
+		await at("pointerdown", 500, 200);
+		await at("pointermove", 400, 150);
+		await at("pointerup", 400, 150);
+		expect(panel.style.getPropertyValue("--chat-w")).toBe("580px");
+		expect(panel.style.getPropertyValue("--chat-h")).toBe("650px");
+		expect(localStorage.getItem("inkroom.chat.size")).toBe("580,650");
+		render(null, root);
+		await show();
+		const again = root.querySelector<HTMLElement>(".chat") as HTMLElement;
+		expect(again.style.getPropertyValue("--chat-w")).toBe("580px");
 	});
 
 	test("offers no copy of an answer still on its way", async () => {
