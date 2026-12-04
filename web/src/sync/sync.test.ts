@@ -1478,3 +1478,55 @@ describe("SyncClient", () => {
 		});
 	});
 });
+
+describe("SyncClient load progress (R-144)", () => {
+	test("tells how much of the board has come, when it is on, and when the connection drops", () => {
+		vi.useFakeTimers();
+		const sockets: FakeSocket[] = [];
+		const events: unknown[] = [];
+		const c = new SyncClient(new Board(), {
+			createSocket: () => {
+				const s = new FakeSocket();
+				sockets.push(s);
+				return s;
+			},
+			onUpdate: () => {},
+			schedule: () => {},
+			onLoading: (got, total) => events.push(["loading", got, total]),
+			onLoaded: () => events.push("loaded"),
+			onDropped: () => events.push("dropped"),
+		});
+		c.connect();
+		const sock = () => sockets[sockets.length - 1];
+		sock().open();
+		sock().receive({ t: "snapshot_start", background: "plain", total: 3 });
+		sock().receive({
+			t: "snapshot_chunk",
+			strokes: [stroke("1"), stroke("2")],
+		});
+		sock().drop(); // cut off halfway: the next snapshot starts again
+		vi.advanceTimersByTime(1000);
+		sock().open();
+		sock().receive({ t: "snapshot_start", background: "plain", total: 3 });
+		sock().receive({
+			t: "snapshot_chunk",
+			strokes: [stroke("1"), stroke("2")],
+		});
+		sock().receive({ t: "snapshot_chunk", strokes: [stroke("3")] });
+		sock().receive({ t: "snapshot_end" });
+		// An older server sends the board whole, with no progress.
+		sock().receive({ t: "snapshot", strokes: [] });
+		expect(events).toEqual([
+			["loading", 0, 3],
+			["loading", 2, 3],
+			"dropped",
+			["loading", 0, 3],
+			["loading", 2, 3],
+			["loading", 3, 3],
+			"loaded",
+			"loaded",
+		]);
+		c.close();
+		vi.useRealTimers();
+	});
+});

@@ -26,6 +26,10 @@ test("somebody else's board has its name where the owner's has it", async ({
 
 	// The owner's name is a button (it can be renamed): the reference for how it should sit.
 	await page.goto(`/b/${board.id}`);
+	await page.waitForSelector(".topbar");
+	// on a tablet the name is behind a button (R-110)
+	const fold = page.locator("[aria-label='Nazwa tablicy']");
+	if (await fold.count()) await fold.tap();
 	await page.waitForSelector(".board-title button.name");
 	const owners = await offset(page, ".board-title button.name");
 
@@ -35,6 +39,9 @@ test("somebody else's board has its name where the owner's has it", async ({
 	await gp.goto(`/b/${board.id}`);
 	await gp.fill('input[name="name"]', "Gosc");
 	await gp.press('input[name="name"]', "Enter");
+	await gp.waitForSelector(".topbar");
+	const guestFold = gp.locator("[aria-label='Nazwa tablicy']");
+	if (await guestFold.count()) await guestFold.tap();
 	await gp.waitForSelector(".board-title span.name");
 	const guests = await offset(gp, ".board-title span.name");
 

@@ -18,12 +18,19 @@ test.describe("layout on an iPad screen", () => {
 		}
 	});
 
-	test("the top bar fits the screen, in at most two rows", async ({ page }) => {
-		const vw = page.viewportSize()?.width ?? 0;
+	test("the top bar fits the screen: one row upright, one column across (R-110)", async ({
+		page,
+	}) => {
+		const { width: vw, height: vh } = page.viewportSize() ?? {
+			width: 0,
+			height: 0,
+		};
 		const box = await page.locator(".topbar").boundingBox();
 		expect(box?.x).toBeGreaterThanOrEqual(0);
 		expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(vw);
-		expect(box?.height).toBeLessThan(160);
+		expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(vh);
+		if (vw > vh) expect(box?.width).toBeLessThan(64);
+		else expect(box?.height).toBeLessThan(64);
 	});
 
 	test("nothing sticks out of the screen", async ({ page }) => {
@@ -33,7 +40,7 @@ test.describe("layout on an iPad screen", () => {
 		};
 		for (const sel of [
 			".toolbar",
-			".board-title",
+			"[aria-label='Nazwa tablicy']",
 			".participants",
 			".zoom",
 			".backgrounds",

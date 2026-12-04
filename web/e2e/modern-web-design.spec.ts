@@ -237,13 +237,14 @@ test("board keeps non-overlapping islands across viewports and ShortcutsDialog u
 				document.documentElement.clientWidth,
 		);
 		expect(overflow).toBe(false);
-		const topbar = await page.locator(".topbar").boundingBox();
-		const toolbar = await page.locator(".toolbar").boundingBox();
-		expect(topbar).not.toBeNull();
-		expect(toolbar).not.toBeNull();
-		if (topbar && toolbar) {
-			expect(intersects(topbar, toolbar)).toBe(false);
-		}
+		// polled: the bar and the tools change their layout on the resize one after the other
+		await expect
+			.poll(async () => {
+				const topbar = await page.locator(".topbar").boundingBox();
+				const toolbar = await page.locator(".toolbar").boundingBox();
+				return !!topbar && !!toolbar && !intersects(topbar, toolbar);
+			})
+			.toBe(true);
 	}
 
 	await page.setViewportSize({ width: 768, height: 1024 });
