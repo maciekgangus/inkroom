@@ -3,7 +3,14 @@ import type { Stroke } from "../board/board";
 import { evalFn, planeFrame } from "../board/functions";
 import { textBox } from "../board/text";
 import { splitAnswer } from "./scene";
-import { compileAnswer, INK, type Place, SCENE_HEX } from "./scene-compile";
+import {
+	answerSpot,
+	compileAnswer,
+	INK,
+	type Place,
+	placeOf,
+	SCENE_HEX,
+} from "./scene-compile";
 
 const block = (obj: object) => `\`\`\`inkroom\n${JSON.stringify(obj)}\n\`\`\``;
 const plot = {
@@ -250,5 +257,68 @@ describe("marks on the work they were asked about", () => {
 		expect(
 			Math.hypot(tick.points[1][0] - end[0], tick.points[1][1] - end[1]),
 		).toBeLessThan(20);
+	});
+});
+
+describe("where the answer goes", () => {
+	const size = { w: 200, h: 100 };
+	const place: Place = { x: 0, y: 0, w: 300, h: 150 };
+
+	test("right of the work it answers, its top level with it", () => {
+		expect(answerSpot(size, place, [9, 9], () => true)).toEqual([460, 50]);
+	});
+
+	test("further right while something lies there", () => {
+		const freeFar = (r: { minX: number }) => r.minX > 500;
+		expect(answerSpot(size, place, [9, 9], freeFar)).toEqual([700, 50]);
+	});
+
+	test("in the middle of the view without a place", () => {
+		expect(answerSpot(size, null, [9, 9], () => true)).toEqual([9, 9]);
+	});
+});
+
+describe("the place of a picture", () => {
+	const el = (id: string, x: number, extra: Partial<Stroke> = {}) =>
+		asStroke({
+			id,
+			kind: "rect",
+			color: "#111",
+			size: 2,
+			points: [
+				[x, 5, 0.5],
+				[x + 10, 15, 0.5],
+			],
+			...extra,
+		});
+	const region = { minX: 0, minY: 0, maxX: 100, maxY: 50 };
+
+	test("is the region, with a task when everything with a task shares one, and the first element", () => {
+		expect(
+			placeOf(region, [
+				el("a", 10, { task: "t" }),
+				el("b", 40),
+				el("c", 60, { task: "t" }),
+			]),
+		).toEqual({
+			x: 0,
+			y: 0,
+			w: 100,
+			h: 50,
+			task: "t",
+			ref: { id: "a", x: 10, y: 5 },
+		});
+	});
+
+	test("has no task when the picture shows two", () => {
+		const p = placeOf(region, [
+			el("a", 10, { task: "t" }),
+			el("b", 40, { task: "u" }),
+		]);
+		expect(p.task).toBeUndefined();
+	});
+
+	test("has no reference without elements", () => {
+		expect(placeOf(region, [])).toEqual({ x: 0, y: 0, w: 100, h: 50 });
 	});
 });

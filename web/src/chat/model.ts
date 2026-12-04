@@ -1,4 +1,5 @@
 /** The shared AI chat of a board (R-145) as the client sees it. */
+import type { Place } from "./scene-compile";
 
 export interface Message {
 	id: number;
@@ -28,6 +29,8 @@ export interface Thread {
 	author: string;
 	task: string;
 	error?: string;
+	/** Where its picture was taken on the board, for marks on the work (R-154). */
+	place?: Place;
 	messages: Message[];
 }
 
@@ -117,6 +120,7 @@ export const MODES = [
 	{ id: "check", label: "Sprawdź rozwiązanie", style: "Ocena ostra" },
 	{ id: "solve", label: "Rozwiąż", style: "Pełne rozwiązanie" },
 	{ id: "note", label: "Notatka z tematu", style: "Czysta teoria" },
+	{ id: "draw", label: "Narysuj", style: "Rysunek" },
 ] as const;
 
 export const modeLabel = (mode: string): string =>

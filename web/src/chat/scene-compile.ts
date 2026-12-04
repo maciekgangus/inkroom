@@ -4,12 +4,13 @@
  * another), to be pasted anywhere as a whole; marks on the student's work land on the place of
  * the picture the question was about and join that task. Pure: the board places and adds.
  */
-import type { Point } from "../board/board";
+import type { Point, Stroke } from "../board/board";
 import type { ClipElement } from "../board/clipboard";
 import { exprFn } from "../board/expr";
 import { type PlaneFn, planeFrame } from "../board/functions";
 import { CELL_MAX, CELL_MIN } from "../board/plane-view";
 import { textBox } from "../board/text";
+import type { Rect } from "../board/viewport";
 import {
 	type AnswerPart,
 	type FigItem,
@@ -57,6 +58,12 @@ export interface Place {
 	ref?: { id: string; x: number; y: number };
 }
 
+/** A picture of the board for the chat, with where it was taken (none for a photo). */
+export interface Shot {
+	image: string;
+	place?: Place;
+}
+
 export interface CompileContext {
 	place?: Place | null;
 	/** Where an element is now (its first point), with its task and card; null when it is gone. */
@@ -76,6 +83,8 @@ export interface Compiled {
 }
 
 type El = ClipElement;
+/** Elements of an answer, as they travel to the board. */
+export type ClipAnswer = ClipElement[];
 type Map2 = (p: Pt) => Pt;
 
 const P = (x: number, y: number): Point => [x, y, 0.5];
@@ -518,4 +527,52 @@ export function compileAnswer(
 		dropped,
 		failed,
 	};
+}
+
+/** The gap between the work and the answer put next to it, and how many spots are tried. */
+const BESIDE = 60;
+const TRIES = 5;
+
+/**
+ * The centre for an answer of `size`: right of the work it answers, its top level with it, moved
+ * further right while `free` says something lies there; without a place, `fallback`.
+ */
+export function answerSpot(
+	size: { w: number; h: number },
+	place: Place | null | undefined,
+	fallback: [number, number],
+	free: (r: Rect) => boolean,
+): [number, number] {
+	if (!place) return fallback;
+	let left = place.x + place.w + BESIDE;
+	for (let i = 0; i < TRIES; i++) {
+		const r = {
+			minX: left,
+			minY: place.y,
+			maxX: left + size.w,
+			maxY: place.y + size.h,
+		};
+		if (free(r)) break;
+		if (i < TRIES - 1) left += size.w + 40;
+	}
+	return [left + size.w / 2, place.y + size.h / 2];
+}
+
+/**
+ * The place of a picture of `region` showing `els`: the task they show when every one of them
+ * that has a task shares it, and the first of them to follow when it moves.
+ */
+export function placeOf(region: Rect, els: Stroke[]): Place {
+	const place: Place = {
+		x: region.minX,
+		y: region.minY,
+		w: region.maxX - region.minX,
+		h: region.maxY - region.minY,
+	};
+	const tasks = new Set(els.flatMap((e) => (e.task ? [e.task] : [])));
+	if (tasks.size === 1) place.task = [...tasks][0];
+	const first = els[0];
+	if (first)
+		place.ref = { id: first.id, x: first.points[0][0], y: first.points[0][1] };
+	return place;
 }

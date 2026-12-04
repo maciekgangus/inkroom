@@ -17,6 +17,9 @@ import {
 } from "./model";
 import { readPhoto } from "./photo";
 import { RichText } from "./rich-text";
+import { type AnswerPart, splitAnswer } from "./scene";
+import { SceneCard } from "./scene-card";
+import type { Place, Shot } from "./scene-compile";
 
 const NOTICE_KEY = "inkroom.chat.notice";
 const BETTER_KEY = "inkroom.chat.better";
@@ -35,16 +38,16 @@ export interface ChatPanelProps {
 	boardId: string;
 	author: string;
 	hasSelection: boolean;
-	/** The selection as a picture, or null when nothing is selected. */
-	capture: () => string | null;
+	/** The selection as a picture with its place, or null when nothing is selected. */
+	capture: () => Shot | null;
 	subscribe: (on: (e: ChatEvent) => void) => () => void;
 	onClose: () => void;
-	/** Puts an answer on the board as a text element. */
-	onInsert: (markdown: string) => void;
+	/** Puts an answer, or a drawing of it, on the board (R-154). */
+	onInsert: (parts: AnswerPart[], place?: Place) => void;
 	/** Hands the board over to cut a rectangle out of it. */
 	onCrop: () => void;
 	/** A picture already taken, to be sent as soon as that is allowed. */
-	send?: string | null;
+	send?: Shot | null;
 	onSent?: () => void;
 }
 
@@ -213,18 +216,18 @@ export function ChatPanel(props: ChatPanelProps) {
 
 	const thread = threads.find((t) => t.id === active) ?? threads.at(-1);
 
-	const create = async (image: string) => {
-		const made = await api.newThread(boardId, image, author, better);
+	const create = async (image: string, place?: Place) => {
+		const made = await api.newThread(boardId, image, author, better, place);
 		// The room may have told us about it already, further along.
 		setThreads((list) =>
 			list.some((t) => t.id === made.id) ? list : [...list, made],
 		);
 		setActive(made.id);
 	};
-	const start = (image: string | null) =>
+	const start = (shot: Shot | null) =>
 		run(async () => {
-			if (!image) throw new Error("Najpierw zaznacz fragment tablicy");
-			await create(image);
+			if (!shot) throw new Error("Najpierw zaznacz fragment tablicy");
+			await create(shot.image, shot.place);
 		});
 	/** A photo from the device starts a task like a piece of the board (R-149). */
 	const photoInput = useRef<HTMLInputElement>(null);
@@ -483,6 +486,41 @@ async function copyText(text: string): Promise<void> {
 	if (!ok) throw new Error("copy refused");
 }
 
+/** An answer as its texts and drawings; a drawing still being written says so. */
+function AnswerBody({
+	text,
+	thread,
+	boardId,
+	onInsert,
+}: {
+	text: string;
+	thread: Thread;
+	boardId: string;
+	onInsert: (parts: AnswerPart[], place?: Place) => void;
+}) {
+	return (
+		<>
+			{splitAnswer(text).map((part, i) =>
+				part.t === "text" ? (
+					<RichText key={`t${i}`} source={part.md} />
+				) : part.done ? (
+					<SceneCard
+						key={`s${i}`}
+						src={part.src}
+						place={thread.place}
+						picture={api.threadImage(boardId, thread.id)}
+						onInsert={() => onInsert([part], thread.place)}
+					/>
+				) : (
+					<div key={`s${i}`} class="chat-drawing pending" role="status">
+						<Icon name="plane" /> Rysuję…
+					</div>
+				),
+			)}
+		</>
+	);
+}
+
 /**
  * What can be done with a finished answer: put it on the board, copy its Markdown, or have the
  * question answered again in another style (R-151).
@@ -495,7 +533,7 @@ function AnswerActions({
 }: {
 	text: string;
 	style: string;
-	onInsert: (markdown: string) => void;
+	onInsert: () => void;
 	onAgain?: (mode: string) => void;
 }) {
 	const [copied, setCopied] = useState(false);
@@ -507,7 +545,7 @@ function AnswerActions({
 	}, [copied]);
 	return (
 		<div class="chat-answer-actions">
-			<button type="button" onClick={() => onInsert(text)}>
+			<button type="button" onClick={onInsert}>
 				<Icon name="text" /> Na tablicę
 			</button>
 			<button
@@ -589,7 +627,7 @@ interface ThreadProps {
 	sending: boolean;
 	better: boolean;
 	onTurnOff: () => void;
-	onInsert: (markdown: string) => void;
+	onInsert: (parts: AnswerPart[], place?: Place) => void;
 	run: (call: () => Promise<unknown>) => Promise<boolean>;
 }
 
@@ -678,7 +716,12 @@ function ThreadView(props: ThreadProps) {
 							{styleLabel(m.mode) && (
 								<span class="chat-style">{styleLabel(m.mode)}</span>
 							)}
-							<RichText source={m.text} />
+							<AnswerBody
+								text={m.text}
+								thread={thread}
+								boardId={boardId}
+								onInsert={props.onInsert}
+							/>
 							{m.status === "pending" && m.calculating && (
 								<p class="chat-calculating" role="status">
 									Liczę…
@@ -695,7 +738,9 @@ function ThreadView(props: ThreadProps) {
 								<AnswerActions
 									text={m.text}
 									style={m.mode}
-									onInsert={props.onInsert}
+									onInsert={() =>
+										props.onInsert(splitAnswer(m.text), thread.place)
+									}
 									onAgain={
 										thread.status === "ready" && info.canAsk && !locked
 											? (mode) => ask(mode, thread.messages[i - 1]?.text ?? "")

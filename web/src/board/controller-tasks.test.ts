@@ -560,9 +560,11 @@ describe("an AI answer put on the board (R-154)", () => {
 
 	test("is a new task centred at the point, with marks joined to the student's task, in one step", () => {
 		const student = group("calc");
-		const ids = c.pasteAnswer(answer, [600, 600], [
-			{ ...el, task: student, points: [pt(150, 210), pt(160, 220)] },
-		]);
+		const ids = c.pasteAnswer(
+			answer,
+			[600, 600],
+			[{ ...el, task: student, points: [pt(150, 210), pt(160, 220)] }],
+		);
 		expect(ids).toHaveLength(3);
 		const [a, b, mark] = ids.map(get);
 		expect(a.task).toBe(b.task);
