@@ -14,7 +14,8 @@ przesunie, zmieni i cofnie jak własne (R-154).
 Tablica ma już zadania (R-150, ADR 0051): pole `task` na elementach, numer zadania, zaznaczanie,
 przesuwanie i skalowanie całości, tło-kartę (R-152, ADR 0052). Wklejenie przez `pasteSource`
 stawia elementy wokół podanego punktu i nadaje każdemu wklejonemu zadaniu nowy identyfikator
-(`retask`). Wątek czatu jest przypięty do zadania (R-153).
+(`retask`). Przypięcie wątku do zadania (R-153) nie jest jeszcze gotowe, więc to, o które zadanie
+pytano, wynika z zaznaczenia w chwili pytania (niżej).
 
 Ograniczenia:
 - ADR 0049: treść obrazka i wiadomości to dane, nie polecenia; model nie dostaje narzędzi, które
@@ -71,9 +72,9 @@ punkt odniesienia:
 Znaki z bloku `marks` (`"on": "task"`) nie tworzą nowego zadania, tylko **dołączają do zadania, o które
 pytano** (to samo `task`), więc przesuwają się i skalują razem z pismem ucznia, a „Wyjmij z zadania”
 czy usunięcie działają jak na każdym elemencie. Współrzędne 0–1000 odnoszą się do obrazka
-obliczeń wysłanego z tym pytaniem (R-153), niezależnie od tego, jak dostawca go przeskalował.
-Klient zapamiętuje przy pytaniu prostokąt tego obrazka na tablicy i położenie jednego elementu
-zadania jako kotwicy; przy wstawianiu przesuwa znaki o tyle, o ile od tego czasu przesunęła się
+wysłanego z wątkiem, niezależnie od tego, jak dostawca go przeskalował. Klient zapamiętuje przy
+założeniu wątku prostokąt tego obrazka na tablicy, zadanie, jeśli wszystkie pokazane elementy
+z zadaniem należą do jednego, i położenie jednego elementu jako kotwicy; przy wstawianiu przesuwa znaki o tyle, o ile od tego czasu przesunęła się
 kotwica. Pytanie o wycięty fragment bez zadania: znaki stają na prostokącie wycięcia jako elementy
 niezgrupowane.
 
@@ -88,7 +89,7 @@ nagrania, eksport, cofanie i zadania działają bez zmian.
 | Blok / znak | Pola | Wynik na tablicy |
 | --- | --- | --- |
 | `plot` | `x`, `y` (zakresy), `pi`, `fns[]` (`f` wzór, `dom`, `color`, `label`), `points[]` (`at`, `label`), `lines[]` (`x=` lub `y=`, przerywane), `labels[]` | `plane` z `view`, `cell` i `fns` (R-092, wzór dowolny z R-155) oraz kropki, linie i podpisy policzone przez `planeFrame` |
-| `figure` | `w`, `h`, `items[]`: `poly` (z `labels` wierzchołków), `seg`, `arrow` (`curve`), `circle`, `ellipse`, `rect`, `angle` (`at`, `from`, `to`, `label`, `right`), `dim` (odcinek z wymiarem), `label` | wielokąt z `verts`, `line` (z grotem, R-156), `ellipse`, `circle`, `rect`, krótkie łuki jako `stroke`, `text` z LaTeX-em |
+| `figure` | `w`, `h`, `items[]`: `poly` (z `labels` wierzchołków), `seg`, `arrow` (`both`: grot na obu końcach), `circle`, `ellipse`, `rect`, `angle` (`at`, `from`, `to`, `label`, `right`), `dim` (odcinek z wymiarem), `label` | wielokąt z `verts`, `line` (z grotem, R-156), `ellipse`, `circle`, `rect`, krótkie łuki jako `stroke`, `text` z LaTeX-em |
 | `marks` | `on`: `task` (zadanie, o które pytano) lub id bloku tej odpowiedzi; `items[]`: `circle` (prostokąt do objęcia), `underline`, `highlight`, `strike`, `check`, `cross`, `arrow`, `note` (podpis ze strzałką) | `ellipse` / `line` w stylu `natural` (odręcznym), półprzezroczysty `rect` jak zakreślacz, `text` |
 
 Kolory to nazwy z palety tablicy (`ink`, `red`, `blue`, `green`, `orange`, `purple`, a `yellow`
@@ -139,8 +140,10 @@ i znaki przy „Sprawdź rozwiązanie”, dołączane do zadania ucznia:
   dostawcy, R-148, i do jednej instrukcji stylów z R-151). Gotowe polecenia mówią, kiedy rysować:
   „Rozwiąż” i „Notatka” mogą dodać wykres lub rysunek, „Sprawdź rozwiązanie” zaznacza na zadaniu
   dobre miejsca i pierwszy błąd, nowe polecenie „Narysuj” prosi głównie o rysunek.
-- Pytanie zapisuje dane, które klient podał do znaków: prostokąt obrazka i kotwicę (mały JSON przy
-  wiadomości, którego serwer nie czyta, tylko oddaje; migracja na końcu listy). Dzięki temu znaki
+- Wątek zapisuje dane, które klient podał do znaków: prostokąt obrazka, zadanie i kotwicę (pole
+  `place`, mały JSON, który serwer tylko sprawdza co do kształtu i oddaje; kolumna `place`
+  w `ai_threads`, migracja na końcu listy). Zdjęcie nie ma miejsca na tablicy, więc znaki na nim
+  nie dają się wstawić. Opis scen jest w `server/cmd/server/aiscene.go`, osobno od reszty promptu. Dzięki temu znaki
   trafiają w miejsce u każdego, kto kliknie „Na tablicę”, a nie tylko u pytającego.
 - Serwer nie czyta scen: zapisuje i rozsyła odpowiedź jak dotąd. Limit długości odpowiedzi
   (R-146) rośnie, jeśli pomiar pokaże, że rysunki się w nim nie mieszczą; razem z nim rośnie
