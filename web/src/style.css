@@ -2696,7 +2696,8 @@ canvas {
 	-webkit-user-select: none;
 	user-select: none;
 }
-#bg {
+#bg,
+#cards {
 	pointer-events: none;
 }
 .board-bg {
@@ -7090,6 +7091,42 @@ dialog.shortcuts-dialog::backdrop {
 .task-bar button {
 	box-shadow: var(--shadow);
 	font-size: 14px;
+}
+/* The choice of a task's card, above the bar's buttons. */
+.task-card-panel {
+	position: absolute;
+	bottom: calc(100% + 8px);
+	left: 50%;
+	translate: -50% 0;
+	display: grid;
+	justify-items: center;
+	gap: 8px;
+	margin: 0;
+	padding: 10px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-lg);
+	background: var(--surface);
+	box-shadow: var(--shadow);
+}
+.task-card-row {
+	display: flex;
+	gap: 6px;
+}
+.task-card-panel button {
+	min-height: 40px;
+	box-shadow: none;
+}
+.task-card-panel button[aria-pressed="true"] {
+	border-color: var(--accent);
+	box-shadow: 0 0 0 1px var(--accent);
+}
+.task-card-panel .task-swatch,
+.task-card-panel .task-swatch:hover:not(:disabled) {
+	width: 40px;
+	min-width: 40px;
+	padding: 0;
+	border-radius: 999px;
+	background: var(--swatch, var(--surface));
 }
 /* Above "Zapytaj AI" when that is there too. */
 body:has(.chat-pill) .task-bar {

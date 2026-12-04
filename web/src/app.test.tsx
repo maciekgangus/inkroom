@@ -1495,7 +1495,7 @@ describe("App", () => {
 			await vi.waitFor(() =>
 				expect(
 					root.querySelectorAll('canvas:not([aria-label="board map"])'),
-				).toHaveLength(3),
+				).toHaveLength(4),
 			);
 			await vi.waitFor(() =>
 				expect(createSocket).toHaveBeenCalledWith(
@@ -1527,7 +1527,7 @@ describe("App", () => {
 			await vi.waitFor(() =>
 				expect(
 					root.querySelectorAll('canvas:not([aria-label="board map"])'),
-				).toHaveLength(3),
+				).toHaveLength(4),
 			);
 			expect(root.querySelector('input[name="name"]')).toBeNull();
 			await vi.waitFor(() => expect(createSocket).toHaveBeenCalledOnce());
@@ -1545,7 +1545,7 @@ describe("App", () => {
 				await vi.waitFor(() =>
 					expect(
 						root.querySelectorAll('canvas:not([aria-label="board map"])'),
-					).toHaveLength(3),
+					).toHaveLength(4),
 				);
 				return { api, socket };
 			};
@@ -1644,7 +1644,7 @@ describe("App", () => {
 			await vi.waitFor(() =>
 				expect(
 					root.querySelectorAll('canvas:not([aria-label="board map"])'),
-				).toHaveLength(3),
+				).toHaveLength(4),
 			);
 
 			await act(async () => {
@@ -1739,7 +1739,7 @@ describe("App", () => {
 				await vi.waitFor(() =>
 					expect(
 						root.querySelectorAll('canvas:not([aria-label="board map"])'),
-					).toHaveLength(3),
+					).toHaveLength(4),
 				);
 				await click("Nagrania");
 				await vi.waitFor(() =>
