@@ -185,6 +185,19 @@ export const deleteCalendarFeed = () =>
 
 export const logout = () => request<void>("POST", "/api/logout", {});
 
+/** Somebody who is on a board right now (R-161). */
+export interface PresentPerson {
+	name: string;
+	avatar?: string;
+}
+
+/** Who is on the boards of the panel, by board id; a board with nobody is left out (R-161). */
+export const boardPresence = () =>
+	request<{ boards: Record<string, PresentPerson[]> }>(
+		"GET",
+		"/api/boards/presence",
+	);
+
 export const listBoards = () => request<BoardList>("GET", "/api/boards");
 
 export const createBoard = (name: string, folderId?: string) =>
