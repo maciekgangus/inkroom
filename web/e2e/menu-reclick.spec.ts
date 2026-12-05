@@ -36,3 +36,12 @@ test("a second press on a person's chip closes their card", async ({
 	await chip.click();
 	await expect(card).toBeVisible();
 });
+
+test("a press on the board still closes the menu", async ({ page }) => {
+	const menu = page.locator(".context-menu");
+	await page.locator("[aria-label='board menu']").click();
+	// The menu takes the focus in the same effect that starts listening for presses outside.
+	await expect(menu.locator("[role='menuitem']").first()).toBeFocused();
+	await page.mouse.click(300, 500);
+	await expect(menu).toHaveCount(0);
+});
