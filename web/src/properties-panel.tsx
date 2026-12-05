@@ -25,7 +25,13 @@ import { Slider } from "./slider";
 import { SpaceControls } from "./space-controls";
 import "./properties-panel.css";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { LINE_STYLES, PEN_DOTS, SIZES, WIDTH_SHOWN } from "./stroke-controls";
+import {
+	ARROW_CHOICES,
+	LINE_STYLES,
+	PEN_DOTS,
+	SIZES,
+	WIDTH_SHOWN,
+} from "./stroke-controls";
 
 /** The menu's width (up to 320px) with room to spare, for choosing its side. */
 const MENU_WIDTH = 340;
@@ -441,6 +447,24 @@ export function PropertiesPanel({
 									<Icon name={s.icon} />
 								</button>
 							))}
+					</Group>
+				)}
+				{/* The heads have a row of their own: with the widths and styles they do not fit. */}
+				{can.arrow && (
+					<Group options>
+						{ARROW_CHOICES.map((a) => (
+							<button
+								type="button"
+								key={a.arrow}
+								title={a.label}
+								aria-label={`prop arrow ${a.arrow}`}
+								aria-pressed={now.arrow === a.arrow}
+								class={`icon ${on(now.arrow === a.arrow)}`}
+								onClick={() => onChange({ arrow: a.arrow })}
+							>
+								<Icon name={a.icon} />
+							</button>
+						))}
 					</Group>
 				)}
 				{!can.plane && <Group sliders>{sizeAndOpacity}</Group>}

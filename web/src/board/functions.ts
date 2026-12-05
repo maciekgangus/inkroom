@@ -1,3 +1,5 @@
+import { exprFn, parseExpr } from "./expr";
+
 /**
  * Function graphs on a coordinate plane (R-092): the formulas, their points and how they are
  * written. Everything is computed on the client; the server only stores the list of functions
@@ -15,7 +17,8 @@ export type FnKind =
 	| "hom"
 	| "sin"
 	| "cos"
-	| "tan";
+	| "tan"
+	| "expr";
 
 /** One curve on a plane: a formula of a known kind with its coefficients, a colour and a width. */
 export interface PlaneFn {
@@ -28,11 +31,17 @@ export interface PlaneFn {
 	w: number;
 	/** For a quadratic: the vertex form a(x − p)² + q instead of ax² + bx + c. */
 	canon?: boolean;
+	/** For kind "expr" (R-155): the right side of y = …, as written (see `expr.ts`). */
+	e?: string;
+	/** Where the curve is drawn, ends included (R-155); missing means everywhere. */
+	dom?: [number, number];
 }
 
 /** The most functions one plane holds and the largest coefficient allowed. */
 export const MAX_FNS = 8;
 export const COEF_LIMIT = 1000;
+/** The farthest end of a domain, in units of x. */
+export const DOM_LIMIT = 10_000;
 export const FN_MIN_WIDTH = 0.25;
 export const FN_MAX_WIDTH = 20;
 
@@ -113,19 +122,33 @@ export const FN_PRESETS: Record<FnKind, FnPreset> = {
 		names: ["a", "b", "c", "d"],
 		start: [1, 1, 0, 0],
 	},
+	expr: {
+		label: "Własny wzór",
+		formula: "y = x³ − 3x, √x, |x|, …",
+		names: [],
+		start: [],
+	},
 };
+
+/** The formula a new function of one's own starts with. */
+const EXPR_START = "x^2";
 
 export const FN_KINDS = Object.keys(FN_PRESETS) as FnKind[];
 
 /** A new function of a kind, with the preset's starting coefficients. */
 export function newFn(k: FnKind, id: string, color: string): PlaneFn {
-	return { id, k, c: [...FN_PRESETS[k].start], color, w: 2 };
+	const f: PlaneFn = { id, k, c: [...FN_PRESETS[k].start], color, w: 2 };
+	if (k === "expr") f.e = EXPR_START;
+	return f;
 }
 
 /** The value of a function at x (in the plane's units); NaN where it is not defined. */
 export function evalFn(f: PlaneFn, x: number): number {
+	if (f.dom && (x < f.dom[0] || x > f.dom[1])) return Number.NaN;
 	const c = f.c;
 	switch (f.k) {
+		case "expr":
+			return exprFn(f.e ?? "")?.(x) ?? Number.NaN;
 		case "linear":
 			return c[0] * x + c[1];
 		case "quad":
@@ -272,6 +295,8 @@ export function fnFormula(f: PlaneFn): string {
 			return `y = ${num(a)}·√(${shifted(b)})${add(c)}`;
 		case "hom":
 			return `y = ${num(a)}/(${shifted(b)})${add(c)}`;
+		case "expr":
+			return `y = ${f.e ?? ""}`;
 		default: {
 			const name = f.k === "tan" ? "tg" : f.k;
 			return `y = ${num(a)}·${name}(${num(b)}·x${add(c)})${add(d)}`;
@@ -292,7 +317,7 @@ export function sanitizeFns(raw: unknown): PlaneFn[] | null {
 	const out: PlaneFn[] = [];
 	for (const r of raw) {
 		if (typeof r !== "object" || r === null) return null;
-		const { id, k, c, color, w, canon } = r as Record<string, unknown>;
+		const { id, k, c, color, w, canon, e, dom } = r as Record<string, unknown>;
 		if (typeof id !== "string" || id === "" || id.length > 64) return null;
 		if (typeof k !== "string" || !(k in FN_PRESETS)) return null;
 		const preset = FN_PRESETS[k as FnKind];
@@ -309,6 +334,20 @@ export function sanitizeFns(raw: unknown): PlaneFn[] | null {
 		if (canon !== undefined) {
 			if (typeof canon !== "boolean" || k !== "quad") return null;
 			if (canon) fn.canon = true;
+		}
+		if (k === "expr") {
+			if (typeof e !== "string" || !parseExpr(e).ok) return null;
+			fn.e = e;
+		} else if (e !== undefined) return null;
+		if (dom !== undefined) {
+			if (
+				!Array.isArray(dom) ||
+				dom.length !== 2 ||
+				!dom.every((v) => isNum(v) && Math.abs(v) <= DOM_LIMIT) ||
+				dom[0] >= dom[1]
+			)
+				return null;
+			fn.dom = [dom[0], dom[1]];
 		}
 		out.push(fn);
 	}

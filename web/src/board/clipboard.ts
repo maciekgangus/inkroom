@@ -1,3 +1,4 @@
+import { ARROWS, type Arrow } from "./arrow";
 import type { ElementKind, Point, Stroke } from "./board";
 import { parseCard } from "./card";
 import { sanitizeMarks } from "./fig-marks";
@@ -124,6 +125,11 @@ function cleanElement(raw: unknown): ClipElement | null {
 	if (raw.dash !== undefined) {
 		if (typeof raw.dash !== "string" || !DASHES.includes(raw.dash)) return null;
 		out.dash = raw.dash as ClipElement["dash"];
+	}
+	if (raw.arrow !== undefined) {
+		if (out.kind !== "line" || !ARROWS.includes(raw.arrow as Arrow))
+			return null;
+		out.arrow = raw.arrow as Arrow;
 	}
 	if (raw.adj !== undefined) {
 		if (!isNum(raw.adj)) return null;

@@ -1,3 +1,4 @@
+import type { Arrow } from "./arrow";
 import { intersects, strokeBounds } from "./bounds";
 import type { Mark } from "./fig-marks";
 import type { PlaneFn } from "./functions";
@@ -67,6 +68,8 @@ export interface Stroke {
 	src?: string;
 	/** Rotation in radians around the centre of the (unrotated) geometry (ADR 0008). */
 	rot?: number;
+	/** Heads of a line (R-156): at its end or at both ends; missing means none. */
+	arrow?: Arrow;
 	/** Line style; missing means solid. */
 	dash?: "solid" | "dashed" | "dotted" | "natural";
 	/** Fill colour of a rectangle or circle; missing means no fill. */

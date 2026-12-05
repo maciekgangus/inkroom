@@ -94,6 +94,7 @@ describe("capabilities", () => {
 			color: true,
 			size: true,
 			dash: true,
+			arrow: false,
 			fill: false,
 			text: false,
 			textOnly: false,
@@ -105,6 +106,7 @@ describe("capabilities", () => {
 			color: true,
 			size: true,
 			dash: true,
+			arrow: false,
 			fill: true,
 			text: false,
 			textOnly: false,
@@ -116,6 +118,7 @@ describe("capabilities", () => {
 			color: true,
 			size: true,
 			dash: false,
+			arrow: false,
 			fill: false,
 			text: true,
 			textOnly: true,
@@ -127,6 +130,7 @@ describe("capabilities", () => {
 			color: false,
 			size: false,
 			dash: false,
+			arrow: false,
 			fill: false,
 			text: false,
 			textOnly: false,
@@ -154,6 +158,7 @@ describe("styleOf", () => {
 			fontSize: 0,
 			font: "sans",
 			dash: "dashed",
+			arrow: "none",
 			fill: "#0f0",
 			opacity: 0.5,
 			numbered: false,
@@ -167,6 +172,7 @@ describe("styleOf", () => {
 			fontSize: 0,
 			font: "sans",
 			dash: "solid",
+			arrow: "none",
 			fill: null,
 			opacity: 1,
 			numbered: false,
@@ -569,5 +575,34 @@ describe("the 3D sheet's own settings (R-132)", () => {
 		expect(applyStyle(r, { labels: false, solid: sheet.solids?.[0] })).toEqual(
 			r,
 		);
+	});
+});
+
+describe("the arrow head of a line (R-156)", () => {
+	const line = {
+		...base,
+		kind: "line",
+		points: pts([0, 0], [10, 0]),
+	} as Stroke;
+	const rect = {
+		...base,
+		kind: "rect",
+		points: pts([0, 0], [10, 10]),
+	} as Stroke;
+
+	test("is set and taken away on lines only", () => {
+		expect(applyStyle(line, { arrow: "end" }).arrow).toBe("end");
+		expect(applyStyle(line, { arrow: "both" }).arrow).toBe("both");
+		expect(
+			applyStyle({ ...line, arrow: "end" }, { arrow: "none" }).arrow,
+		).toBeUndefined();
+		expect(applyStyle(rect, { arrow: "end" }).arrow).toBeUndefined();
+	});
+
+	test("the panel offers it when a line is selected and shows the first one's", () => {
+		expect(capabilities([line]).arrow).toBe(true);
+		expect(capabilities([rect]).arrow).toBe(false);
+		expect(styleOf([{ ...line, arrow: "both" }]).arrow).toBe("both");
+		expect(styleOf([line]).arrow).toBe("none");
 	});
 });

@@ -37,6 +37,47 @@ describe("setting a formula (R-103)", () => {
 		);
 	});
 
+	test("marks inside a formula: cancel, enclose, colour, underline, box, brace (R-157)", () => {
+		for (const tex of [
+			"\\cancel{x}",
+			"\\enclose{circle}{x+1}",
+			"\\color{red}{x}",
+			"\\underline{x}",
+			"\\boxed{x=2}",
+			"\\underbrace{a+b}_{c}",
+		]) {
+			const s = typeset(tex, false);
+			expect(s.error, tex).toBeUndefined();
+			expect(s.cmds.length, tex).toBeGreaterThan(0);
+		}
+	});
+
+	test("a box, a cancel line and a circle are outlines, not filled shapes", () => {
+		for (const tex of ["\\boxed{x}", "\\cancel{x}", "\\enclose{circle}{x}"]) {
+			const outlines = typeset(tex, false).cmds.filter(
+				(c) => c.type === "path" && c.stroke,
+			);
+			expect(outlines, tex).toHaveLength(1);
+		}
+		expect(
+			typeset("\\boxed{x}", false).cmds.some((c) => c.type === "rect"),
+		).toBe(false);
+	});
+
+	test("a coloured part keeps its colour, the rest has none of its own", () => {
+		const s = typeset("{\\color{red} x} + \\textcolor{blue}{y} + z", false);
+		expect(s.error).toBeUndefined();
+		const colors = s.cmds.map((c) => c.color);
+		expect(colors).toContain("red");
+		expect(colors).toContain("blue");
+		expect(colors).toContain(undefined);
+	});
+
+	test("still defines no macros", () => {
+		expect(typeset("\\def\\a{x}\\a", false).error).toBeTruthy();
+		expect(typeset("\\newcommand{\\a}{x}\\a", false).error).toBeTruthy();
+	});
+
 	test("refuses a formula too long to be a formula", () => {
 		expect(typeset("x+".repeat(2000), false).error).toBeTruthy();
 	});

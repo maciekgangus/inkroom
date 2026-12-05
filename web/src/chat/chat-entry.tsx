@@ -6,6 +6,7 @@ import * as api from "./api";
 import type { ChatPanelProps } from "./chat-panel";
 import { type Box, Crop } from "./crop";
 import { type ChatEvent, isBusy, type Thread } from "./model";
+import type { Shot } from "./scene-compile";
 
 /** Passes the room's chat messages to whoever listens. */
 export function chatBus() {
@@ -26,7 +27,7 @@ type Props = Omit<
 	"open" | "onClose" | "onCrop" | "send" | "onSent"
 > & {
 	/** A rectangle of the screen as a picture of the board under it. */
-	captureRect: (box: Box) => string | null;
+	captureRect: (box: Box) => Shot | null;
 };
 
 /**
@@ -38,7 +39,7 @@ type Props = Omit<
 export function ChatEntry(props: Props) {
 	const [state, setState] = useState({ shown: false, canAsk: false });
 	const [open, setOpen] = useState(false);
-	const [send, setSend] = useState<string | null>(null);
+	const [send, setSend] = useState<Shot | null>(null);
 	const [cropping, setCropping] = useState(false);
 	const [Panel, setPanel] = useState<FunctionComponent<ChatPanelProps> | null>(
 		null,
@@ -82,7 +83,7 @@ export function ChatEntry(props: Props) {
 		});
 	}, [look, follow, props.subscribe]);
 
-	const show = (picture: string | null = null) => {
+	const show = (picture: Shot | null = null) => {
 		setOpen(true);
 		setFresh(false);
 		setSend(picture);

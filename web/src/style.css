@@ -3746,6 +3746,13 @@ canvas {
 	background: var(--accent-soft);
 	color: var(--accent);
 }
+/* Between the line styles and the heads of the line tool (R-156). */
+.style-list-sep {
+	height: 1px;
+	border: 0;
+	margin: 6px 4px;
+	background: var(--border);
+}
 .toolbar .pen-list button svg {
 	flex-shrink: 0;
 }

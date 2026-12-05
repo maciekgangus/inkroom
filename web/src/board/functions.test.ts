@@ -244,3 +244,78 @@ describe("planeFrame: the curve lines up with the axes the plane draws", () => {
 		expect(fr.uy).toBe(PLANE_CELL);
 	});
 });
+
+describe("a formula written by hand (R-155)", () => {
+	const own = (e: string, extra: Partial<PlaneFn> = {}) =>
+		fn("expr", [], { e, ...extra });
+
+	test("its value is the formula's", () => {
+		expect(evalFn(own("x^2 - 1"), 3)).toBe(8);
+		expect(evalFn(own("2sin(x)"), Math.PI / 2)).toBeCloseTo(2);
+	});
+
+	test("a formula that does not parse draws nothing", () => {
+		expect(evalFn(own("x +"), 1)).toBeNaN();
+		expect(evalFn(fn("expr", []), 1)).toBeNaN();
+	});
+
+	test("a domain cuts any curve to its interval, ends included", () => {
+		const half = own("x", { dom: [0, 2] });
+		expect(evalFn(half, -0.5)).toBeNaN();
+		expect(evalFn(half, 0)).toBe(0);
+		expect(evalFn(half, 2)).toBe(2);
+		expect(evalFn(half, 2.5)).toBeNaN();
+		expect(evalFn(fn("linear", [1, 0], { dom: [0, 1] }), 3)).toBeNaN();
+	});
+
+	test("1/(x - 1) breaks at its asymptote", () => {
+		const lines = sampleFn(own("1/(x - 1)"), frame);
+		expect(lines.length).toBe(2);
+	});
+
+	test("its formula is shown as written", () => {
+		expect(fnFormula(own("x^2 - 1"))).toBe("y = x^2 - 1");
+	});
+
+	test("a new one starts from x^2", () => {
+		expect(newFn("expr", "id1", "#1976d2")).toMatchObject({
+			k: "expr",
+			e: "x^2",
+			c: [],
+		});
+	});
+
+	describe("from untrusted data", () => {
+		const ok = {
+			id: "a",
+			k: "expr",
+			c: [],
+			e: "x^2 - 1",
+			color: "#000000",
+			w: 2,
+		};
+		test("keeps a good one, with its domain", () => {
+			expect(sanitizeFns([ok])).toEqual([ok]);
+			expect(sanitizeFns([{ ...ok, dom: [-1, 2] }])).toEqual([
+				{ ...ok, dom: [-1, 2] },
+			]);
+		});
+		test("rejects a missing, broken or too long formula", () => {
+			expect(sanitizeFns([{ ...ok, e: undefined }])).toBeNull();
+			expect(sanitizeFns([{ ...ok, e: "foo(x)" }])).toBeNull();
+			expect(sanitizeFns([{ ...ok, e: "x+".repeat(150) }])).toBeNull();
+			expect(sanitizeFns([{ ...ok, c: [1] }])).toBeNull();
+		});
+		test("rejects a formula on a preset and a bad domain", () => {
+			expect(
+				sanitizeFns([
+					{ id: "a", k: "linear", c: [1, 0], e: "x", color: "#000000", w: 2 },
+				]),
+			).toBeNull();
+			expect(sanitizeFns([{ ...ok, dom: [2, 1] }])).toBeNull();
+			expect(sanitizeFns([{ ...ok, dom: [0, Number.NaN] }])).toBeNull();
+			expect(sanitizeFns([{ ...ok, dom: [0] }])).toBeNull();
+			expect(sanitizeFns([{ ...ok, dom: [0, 1e9] }])).toBeNull();
+		});
+	});
+});
