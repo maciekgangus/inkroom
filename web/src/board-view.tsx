@@ -351,6 +351,22 @@ export function BoardView({
 			// private mode: the choice is just not remembered
 		}
 	};
+	/** The "show my view" button was put away with its cross (R-093); remembered on this device. */
+	const [showViewHidden, setShowViewHidden] = useState(() => {
+		try {
+			return localStorage.getItem("inkroom.showViewHidden") === "1";
+		} catch {
+			return false;
+		}
+	});
+	const hideShowView = () => {
+		setShowViewHidden(true);
+		try {
+			localStorage.setItem("inkroom.showViewHidden", "1");
+		} catch {
+			// private mode: the choice is just not remembered
+		}
+	};
 	const [calcOpen, setCalcOpen] = useState(false);
 	/**
 	 * Adds a picked, pasted or dropped image to the board, centred on `at` or in the view (set up
@@ -376,6 +392,9 @@ export function BoardView({
 	const [title, setTitle] = useState(boardName);
 	/** Who is on the board (R-046). */
 	const [peers, setPeers] = useState<Peer[]>([]);
+	/** The owner's invitation to their view, offered while there is somebody to invite (R-093). */
+	const showMyView =
+		owner && peers.length > 1 ? () => act((f) => f.showMyView()) : undefined;
 	const [peerMenu, setPeerMenu] = useState<{
 		peer: Peer;
 		x: number;
@@ -2144,34 +2163,35 @@ export function BoardView({
 						canDelete={owner}
 						onRecording={(on) => syncRef.current?.setRecording(on)}
 					/>
-					<BoardMenuButton
-						onOpen={(at) => setBoardMenu((open) => (open ? null : at))}
-					/>
+					{/* The follow chips hang from the menu button, wherever the bar puts it. */}
+					<div class="menu-anchor">
+						<BoardMenuButton
+							onOpen={(at) => setBoardMenu((open) => (open ? null : at))}
+						/>
+						<FollowBar
+							following={peerName(followRef.current?.following)}
+							onStop={() => act((f) => f.toggle(f.following))}
+							invite={peerName(followRef.current?.invite)}
+							onJoin={() => act((f) => f.join())}
+							onDismiss={() => act((f) => f.dismissInvite())}
+							lost={peerName(followRef.current?.lost)}
+							onBack={() => act((f) => f.back())}
+							onForget={() => act((f) => f.forgetLost())}
+							notice={followRef.current?.notice}
+							watchers={followRef.current?.followers ?? 0}
+							onShowMyView={showViewHidden ? undefined : showMyView}
+							onHideShowMyView={hideShowView}
+						>
+							<VoiceControl
+								boardId={boardId}
+								name={name}
+								peers={peers}
+								selfId={authorId}
+								onVoice={(on) => syncRef.current?.setVoice(on)}
+							/>
+						</FollowBar>
+					</div>
 				</div>
-				<FollowBar
-					following={peerName(followRef.current?.following)}
-					onStop={() => act((f) => f.toggle(f.following))}
-					invite={peerName(followRef.current?.invite)}
-					onJoin={() => act((f) => f.join())}
-					onDismiss={() => act((f) => f.dismissInvite())}
-					lost={peerName(followRef.current?.lost)}
-					onBack={() => act((f) => f.back())}
-					notice={followRef.current?.notice}
-					watchers={followRef.current?.followers ?? 0}
-					onShowMyView={
-						owner && peers.length > 1
-							? () => act((f) => f.showMyView())
-							: undefined
-					}
-				>
-					<VoiceControl
-						boardId={boardId}
-						name={name}
-						peers={peers}
-						selfId={authorId}
-						onVoice={(on) => syncRef.current?.setVoice(on)}
-					/>
-				</FollowBar>
 			</div>
 			{menu && (
 				<ContextMenu
@@ -2337,6 +2357,7 @@ export function BoardView({
 									setOwnersOpen(true);
 								}
 							: undefined,
+						showMyView,
 					)}
 					onClose={() => setBoardMenu(null)}
 					trigger=".board-menu"

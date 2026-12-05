@@ -166,6 +166,11 @@ export class FollowState {
 		if (this.lost) this.start(this.lost);
 	}
 
+	/** The cross on "back to the view": the way back is not wanted. */
+	forgetLost(): void {
+		this.lost = "";
+	}
+
 	/** The banner's "Join". */
 	join(): void {
 		if (this.invite) this.start(this.invite);
