@@ -248,3 +248,9 @@ export async function expectFullScreenBg(page: Page): Promise<void> {
 		await expect.poll(() => bgInkIn(page, cx, cy, box, box)).toBeGreaterThan(0);
 	}
 }
+
+/** Picks a theme from the list behind the theme button. */
+export async function pickTheme(page: Page, name: string): Promise<void> {
+	await page.locator("[aria-label='toggle theme']").click();
+	await page.getByRole("menuitemradio", { name, exact: true }).click();
+}

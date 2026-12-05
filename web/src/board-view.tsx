@@ -85,7 +85,14 @@ import { SpaceStrip } from "./space-strip";
 import { type Peer, type SocketLike, SyncClient } from "./sync/sync";
 import { TaskBar, TaskMarks } from "./task-marks";
 import type { TextFormat } from "./text-toolbar";
-import { BLACK, currentTheme, displayColor, useTheme } from "./theme";
+import {
+	BLACK,
+	currentLook,
+	currentTheme,
+	displayColor,
+	useLook,
+	useTheme,
+} from "./theme";
 import { type CursorImage, penCursor, toolCursor } from "./tool-cursor";
 import {
 	HIGHLIGHTER_QUICK_COLORS,
@@ -282,6 +289,7 @@ export function BoardView({
 	const syncRef = useRef<SyncClient | null>(null);
 	const rendererRef = useRef<CanvasRenderer | null>(null);
 	const theme = useTheme();
+	const look = useLook();
 	/** Repaints after the view changed (set up by the effect below). */
 	const viewChanged = useRef<(programmatic?: boolean) => void>(() => {});
 	/** Following someone's view, or being followed (R-093), and a repaint of what shows it. */
@@ -670,7 +678,10 @@ export function BoardView({
 			draft: (el) => canvas.setSpaceDraft(el, orbit.cam),
 			authorId,
 			accent: () => css("--accent") || "#5b5bf0",
-			paper: () => (darkTheme() ? "#1c1e26" : "#ffffff"),
+			paper: () => {
+				if (currentLook() === "black") return "#0b0c10";
+				return darkTheme() ? "#1c1e26" : "#ffffff";
+			},
 			ink: () => (darkTheme() ? "#e6e8ef" : "#1d2230"),
 			font: TEXT_FONT_FAMILY,
 		};
@@ -1503,6 +1514,7 @@ export function BoardView({
 		if (!canvas) return;
 		canvas.background = background;
 		canvas.theme = theme;
+		canvas.black = look === "black";
 		canvas.gridColor =
 			getComputedStyle(document.documentElement)
 				.getPropertyValue("--grid")
@@ -1517,7 +1529,7 @@ export function BoardView({
 				.getPropertyValue("--accent")
 				.trim() || canvas.hoverColor;
 		canvas.refresh();
-	}, [background, theme]);
+	}, [background, theme, look]);
 
 	// Whatever changed the tool (a key, the toolbar, adding an image), the cursor follows.
 	useEffect(() => applyCursor.current());
@@ -1534,10 +1546,10 @@ export function BoardView({
 		}
 	});
 
-	// The ink colours depend on the theme (black and white swap in dark mode).
+	// The ink colours depend on the theme (black and white swap in dark mode), pictures on the look.
 	useEffect(() => {
-		if (theme) viewChanged.current(true);
-	}, [theme]);
+		if (look) viewChanged.current(true);
+	}, [look]);
 
 	// Expired cursors vanish even if nothing else happens on the board.
 	useEffect(() => {
