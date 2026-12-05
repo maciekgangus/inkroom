@@ -245,7 +245,7 @@ interface Extras {
 	plane: PlaneLook | null;
 	/** The function graphs of a coordinate plane, each as one path with its look (R-092). */
 	curves: { path: Path2D; color: string; w: number }[];
-	/** The points on those graphs (R-160), where they are now, with what is written beside them. */
+	/** The points on those graphs (R-161), where they are now, with what is written beside them. */
 	fnPoints: { text: string; color: string; x: number; y: number }[];
 	labels: { text: string; x: number; y: number }[];
 }
@@ -266,7 +266,7 @@ function curvesOf(s: Stroke, look: PlaneLook): Extras["curves"] {
 		return { path, color: f.color, w: f.w };
 	});
 }
-/** The points on a plane's graphs that are on its sheet now (R-160), in board units. */
+/** The points on a plane's graphs that are on its sheet now (R-161), in board units. */
 export function fnPointsOf(s: Stroke, look: PlaneLook): Extras["fnPoints"] {
 	if (!s.fnPoints?.length) return [];
 	const frame = planeFrame(look, s.cell ?? PLANE_CELL, s.view);
@@ -440,7 +440,29 @@ const PLANE = {
 		shadow: "rgba(0, 0, 0, 0.45)",
 		text: "#9aa1b6",
 	},
+	black: {
+		paper: "#0b0c10",
+		minor: "#191b23",
+		major: "#262935",
+		edge: "rgba(255, 255, 255, 0.15)",
+		shadow: "rgba(0, 0, 0, 0.45)",
+		text: "#8b8e9e",
+	},
 };
+
+/** The fill that asks for the black theme's sheet (R-160). */
+const BLACK_SHEET = "#000000";
+
+/** The colours of the sheet that a sheet's fill stands for (see `fillOf`). */
+const sheetOf = (fill: string | undefined) => {
+	const c = fill?.toLowerCase();
+	if (c === BLACK_SHEET) return PLANE.black;
+	// A fill that is the dark ink means the dark theme.
+	return c === "#111111" ? PLANE.dark : PLANE.light;
+};
+
+/** How much of its light a picture loses in the black theme: it shows at 85% (R-160). */
+const BLACK_DIM = "rgba(0, 0, 0, 0.15)";
 
 /**
  * A coordinate plane as an opaque sheet of graph paper laid on the board (R-084): rounded, with a
@@ -460,8 +482,7 @@ function drawPlane(
 	const p = e.plane;
 	const paper = e.paper;
 	if (!p || !paper) return;
-	// A fill that is the dark ink means the dark theme (see `fillOf`).
-	const L = fill?.toLowerCase() === "#111111" ? PLANE.dark : PLANE.light;
+	const L = sheetOf(fill);
 	const m = ctx.getTransform();
 	const dev = Math.hypot(m.a, m.b) || 1; // device pixels per board unit, whatever the rotation
 	const thin = (w: number) => Math.max(w, 1 / dev, minWidth * 0.5);
@@ -554,7 +575,7 @@ function drawNumbers(
 	ctx.textBaseline = "alphabetic";
 }
 
-/** The points of a plane (R-160): a dot in its graph's colour, a letter and the coordinates. */
+/** The points of a plane (R-161): a dot in its graph's colour, a letter and the coordinates. */
 function drawFnPoints(
 	ctx: CanvasRenderingContext2D,
 	e: Extras,
@@ -626,8 +647,8 @@ function drawSpace(
 		scene = sceneOf(solidOf(s), cam ?? camOf(s.cam), box, optionsOf(s));
 		if (!cam) scenes.set(s, scene);
 	}
-	const dark = fill?.toLowerCase() === "#111111";
-	const L = dark ? PLANE.dark : PLANE.light;
+	const L = sheetOf(fill);
+	const dark = L !== PLANE.light;
 	const m = ctx.getTransform();
 	ctx.save();
 	ctx.clip(e.paper);
@@ -1034,6 +1055,8 @@ export class CanvasRenderer implements Renderer {
 
 	/** Maps a stored ink colour to the colour painted (dark mode swaps black and white). */
 	ink: (color: string) => string = (c) => c;
+	/** The black theme (R-160): pictures are dimmed and sheets are nearly black. */
+	black = false;
 	/** The colour of the hover outline: the brand accent of the current theme (`--accent`). */
 	hoverColor = HANDLE_INK;
 	/** Which grid to draw under the elements (R-027, R-032) and in which colour. */
@@ -1344,7 +1367,7 @@ export class CanvasRenderer implements Renderer {
 				el,
 				elementPath(el),
 				this.ink(el.color),
-				fillOf(el, (c) => this.ink(c)),
+				this.fill(el),
 				0,
 				m.shown,
 			);
@@ -1812,13 +1835,7 @@ export class CanvasRenderer implements Renderer {
 			this.drawPoly(ctx, s, c.poly, this.ink(s.color));
 			return;
 		}
-		drawElement(
-			ctx,
-			s,
-			c.path ?? null,
-			this.ink(s.color),
-			fillOf(s, (c) => this.ink(c)),
-		);
+		drawElement(ctx, s, c.path ?? null, this.ink(s.color), this.fill(s));
 	}
 
 	/**
@@ -1875,6 +1892,11 @@ export class CanvasRenderer implements Renderer {
 		});
 	}
 
+	private fill(s: Stroke): string | undefined {
+		if (this.black && isSheetKind(s.kind)) return BLACK_SHEET;
+		return fillOf(s, (c) => this.ink(c));
+	}
+
 	/** Draws a photo, or a grey placeholder while it loads (or if it failed). */
 	private drawImage(ctx: CanvasRenderingContext2D, s: Stroke): void {
 		const r = imageRect(s);
@@ -1888,13 +1910,19 @@ export class CanvasRenderer implements Renderer {
 					r.maxX - r.minX,
 					r.maxY - r.minY,
 				);
-				return;
+			} else {
+				ctx.fillStyle = "#eceff1";
+				ctx.fillRect(r.minX, r.minY, r.maxX - r.minX, r.maxY - r.minY);
+				ctx.strokeStyle = "#b0bec5";
+				ctx.lineWidth = 1 / this.viewport.scale;
+				ctx.strokeRect(r.minX, r.minY, r.maxX - r.minX, r.maxY - r.minY);
 			}
-			ctx.fillStyle = "#eceff1";
-			ctx.fillRect(r.minX, r.minY, r.maxX - r.minX, r.maxY - r.minY);
-			ctx.strokeStyle = "#b0bec5";
-			ctx.lineWidth = 1 / this.viewport.scale;
-			ctx.strokeRect(r.minX, r.minY, r.maxX - r.minX, r.maxY - r.minY);
+			// A veil over the picture only, so what is drawn on it later keeps its light. Not
+			// `ctx.filter`: Safari on the iPad does not have it.
+			if (this.black) {
+				ctx.fillStyle = BLACK_DIM;
+				ctx.fillRect(r.minX, r.minY, r.maxX - r.minX, r.maxY - r.minY);
+			}
 		});
 	}
 
@@ -2039,13 +2067,7 @@ export class CanvasRenderer implements Renderer {
 						ctx.stroke(paper);
 					});
 			} else {
-				drawElement(
-					ctx,
-					s,
-					path,
-					color,
-					fillOf(s, (c) => this.ink(c)),
-				);
+				drawElement(ctx, s, path, color, this.fill(s));
 			}
 		}
 		ctx.restore();
@@ -2139,13 +2161,7 @@ export class CanvasRenderer implements Renderer {
 		for (const s of [...this.remote, ...(this.local ? [this.local] : [])]) {
 			const drawn =
 				layerOpacity && s === this.local ? { ...s, opacity: undefined } : s;
-			drawElement(
-				ctx,
-				drawn,
-				elementPath(s),
-				this.ink(s.color),
-				fillOf(s, (c) => this.ink(c)),
-			);
+			drawElement(ctx, drawn, elementPath(s), this.ink(s.color), this.fill(s));
 		}
 		if (this.drag) {
 			const view = this.viewport.worldRect(innerWidth, innerHeight);

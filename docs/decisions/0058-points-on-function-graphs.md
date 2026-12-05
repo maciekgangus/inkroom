@@ -1,10 +1,10 @@
-# 0057. Punkty na wykresie funkcji z przyciąganiem
+# 0058. Punkty na wykresie funkcji z przyciąganiem
 
 - Status: accepted
 - Data: 2026-12-05
 
 ## Kontekst
-R-160: na wykresach układu współrzędnych (R-092) mają dać się stawiać punkty, które przyczepiają się do miejsc zerowych, ekstremów i przecięć, jak konstrukcje na bryle (R-133). Priorytety: responsywność, iPad z rysikiem i palcem, serwer bez zmian.
+R-161: na wykresach układu współrzędnych (R-092) mają dać się stawiać punkty, które przyczepiają się do miejsc zerowych, ekstremów i przecięć, jak konstrukcje na bryle (R-133). Priorytety: responsywność, iPad z rysikiem i palcem, serwer bez zmian.
 
 ## Rozważane opcje
 1. **Punkty jako osobne obiekty tablicy**: rozjeżdżają się z układem i nie idą za wzorem. Odrzucone.

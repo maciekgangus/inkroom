@@ -154,7 +154,7 @@ describe("PropertiesPanel", () => {
 		});
 	});
 
-	describe("points on a function graph (R-160)", () => {
+	describe("points on a function graph (R-161)", () => {
 		const fn = {
 			id: "f",
 			k: "quad",

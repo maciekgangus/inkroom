@@ -1,5 +1,5 @@
 /**
- * What graph mode shows over a coordinate plane (R-160), on the live layer and only here: faint
+ * What graph mode shows over a coordinate plane (R-161), on the live layer and only here: faint
  * rings on the places a point snaps to, and the one under the pointer with its name.
  */
 import type { Stroke } from "./board";

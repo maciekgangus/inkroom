@@ -32,3 +32,11 @@ Opcja 3. **Nagranie** to: ścieżka dźwięku twórcy tablicy (MP4/AAC lub WebM/
 - Format zdarzeń jest nowym kontraktem: zmiana typów elementów wymaga zgodności wstecz odtwarzacza.
 - Ścieżki uczestników zależą od synchronizacji zegarów; błąd rzędu dziesiątek milisekund jest tu bez znaczenia dla głosu.
 - Przewijanie dużych nagrań może być wolne; punkty kontrolne i limit liczby zdarzeń do zmierzenia w prototypie.
+
+## Etap 2: ścieżki uczestników (2026-12-05)
+- Tabela `recording_tracks`; plik ścieżki to `<id nagrania>/voice/<n>.<ext>`. Prawo zapisu daje losowy klucz ścieżki, który zna tylko jej autor; w indeksie odtwarzacza jest tylko numer `n`.
+- **Przesunięcie bez porównywania zegarów:** serwer zapisuje chwilę prośby o adres stanu początkowego (segment 0, wysyłana w chwili startu dźwięku), a uczestnik przy dołączaniu mówi, ile temu ruszył jego mikrofon. Czasy dotarcia obu próśb się znoszą.
+- **Koniec:** głos kończy się, gdy znika znacznik nagrywania (po 4 s, żeby krótkie zerwanie połączenia prowadzącego go nie ucięło). Po zakończeniu nagrania wideo czeka na niedosłane ścieżki do 2 minut, potem serwer kończy je z tym, co dotarło.
+- **Limity:** 30 ścieżek na nagranie, 20 części na ścieżkę, 60 dołączeń na godzinę z adresu, wspólny z nagraniem limit rozmiaru na dysku.
+- **Ograniczenie:** części mają 5 MiB (wymóg S3), czyli około 7 minut głosu. Uczestnik, który zamknie kartę w trakcie, traci niewysłaną końcówkę; tak samo jak ścieżka prowadzącego.
+- Odtwarzacz gra każdą ścieżkę osobnym `<audio>` dosuwanym do zegara nagrania; w wideo `ffmpeg` miksuje je (`adelay`, `amix` bez ściszania, ogranicznik).

@@ -64,7 +64,7 @@ interface Props {
 	onChange: (patch: StylePatch) => void;
 	/** For a 3D sheet (R-132): begins turning it. */
 	onTurn?: () => void;
-	/** Begins putting points on a coordinate plane's graphs (R-160). */
+	/** Begins putting points on a coordinate plane's graphs (R-161). */
 	onPoints?: () => void;
 	/** Begins turning a 3D sheet with its shape's handles (R-134). */
 	onReshape?: () => void;

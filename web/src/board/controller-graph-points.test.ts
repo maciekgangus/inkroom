@@ -39,7 +39,7 @@ const at = (x: number, y: number): [number, number] => [
 	240 - y * 40,
 ];
 
-describe("points on a function graph (R-160)", () => {
+describe("points on a function graph (R-161)", () => {
 	let board: Board;
 	let c: Controller;
 	let sent: unknown[];
