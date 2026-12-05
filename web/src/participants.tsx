@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { avatarUrl } from "./avatars";
 import { cursorColor } from "./cursor-colors";
+import { Icon } from "./icon";
 import type { Peer } from "./sync/sync";
 
 /** How many people are shown as chips; the rest are counted. */
@@ -88,9 +89,11 @@ export function Participants({
 			{shown.map((p) => {
 				const label = p.id === selfId ? `${p.name} (Ty)` : p.name;
 				const color = colors?.get(p.id) ?? cursorColor(p.id);
+				// Their microphone goes into the recording (R-116).
+				const note = `${p.muted ? ": nie może rysować" : ""}${p.voice ? ": głos w nagraniu" : ""}`;
 				const common = {
 					class: `participant${p.id === selfId ? " self" : ""}${p.muted ? " muted" : ""}${p.id === following ? " following" : ""}`,
-					title: `${p.muted ? `${label}: nie może rysować` : label}${
+					title: `${label}${note}${
 						onFollow && !onSelect && p.id !== selfId
 							? ". Kliknij, by patrzeć tam, gdzie ta osoba"
 							: ""
@@ -102,6 +105,11 @@ export function Participants({
 				};
 				const mark = p.muted ? (
 					<span class="muted-mark" aria-hidden="true" />
+				) : null;
+				const voiceMark = p.voice ? (
+					<span class="voice-mark" aria-hidden="true">
+						<Icon name="mic" />
+					</span>
 				) : null;
 				// The account's picture on a disc of the person's colour, or the first letter (R-111).
 				const picture = avatarUrl(p.avatar);
@@ -127,6 +135,7 @@ export function Participants({
 							>
 								{face}
 								{mark}
+								{voiceMark}
 							</button>
 						</li>
 					);
@@ -135,6 +144,7 @@ export function Participants({
 					<li key={p.id} {...common}>
 						{face}
 						{mark}
+						{voiceMark}
 					</li>
 				);
 			})}

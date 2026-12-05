@@ -9,6 +9,8 @@ export interface PlayIndex {
 	durationMs: number;
 	mime: string;
 	audio: string;
+	/** The voices of participants, each a track of its own (R-116). */
+	voices?: { name: string; offsetMs: number; url: string }[];
 	snapshot: string;
 	segments: string[];
 	/** The video rendered on the server (R-115); its address only once it is ready. */
