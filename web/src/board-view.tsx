@@ -1046,7 +1046,10 @@ export function BoardView({
 		// A tablet that slept or changed its Wi-Fi may hold a dead connection: when the page is
 		// looked at again it is checked (and replaced when silent) instead of showing a stale board.
 		const alive = () => {
-			if (document.visibilityState === "hidden") return;
+			if (document.visibilityState === "hidden") {
+				sync.cursorHide(); // nobody is pointing from a page that was put away
+				return;
+			}
 			sync.checkAlive();
 			void versionWatch.check();
 		};
@@ -1180,7 +1183,8 @@ export function BoardView({
 			trackPen(e, false);
 			if (e.pointerType !== "touch") {
 				pointer = null;
-				sync.cursorHide();
+				// A pen also "leaves" every time it is lifted, so only a mouse takes its cursor along.
+				if (e.pointerType === "mouse") sync.cursorHide();
 				controller.clearHover(); // the cursor left the board: no hover left hanging (R-112)
 			}
 		};
