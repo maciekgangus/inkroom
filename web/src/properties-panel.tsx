@@ -62,6 +62,8 @@ interface Props {
 	onExpand?: () => void;
 	/** A final change: a click, or a slider released. */
 	onChange: (patch: StylePatch) => void;
+	/** For a flat figure (R-158): begins drawing points and segments on it. */
+	onMarks?: () => void;
 	/** For a 3D sheet (R-132): begins turning it. */
 	onTurn?: () => void;
 	/** Begins putting points on a coordinate plane's graphs (R-162). */
@@ -84,6 +86,7 @@ export function PropertiesPanel({
 	collapsed = false,
 	onExpand,
 	onChange,
+	onMarks,
 	onTurn,
 	onReshape,
 	onPersp,
@@ -319,6 +322,14 @@ export function PropertiesPanel({
 				)}
 			</div>
 			<div class="panel-body">
+				{onMarks && (
+					<div class="prop-group">
+						<button type="button" class="space-turn" onClick={onMarks}>
+							<Icon name="con-ang" />
+							Punkty i kąty
+						</button>
+					</div>
+				)}
 				{can.space && (
 					<SpaceControls
 						space={spaceOf(elements)}

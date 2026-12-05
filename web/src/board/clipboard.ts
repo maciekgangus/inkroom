@@ -1,5 +1,6 @@
 import type { ElementKind, Point, Stroke } from "./board";
 import { parseCard } from "./card";
+import { sanitizeMarks } from "./fig-marks";
 import { sanitizeFns } from "./functions";
 import { sanitizePlanePoints } from "./plane-points";
 import { VIEW_LIMIT } from "./plane-view";
@@ -196,6 +197,10 @@ function cleanElement(raw: unknown): ClipElement | null {
 		)
 			return null;
 		out.verts = v.map((p) => [p[0], p[1]] as [number, number]);
+	}
+	if (raw.marks !== undefined) {
+		const marks = sanitizeMarks(raw.marks);
+		if (marks.length > 0) out.marks = marks;
 	}
 	// The task the element is in (R-150); copying only a part of one leaves it out.
 	if (raw.task !== undefined) {
