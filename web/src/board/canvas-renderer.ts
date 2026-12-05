@@ -1,5 +1,6 @@
 import { getStroke } from "perfect-freehand";
 import type { Theme } from "../theme";
+import { arrowHeads } from "./arrow";
 import {
 	type Background,
 	backgroundPad,
@@ -948,6 +949,12 @@ function drawElement(
 				ctx.stroke(extra.hidden);
 			}
 			ctx.setLineDash([]);
+			if (s.arrow) {
+				// The heads stay solid, whatever the style of the line (R-156).
+				const heads = new Path2D();
+				for (const h of arrowHeads(s)) addPolyline(heads, h);
+				ctx.stroke(heads);
+			}
 			if (extra?.fine) {
 				// The marks of the units: much thinner than the axes themselves.
 				ctx.lineWidth = Math.max(s.size * FINE_RATIO, minWidth * 0.5);

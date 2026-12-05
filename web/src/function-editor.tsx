@@ -1,6 +1,8 @@
-import { useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { exprLatex, parseExpr } from "./board/expr";
 import {
 	COEF_LIMIT,
+	DOM_LIMIT,
 	FN_KINDS,
 	FN_PRESETS,
 	fnFormula,
@@ -8,6 +10,7 @@ import {
 	newFn,
 	type PlaneFn,
 } from "./board/functions";
+import { drawMath, loadMath, mathShape } from "./board/math";
 import {
 	type PlanePoint,
 	pointAt,
@@ -107,6 +110,155 @@ function CoefField({
 	);
 }
 
+/** A formula set as LaTeX (the board's own engine, loaded on first use); the text until then. */
+function Formula({ tex, text }: { tex: string; text: string }) {
+	const canvas = useRef<HTMLCanvasElement>(null);
+	const [ready, setReady] = useState(false);
+	useEffect(() => {
+		let live = true;
+		void loadMath().then(() => live && setReady(true));
+		return () => {
+			live = false;
+		};
+	}, []);
+	const shape = ready ? mathShape(tex, false) : null;
+	const px = 15;
+	const w = shape ? Math.ceil((shape.w * px) / 1000) + 2 : 0;
+	const h = shape ? Math.ceil(((shape.h + shape.d) * px) / 1000) + 2 : 0;
+	useLayoutEffect(() => {
+		const c = canvas.current;
+		if (!c || !shape || shape.error) return;
+		const dpr = devicePixelRatio || 1;
+		c.width = Math.round(w * dpr);
+		c.height = Math.round(h * dpr);
+		const ctx = c.getContext("2d");
+		if (!ctx) return;
+		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+		ctx.fillStyle = getComputedStyle(c).color;
+		drawMath(ctx, shape, 1, 1 + (shape.h * px) / 1000, px);
+	});
+	if (!shape || shape.error) return <span>{text}</span>;
+	return (
+		<canvas
+			ref={canvas}
+			class="fn-tex"
+			role="img"
+			aria-label={text}
+			style={{ width: `${w}px`, height: `${h}px` }}
+		/>
+	);
+}
+
+/** A number as a field shows it; empty for an end of the domain that is not set. */
+const showEnd = (v: number | undefined): string =>
+	v === undefined || Math.abs(v) >= DOM_LIMIT ? "" : String(v);
+
+/**
+ * The formula of one's own (R-155): a field for the right side of y = …, set as a formula under
+ * it or with what is wrong, and the domain from … to …. A good formula draws while typing.
+ */
+function OwnFormula({
+	f,
+	onPreview,
+	onChange,
+}: {
+	f: PlaneFn;
+	onPreview: (next: PlaneFn) => void;
+	onChange: (next: PlaneFn) => void;
+}) {
+	const [draft, setDraft] = useState<string | null>(null);
+	const text = draft ?? f.e ?? "";
+	const parsed = parseExpr(text);
+	const commit = () => {
+		if (draft === null) return;
+		if (!parsed.ok) return;
+		setDraft(null);
+		if (draft !== f.e) onChange({ ...f, e: draft });
+	};
+	const setEnd = (i: 0 | 1, raw: string) => {
+		const trimmed = raw.trim().replace(",", ".");
+		const v =
+			trimmed === "" ? (i === 0 ? -DOM_LIMIT : DOM_LIMIT) : Number(trimmed);
+		const dom: [number, number] = [...(f.dom ?? [-DOM_LIMIT, DOM_LIMIT])];
+		if (!Number.isFinite(v) || Math.abs(v) > DOM_LIMIT) return false;
+		dom[i] = v;
+		if (dom[0] >= dom[1]) return false;
+		const next = { ...f };
+		if (dom[0] <= -DOM_LIMIT && dom[1] >= DOM_LIMIT) delete next.dom;
+		else next.dom = dom;
+		if (JSON.stringify(next.dom) !== JSON.stringify(f.dom)) onChange(next);
+		return true;
+	};
+	return (
+		<div class="fn-own">
+			<label class="fn-own-row">
+				<span class="fn-name">y =</span>
+				<input
+					class="fn-expr-field"
+					type="text"
+					autoComplete="off"
+					autoCapitalize="off"
+					spellcheck={false}
+					aria-label={`fn ${f.id} expr`}
+					aria-invalid={!parsed.ok}
+					value={text}
+					onInput={(e) => {
+						const v = e.currentTarget.value;
+						setDraft(v);
+						if (parseExpr(v).ok) onPreview({ ...f, e: v });
+					}}
+					onChange={commit}
+					onBlur={commit}
+					onKeyDown={(e) => {
+						if (e.key === "Escape") {
+							e.stopPropagation();
+							setDraft(null);
+							onPreview(f);
+						}
+						if (e.key === "Enter") e.currentTarget.blur();
+					}}
+				/>
+			</label>
+			{parsed.ok ? (
+				<div class="fn-own-preview">
+					<Formula tex={`y=${exprLatex(parsed.node)}`} text={`y = ${text}`} />
+				</div>
+			) : (
+				<p class="fn-own-error" role="status">
+					{parsed.error}
+				</p>
+			)}
+			<div class="fn-own-row fn-dom">
+				<span class="fn-row-label">Dziedzina od</span>
+				{([0, 1] as const).map((i) => [
+					i === 1 && (
+						<span key="to" class="fn-row-label">
+							do
+						</span>
+					),
+					<input
+						key={`${i}${f.dom?.[i]}`}
+						class="fn-coef-field"
+						type="text"
+						inputMode="decimal"
+						autoComplete="off"
+						placeholder={i === 0 ? "−∞" : "+∞"}
+						aria-label={`fn ${f.id} dom ${i}`}
+						defaultValue={showEnd(f.dom?.[i])}
+						onChange={(e) => {
+							const el = e.currentTarget;
+							if (!setEnd(i, el.value)) el.value = showEnd(f.dom?.[i]);
+						}}
+						onKeyDown={(e) => {
+							if (e.key === "Enter") e.currentTarget.blur();
+						}}
+					/>,
+				])}
+			</div>
+		</div>
+	);
+}
+
 /** The names of a function's coefficients as the fields show them. */
 const namesOf = (f: PlaneFn): string[] =>
 	f.k === "quad" && f.canon ? ["a", "p", "q"] : FN_PRESETS[f.k].names;
@@ -195,7 +347,9 @@ export function FunctionEditor({
 			{fns.map((f) => (
 				<div class="fn" key={f.id} data-fn={f.id}>
 					<div class="fn-title">
-						<span class="fn-formula">{fnFormula(f)}</span>
+						<span class="fn-formula">
+							{f.k === "expr" ? "Własny wzór" : fnFormula(f)}
+						</span>
 						<button
 							type="button"
 							class="icon fn-remove"
@@ -250,6 +404,13 @@ export function FunctionEditor({
 						>
 							Postać kanoniczna
 						</button>
+					)}
+					{f.k === "expr" && (
+						<OwnFormula
+							f={f}
+							onPreview={(next) => onPreview({ fns: replace(f.id, next) })}
+							onChange={(next) => onChange({ fns: replace(f.id, next) })}
+						/>
 					)}
 					{namesOf(f).map((name, i) => {
 						const v = f.c[i];

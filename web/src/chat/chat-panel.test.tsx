@@ -5,6 +5,7 @@ import * as api from "./api";
 import { ChatPanel } from "./chat-panel";
 import type { ChatEvent, ChatInfo, Thread } from "./model";
 import { readPhoto } from "./photo";
+import type { Shot } from "./scene-compile";
 
 vi.mock("./api");
 vi.mock("./photo", async (real) => ({
@@ -58,7 +59,7 @@ describe("ChatPanel (R-145)", () => {
 	const onCrop = vi.fn();
 	const onInsert = vi.fn();
 	const show = async (
-		capture: () => string | null = () => null,
+		capture: () => Shot | null = () => null,
 		open = true,
 		selection = true,
 	) => {
@@ -104,8 +105,17 @@ describe("ChatPanel (R-145)", () => {
 			task: "",
 		});
 		vi.mocked(api.confirmThread).mockResolvedValue();
-		await show(() => "data:image/png;base64,AA==");
+		const place = { x: 1, y: 2, w: 30, h: 40, task: "t" };
+		await show(() => ({ image: "data:image/png;base64,AA==", place }));
 		await click("Zaznaczenie");
+		// Where the picture was taken goes with it, for marks on the work (R-157).
+		expect(api.newThread).toHaveBeenCalledWith(
+			"b",
+			"data:image/png;base64,AA==",
+			"Ola",
+			false,
+			place,
+		);
 		expect(root.textContent).toContain("Czytam");
 		await act(() => listener({ t: "chat", thread: draft }));
 		// What was read is shown typeset; the source opens only to correct it.
@@ -335,7 +345,7 @@ describe("ChatPanel (R-145)", () => {
 		vi.mocked(api.getChat).mockResolvedValue(info({ threads: [done] }));
 		await show();
 		await click("Na tablicę");
-		expect(onInsert).toHaveBeenCalledWith(text);
+		expect(onInsert).toHaveBeenCalledWith([{ t: "text", md: text }], undefined);
 		await click("Kopiuj");
 		expect(writeText).toHaveBeenCalledWith(text);
 		expect(root.textContent).toContain("Skopiowano");
@@ -402,6 +412,7 @@ describe("ChatPanel (R-145)", () => {
 			"data:image/jpeg;base64,AA==",
 			"Ola",
 			false,
+			undefined,
 		);
 		expect(root.textContent).toContain("Czytam");
 	});
@@ -473,6 +484,7 @@ describe("ChatPanel (R-145)", () => {
 			"Partiami",
 			"Ocena ostra",
 			"Pełne rozwiązanie",
+			"Rysunek",
 		]);
 		await click("Pełne rozwiązanie");
 		expect(api.askThread).toHaveBeenCalledWith(
@@ -555,5 +567,94 @@ describe("ChatPanel (R-145)", () => {
 		vi.mocked(api.getChat).mockResolvedValue(info({ threads: [pending] }));
 		await show();
 		expect(button("Na tablicę")).toBeUndefined();
+	});
+
+	describe("drawings in an answer (R-157)", () => {
+		const plot =
+			'```inkroom\n{"type":"plot","x":[-1,5],"y":[-2,4],"fns":[{"f":"x^2"},{"f":"bad("}]}\n```';
+		const answer = (text: string, status: "done" | "pending" = "done") => ({
+			...draft,
+			status: "ready" as const,
+			place: { x: 0, y: 0, w: 100, h: 50 },
+			messages: [
+				{
+					id: 2,
+					role: "assistant" as const,
+					mode: "",
+					author: "",
+					text,
+					status,
+				},
+			],
+		});
+
+		test("a drawing being written says so instead of showing its JSON", async () => {
+			vi.mocked(api.getChat).mockResolvedValue(
+				info({
+					threads: [answer('Patrz:\n```inkroom\n{"type":"pl', "pending")],
+				}),
+			);
+			await show();
+			expect(root.textContent).toContain("Rysuję");
+			expect(root.textContent).not.toContain('"type"');
+		});
+
+		test("a finished drawing is a card that goes on the board alone, and says what was left out", async () => {
+			vi.mocked(api.getChat).mockResolvedValue(
+				info({ threads: [answer(`Wykres:\n\n${plot}\n\nKoniec`)] }),
+			);
+			await show();
+			const card = root.querySelector(".chat-drawing") as HTMLElement;
+			expect(card).not.toBeNull();
+			expect(card.textContent).toContain("Pominięto 1");
+			const alone = card.querySelector("button") as HTMLButtonElement;
+			await act(() => alone.click());
+			expect(onInsert).toHaveBeenLastCalledWith(
+				[{ t: "scene", src: expect.stringContaining('"plot"'), done: true }],
+				{ x: 0, y: 0, w: 100, h: 50 },
+			);
+		});
+
+		test("the whole answer goes on the board with the place of its picture", async () => {
+			vi.mocked(api.getChat).mockResolvedValue(
+				info({ threads: [answer(`Wykres:\n\n${plot}`)] }),
+			);
+			await show();
+			const whole = root.querySelector(
+				".chat-answer-actions button",
+			) as HTMLButtonElement;
+			await act(() => whole.click());
+			const [parts, place] = onInsert.mock.lastCall ?? [];
+			expect(parts).toHaveLength(2);
+			expect(place).toEqual({ x: 0, y: 0, w: 100, h: 50 });
+		});
+
+		test("a drawing that cannot be read says so and shows its source", async () => {
+			vi.mocked(api.getChat).mockResolvedValue(
+				info({ threads: [answer("```inkroom\n{zepsute\n```")] }),
+			);
+			await show();
+			expect(root.textContent).toContain("Nie udało się odczytać rysunku");
+			expect(root.querySelector(".chat-drawing pre")?.textContent).toBe(
+				"{zepsute",
+			);
+		});
+
+		test("there is a ready-made request to draw", async () => {
+			vi.mocked(api.getChat).mockResolvedValue(
+				info({ threads: [{ ...draft, status: "ready" }] }),
+			);
+			vi.mocked(api.askThread).mockResolvedValue();
+			await show();
+			await click("Narysuj");
+			expect(api.askThread).toHaveBeenCalledWith(
+				"b",
+				"t1",
+				"draw",
+				"",
+				"Ola",
+				false,
+			);
+		});
 	});
 });

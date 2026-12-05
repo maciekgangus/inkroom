@@ -27,6 +27,7 @@ import { ImageCache } from "./board/image-cache";
 import { defaultSize, placeCentered } from "./board/image-geometry";
 import { prepareImage, uploadImage } from "./board/image-upload";
 import { LaserTrails } from "./board/laser";
+import { loadMath } from "./board/math";
 import { contentBounds, fitView } from "./board/minimap";
 import { PanInertia } from "./board/pan-inertia";
 import { loadShape } from "./board/shapes";
@@ -42,7 +43,7 @@ import {
 	setFontReadyHandler,
 } from "./board/text";
 import { fontKeyOf, TEXT_FONT_FAMILY, textFont } from "./board/text-wrap";
-import { elementCorners } from "./board/transform";
+import { elementCorners, unionRect, worldBounds } from "./board/transform";
 import { createViewSaver } from "./board/view-saver";
 import { clampScale, type Rect, Viewport } from "./board/viewport";
 import { stepZoom, wheelZoomFactor } from "./board/zoom";
@@ -89,7 +90,6 @@ import { type Peer, type SocketLike, SyncClient } from "./sync/sync";
 import { TaskBar, TaskMarks } from "./task-marks";
 import type { TextFormat } from "./text-toolbar";
 import {
-	BLACK,
 	currentLook,
 	currentTheme,
 	displayColor,
@@ -2236,23 +2236,43 @@ export function BoardView({
 								imagesRef.current,
 							)
 						}
-						onInsert={(markdown) => {
+						onInsert={async (parts, place) => {
+							// Formulas are measured before the answer is laid out.
+							const { answerSpot, compileAnswer } = await import(
+								"./chat/scene-compile"
+							);
+							await loadMath();
+							const board = boardRef.current;
+							const c = ctl.current;
+							if (!board || !c) return;
+							const { task, marks } = compileAnswer(parts, {
+								place,
+								refNow: (id) => {
+									const el = board.get(id);
+									return el
+										? {
+												x: el.points[0][0],
+												y: el.points[0][1],
+												task: el.task,
+												card: el.card,
+											}
+										: null;
+								},
+							});
+							let box: Rect | null = null;
+							for (const e of task)
+								box = unionRect(box, worldBounds(e as Stroke));
 							// In the middle of what the open chat leaves of the screen.
 							const free = innerWidth > 700 ? innerWidth - 424 : innerWidth;
-							const ids = ctl.current?.pasteSource(
-								[
-									{
-										kind: "text",
-										text: markdown,
-										width: 480,
-										color: BLACK, // the ink that turns light at night
-										size: 2,
-										points: [[0, 0, 0.5]],
-									},
-								],
+							const at = answerSpot(
+								box
+									? { w: box.maxX - box.minX, h: box.maxY - box.minY }
+									: { w: 0, h: 0 },
+								place,
 								viewport.toWorld(free / 2, innerHeight / 2),
+								(r) => board.queryRect(r).length === 0,
 							);
-							if (ids?.length) {
+							if (c.pasteAnswer(task, at, marks).length) {
 								settings.tool = "select";
 								bump();
 							}

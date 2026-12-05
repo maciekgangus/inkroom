@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import type { Settings } from "./board/controller";
 import {
+	arrowFor,
 	colorFor,
 	HIGHLIGHTER_DEFAULT_OPACITY,
 	HIGHLIGHTER_MORE_COLORS,
@@ -8,6 +9,7 @@ import {
 	HIGHLIGHTER_SIZES,
 	lineStyleFor,
 	opacityFor,
+	rememberArrow,
 	rememberColor,
 	rememberLineStyle,
 	rememberOpacity,
@@ -429,5 +431,24 @@ describe("highlighter defaults and isolation (R-131)", () => {
 		expect(fresh.color).toBe("#facc15");
 		expect(fresh.size).toBe(25);
 		expect(fresh.opacity).toBe(0.35);
+	});
+});
+
+describe("the arrow head of the line tool (R-156)", () => {
+	beforeEach(() => resetToolStyles());
+
+	test("is kept for the line tool and worn when it is picked again", () => {
+		const s: Settings = { ...make(), tool: "line" };
+		rememberArrow("end");
+		expect(arrowFor()).toBe("end");
+		switchTool(s, "pen");
+		switchTool(s, "line");
+		expect(s.arrow).toBe("end");
+	});
+
+	test("defaults to none and ignores what is not a head", () => {
+		expect(arrowFor()).toBe("none");
+		rememberArrow("sideways" as "end");
+		expect(arrowFor()).toBe("none");
 	});
 });

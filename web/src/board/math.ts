@@ -8,8 +8,13 @@
 /** A 2D affine matrix, as in `DOMMatrix`: a b c d e f. */
 export type Matrix = [number, number, number, number, number, number];
 
-export type MathCmd =
-	| { type: "path"; d: string; m: Matrix }
+/**
+ * What to draw. `color` is the formula's own colour (`\color`, `\textcolor`), missing for the
+ * colour of the text; a path with `stroke` is an outline of that width (a box, a cancel line, a
+ * circle round a term), not a filled shape.
+ */
+export type MathCmd = (
+	| { type: "path"; d: string; m: Matrix; stroke?: number }
 	| { type: "rect"; x: number; y: number; w: number; h: number; m: Matrix }
 	| {
 			type: "text";
@@ -18,7 +23,8 @@ export type MathCmd =
 			italic?: boolean;
 			bold?: boolean;
 			m: Matrix;
-	  };
+	  }
+) & { color?: string };
 
 /**
  * A formula as set: width, height above the baseline and depth below it, in thousandths of the
@@ -95,13 +101,21 @@ function pathOf(shape: MathShape): Path2D {
 	if (p) return p;
 	p = new Path2D();
 	for (const c of shape.cmds) {
-		if (c.type === "text") continue;
-		const part = new Path2D(c.type === "path" ? c.d : undefined);
-		if (c.type === "rect") part.rect(c.x, c.y, c.w, c.h);
-		p.addPath(part, new DOMMatrix(c.m));
+		if (c.type === "text" || !plain(c)) continue;
+		p.addPath(partOf(c), new DOMMatrix(c.m));
 	}
 	paths.set(shape, p);
 	return p;
+}
+
+/** Filled in the colour of the text: all of these go into one path. */
+const plain = (c: MathCmd) =>
+	c.color === undefined && !(c.type === "path" && c.stroke);
+
+function partOf(c: Exclude<MathCmd, { type: "text" }>): Path2D {
+	const part = new Path2D(c.type === "path" ? c.d : undefined);
+	if (c.type === "rect") part.rect(c.x, c.y, c.w, c.h);
+	return part;
 }
 
 /** Paints a formula with its left end at x and its baseline at y, `px` the font size. */
@@ -116,10 +130,26 @@ export function drawMath(
 	ctx.translate(x, y);
 	ctx.scale(px / 1000, px / 1000);
 	ctx.fill(pathOf(shape));
+	const ink = ctx.fillStyle;
 	for (const c of shape.cmds) {
-		if (c.type !== "text") continue;
+		if (c.type !== "text") {
+			if (plain(c)) continue;
+			ctx.save();
+			ctx.transform(...c.m);
+			if (c.type === "path" && c.stroke) {
+				ctx.strokeStyle = c.color ?? ink;
+				ctx.lineWidth = c.stroke;
+				ctx.stroke(partOf(c));
+			} else {
+				ctx.fillStyle = c.color ?? ink;
+				ctx.fill(partOf(c));
+			}
+			ctx.restore();
+			continue;
+		}
 		ctx.save();
 		ctx.transform(...c.m);
+		if (c.color) ctx.fillStyle = c.color;
 		ctx.font = `${c.italic ? "italic " : ""}${c.bold ? "bold " : ""}${c.size}px serif`;
 		ctx.textBaseline = "alphabetic";
 		ctx.fillText(c.text, 0, 0);

@@ -600,3 +600,85 @@
 		display: none;
 	}
 }
+/* A drawing of an answer (R-157): its picture on the board's white, and a button for it alone. */
+.chat-drawing {
+	display: flex;
+	flex-direction: column;
+	margin: 10px 0;
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	overflow: hidden;
+	animation: chat-rise 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.chat-drawing img,
+.chat-drawing-wait {
+	display: block;
+	width: 100%;
+	max-height: 320px;
+	object-fit: contain;
+	background: #fff;
+}
+.chat-drawing-wait {
+	display: grid;
+	place-items: center;
+	height: 120px;
+	color: #9ca3af;
+}
+.chat-drawing figcaption {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 10px;
+	padding: 6px 6px 6px 12px;
+	border-top: 1px solid var(--border);
+	font-size: 13px;
+}
+.chat-drawing figcaption span {
+	font-weight: 600;
+}
+.chat-drawing small {
+	color: var(--muted);
+	font-size: 12px;
+}
+.chat .chat-drawing button {
+	height: 32px;
+	margin-left: auto;
+	padding: 0 10px;
+	gap: 6px;
+	color: var(--icon);
+	font-size: 13px;
+}
+.chat .chat-drawing button:hover:not(:disabled) {
+	background: var(--surface-hover);
+}
+.chat-drawing button svg,
+.chat-drawing.pending svg {
+	width: 16px;
+	height: 16px;
+}
+.chat-drawing.pending {
+	flex-direction: row;
+	align-items: center;
+	gap: 8px;
+	padding: 12px;
+	color: var(--muted);
+	font-size: 13px;
+}
+.chat-drawing.pending svg {
+	animation: chat-pulse 1.2s ease-in-out infinite;
+}
+.chat-drawing.broken {
+	padding: 10px 12px;
+	color: var(--muted);
+	font-size: 13px;
+}
+.chat-drawing.broken p {
+	margin: 0 0 6px;
+}
+.chat-drawing pre {
+	max-height: 200px;
+	margin: 6px 0 0;
+	overflow: auto;
+	font-size: 12px;
+	white-space: pre-wrap;
+}

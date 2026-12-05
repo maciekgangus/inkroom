@@ -24,7 +24,7 @@ var (
 	chatPrompt = strings.TrimSpace(chatPromptFile)
 	// promptVersion tells apart answers given under different wording, for comparing them.
 	promptVersion = func() string {
-		sum := sha256.Sum256([]byte(readPrompt + "\x00" + chatPrompt + "\x00" + calcPrompt))
+		sum := sha256.Sum256([]byte(readPrompt + "\x00" + chatPrompt + "\x00" + scenePrompt + "\x00" + calcPrompt))
 		return hex.EncodeToString(sum[:4])
 	}()
 )
@@ -45,6 +45,7 @@ var chatStyles = map[string]chatStyle{
 	"solve": {"Pełne rozwiązanie", "rozwiązanie", answerMaxTokens},
 	"note":  {"Czysta teoria", "teoria", 2500},
 	"check": {"Ocena ostra", "ocena", 2500},
+	"draw":  {"Rysunek", "rysunek", answerMaxTokens},
 	askMode: {"wybierz sam", "", answerMaxTokens},
 }
 
@@ -125,7 +126,8 @@ func question(mode, text string) string {
 // conversation is a thread as the model reads it, in a fixed order so that the provider can
 // cache all but the newest question (R-148).
 func conversation(t store.AIThread, mode, text string) llm.Request {
-	req := llm.Request{System: chatPrompt, MaxTokens: chatStyles[mode].maxTokens}
+	// How to draw (R-157) is part of the fixed start too, so it is cached with the rest.
+	req := llm.Request{System: chatPrompt + "\n\n" + scenePrompt, MaxTokens: chatStyles[mode].maxTokens}
 	req.Messages = append(req.Messages,
 		llm.Message{Role: "user", Text: "Zatwierdzona treść:\n" + t.Task, Image: t.Image, Mime: t.Mime})
 	for i := 0; i+1 < len(t.Messages); i += 2 {

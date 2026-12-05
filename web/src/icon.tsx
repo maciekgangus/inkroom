@@ -11,6 +11,9 @@ const ICONS = {
 	highlighter:
 		"M9 11l-6 6v3h9l3-3M22 12l-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4",
 	line: "M5 19 19 5",
+	/** A line with a head at its end, and at both ends (R-156). */
+	"arrow-end": "M5 19 19 5M11 5h8v8",
+	"arrow-both": "M5 19 19 5M11 5h8v8M13 19H5v-8",
 	plane: "M4 4h16v16H4ZM12 4v16M4 12h16M8 9.5v5M16 9.5v5M9.5 8h5M9.5 16h5",
 	/** A cube in three quarters: the 3D sheet (R-132). */
 	space: "M12 3l8 4.5v9L12 21l-8-4.5v-9ZM12 12v9M12 12l8-4.5M12 12 4 7.5",

@@ -71,6 +71,18 @@ describe("PropertiesPanel", () => {
 		expect(has("prop fill none")).toBe(false);
 	});
 
+	test("a line offers its heads: none, at the end, at both ends (R-156)", () => {
+		const line = { ...rect, kind: "line", arrow: "end" } as Stroke;
+		mount([line]);
+		expect(btn("prop arrow end")?.getAttribute("aria-pressed")).toBe("true");
+		btn("prop arrow both")?.click();
+		expect(onChange).toHaveBeenLastCalledWith({ arrow: "both" });
+		btn("prop arrow none")?.click();
+		expect(onChange).toHaveBeenLastCalledWith({ arrow: "none" });
+		mount([rect]);
+		expect(has("prop arrow end")).toBe(false);
+	});
+
 	test("a coordinate system offers a switch for the numbers on its marks", () => {
 		const axes = { ...rect, kind: "axes" } as Stroke;
 		mount([axes]);
@@ -285,6 +297,77 @@ describe("PropertiesPanel", () => {
 			expect(input("fn f1 coef 1")?.value).toBe("-1");
 			expect(input("fn f2 coef 2")?.value).toBe("-4");
 			expect(slider("fn f1 slider 0")).not.toBeNull();
+		});
+
+		describe("a formula of one's own (R-155)", () => {
+			const own = {
+				id: "f1",
+				k: "expr",
+				c: [],
+				e: "x^2",
+				color: "#d32f2f",
+				w: 2,
+			};
+			const write = (el: HTMLInputElement, v: string, ev = "change") => {
+				el.value = v;
+				el.dispatchEvent(new Event(ev, { bubbles: true }));
+			};
+
+			test("is the last preset and starts from x^2", () => {
+				mount([plane]);
+				act(() => btn("fn add")?.click());
+				act(() => btn("fn add expr")?.click());
+				expect(lastPatch(onChange).fns?.[0]).toMatchObject({
+					k: "expr",
+					e: "x^2",
+					c: [],
+				});
+			});
+
+			test("has a formula field instead of coefficients", () => {
+				mount([withFns(own)]);
+				expect(input("fn f1 expr")?.value).toBe("x^2");
+				expect(input("fn f1 coef 0")).toBeNull();
+			});
+
+			test("a good formula is shown live and kept when the field is left", () => {
+				mount([withFns(own)]);
+				const field = input("fn f1 expr") as HTMLInputElement;
+				act(() => write(field, "x^3 - 3x", "input"));
+				expect(lastPatch(onPreview).fns?.[0].e).toBe("x^3 - 3x");
+				act(() => write(field, "x^3 - 3x"));
+				expect(lastPatch(onChange).fns?.[0].e).toBe("x^3 - 3x");
+			});
+
+			test("a broken formula says what is wrong and is not kept", () => {
+				mount([withFns(own)]);
+				const field = input("fn f1 expr") as HTMLInputElement;
+				act(() => write(field, "2(x + 1", "input"));
+				expect(root.textContent).toContain("Brakuje nawiasu )");
+				act(() => write(field, "2(x + 1"));
+				expect(onChange).not.toHaveBeenCalled();
+			});
+
+			test("a domain from … to … cuts the curve; empty fields take it away", () => {
+				mount([withFns(own)]);
+				act(() => write(input("fn f1 dom 0") as HTMLInputElement, "0"));
+				expect(lastPatch(onChange).fns?.[0].dom).toEqual([0, 10000]);
+				mount([withFns({ ...own, dom: [0, 10000] })]);
+				act(() => write(input("fn f1 dom 1") as HTMLInputElement, "2,5"));
+				expect(lastPatch(onChange).fns?.[0].dom).toEqual([0, 2.5]);
+				mount([withFns({ ...own, dom: [0, 2.5] })]);
+				act(() => write(input("fn f1 dom 0") as HTMLInputElement, ""));
+				expect(lastPatch(onChange).fns?.[0].dom).toEqual([-10000, 2.5]);
+				mount([withFns({ ...own, dom: [-10000, 2.5] })]);
+				act(() => write(input("fn f1 dom 1") as HTMLInputElement, ""));
+				expect(lastPatch(onChange).fns?.[0].dom).toBeUndefined();
+			});
+
+			test("an empty domain (from after to) is not kept", () => {
+				mount([withFns({ ...own, dom: [0, 2] })]);
+				act(() => write(input("fn f1 dom 0") as HTMLInputElement, "3"));
+				expect(onChange).not.toHaveBeenCalled();
+			});
 		});
 
 		test("the formula follows the coefficients while a slider moves", () => {

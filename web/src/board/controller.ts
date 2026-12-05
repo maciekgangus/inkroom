@@ -1,4 +1,5 @@
 import { annotationsOf } from "./annotations";
+import type { Arrow } from "./arrow";
 import type { Board, Point, Stroke } from "./board";
 import { contains, intersects } from "./bounds";
 import { type Card, type CardLook, cardValue } from "./card";
@@ -163,6 +164,8 @@ export interface Settings {
 	shape?: ShapeChoice;
 	/** The line style of new elements (R-038): what fits the tool is used, the rest is ignored. */
 	lineStyle?: Dash;
+	/** The heads of new lines (R-156); none if missing. */
+	arrow?: Arrow | "none";
 	/** Opacity of new elements, 0 to 1; full if none (R-038). */
 	opacity?: number;
 	/** Holding the pen still at the end of a stroke straightens it into a shape (R-095). */
@@ -1034,7 +1037,11 @@ export class Controller {
 	}
 
 	/** The line style and opacity new elements get from the settings, where they fit the tool. */
-	private newLook(tool: Settings["tool"]): { dash?: Dash; opacity?: number } {
+	private newLook(tool: Settings["tool"]): {
+		dash?: Dash;
+		opacity?: number;
+		arrow?: Arrow;
+	} {
 		const style = this.settings.lineStyle;
 		let dash: Dash | undefined;
 		if (isFreehandTool(tool) && style && style !== "solid") dash = style;
@@ -1044,8 +1051,10 @@ export class Controller {
 		)
 			dash = style;
 		const opacity = this.settings.opacity;
+		const arrow = this.settings.arrow;
 		return {
 			...(dash ? { dash } : {}),
+			...(tool === "line" && arrow && arrow !== "none" ? { arrow } : {}),
 			...(opacity !== undefined && opacity < 1 ? { opacity } : {}),
 		};
 	}
@@ -1344,6 +1353,43 @@ export class Controller {
 			els.map((el) => ({ ...el, id: "", authorId: this.authorId, z: 0 })),
 			at,
 		);
+	}
+
+	/**
+	 * Puts an AI answer on the board (R-157): its elements as one new task centred at `at`, and
+	 * the marks as they are (they carry the task they join), in one undo step. The answer is
+	 * selected, so it can be moved at once.
+	 */
+	pasteAnswer(
+		answer: ClipElement[],
+		at: [number, number],
+		marks: ClipElement[],
+	): string[] {
+		if (this.readOnly || answer.length + marks.length === 0) return [];
+		const own = (el: ClipElement): Stroke => ({
+			...el,
+			id: this.newId(),
+			authorId: this.authorId,
+			z: this.nextZ(),
+		});
+		let copies: Stroke[] = [];
+		if (answer.length > 0) {
+			let box: Rect | null = null;
+			const els = answer.map(own);
+			for (const s of els) box = unionRect(box, worldBounds(s));
+			const { minX, minY, maxX, maxY } = box as Rect;
+			const dx = at[0] - (minX + maxX) / 2;
+			const dy = at[1] - (minY + maxY) / 2;
+			copies = retask(
+				els.map((s) => translateEl(s, dx, dy)),
+				() => this.newTaskId(),
+			);
+		}
+		const added = marks.map(own);
+		this.board.addMany(this.authorId, [...copies, ...added]);
+		this.renderer.redraw(this.board.strokes);
+		this.select((copies.length ? copies : added).map((s) => s.id));
+		return [...copies, ...added].map((s) => s.id);
 	}
 
 	/** Copies the selection a little below and right of it and selects the copies. */

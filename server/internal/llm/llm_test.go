@@ -126,3 +126,24 @@ func TestOpenAIToolCalls(t *testing.T) {
 		}
 	}
 }
+
+func TestFakeDrawsWhenAskedToDrawOrCheck(t *testing.T) {
+	for _, ask := range []string{"Styl: Rysunek\nNarysuj", "Styl: Ocena ostra\n"} {
+		var got strings.Builder
+		_, err := Fake{}.Stream(context.Background(), Request{Messages: []Message{{Role: "user", Text: ask}}},
+			func(d string) { got.WriteString(d) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		blocks := strings.Split(got.String(), "```inkroom\n")[1:]
+		if len(blocks) == 0 {
+			t.Fatalf("%s: no drawing in %q", ask, got.String())
+		}
+		for _, b := range blocks {
+			var v map[string]any
+			if err := json.Unmarshal([]byte(strings.SplitN(b, "\n```", 2)[0]), &v); err != nil {
+				t.Fatalf("%s: %v in %q", ask, err, b)
+			}
+		}
+	}
+}
