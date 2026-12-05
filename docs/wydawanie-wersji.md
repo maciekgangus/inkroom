@@ -73,7 +73,7 @@ gh workflow run promote -R maciekgangus/inkroom -f version=0.1.1
 gh run watch -R maciekgangus/inkroom $(gh run list -R maciekgangus/inkroom --workflow promote --limit 1 --json databaseId -q '.[0].databaseId')
 ```
 
-Workflow przepina `:stable` (aplikacji i renderera) na **dokładnie ten obraz**, który chodził na stagingu (ten sam digest, nic nie jest budowane od nowa). Poprzednie `:stable` zostaje jako `:stable-previous`.
+Workflow przepina `:stable` (aplikacji, renderera i `calc`) na **dokładnie ten obraz**, który chodził na stagingu (ten sam digest, nic nie jest budowane od nowa). Poprzednie `:stable` zostaje jako `:stable-previous` (obraz promowany pierwszy raz dostaje oba tagi, żeby cofnięcie mogło go pobrać). Wydanie sprzed obrazu renderera lub `calc` zostawia go bez zmian, z ostrzeżeniem w przebiegu.
 
 - **Kiedy produkcja to dostanie:** tej nocy o 4:00 (timer `inkroom-update.timer`, losowe opóźnienie do 10 minut) albo od razu: na VM produkcji `sudo systemctl start inkroom-update.service`.
 - **Sprawdzenie:** `journalctl -u inkroom-update.service -n 20 --no-pager` (ma być `updated to … inkroom:stable`) i `docker compose ps`.

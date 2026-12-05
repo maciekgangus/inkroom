@@ -29,6 +29,8 @@ export interface PersonPopoverProps {
 	note?: string;
 	actions: PersonPopoverAction[];
 	onClose: () => void;
+	/** Selector of the buttons that toggle the card: a press on one is left to that button. */
+	trigger?: string;
 }
 
 const WIDTH = 264;
@@ -50,15 +52,19 @@ export function PersonPopover({
 	note,
 	actions,
 	onClose,
+	trigger,
 }: PersonPopoverProps) {
 	useEffect(() => {
-		const stop = closeOnDismiss(".person-popover", onClose);
+		const stop = closeOnDismiss(
+			trigger ? `.person-popover, ${trigger}` : ".person-popover",
+			onClose,
+		);
 		addEventListener("wheel", onClose, { passive: true });
 		return () => {
 			stop();
 			removeEventListener("wheel", onClose);
 		};
-	}, [onClose]);
+	}, [onClose, trigger]);
 
 	const estHeight = HEADER_H + actions.length * ROW + (note ? 40 : 0) + 16;
 	const left = Math.max(8, Math.min(x, innerWidth - WIDTH - 8));

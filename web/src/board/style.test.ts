@@ -408,6 +408,7 @@ describe("the coordinate plane's own settings (R-084)", () => {
 			showAxes: true,
 			numbering: "numbers",
 			fns: [],
+			fnPoints: [],
 			view: [0, 0],
 		});
 		expect(
@@ -420,6 +421,7 @@ describe("the coordinate plane's own settings (R-084)", () => {
 			showAxes: false,
 			numbering: "numbers",
 			fns: [],
+			fnPoints: [],
 			view: [2, -1],
 		});
 	});

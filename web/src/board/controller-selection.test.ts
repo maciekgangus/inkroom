@@ -392,7 +392,7 @@ describe("Controller selection", () => {
 
 		test("a short click on the picture selects it, even with a little jitter of the pen", () => {
 			drag([520, 320], [523, 322]);
-			expect(selIds()).toEqual(["pic"]);
+			expect(selIds()).toEqual(["pic", "ink"]); // with what is on it (R-163)
 			expect(ops).toEqual([]);
 		});
 
@@ -403,13 +403,13 @@ describe("Controller selection", () => {
 				[520, 310],
 				[720, 410],
 			]);
-			expect(selIds()).toEqual(["pic"]);
+			expect(selIds()).toEqual(["pic", "ink"]);
 		});
 
 		test("Shift+click adds the picture, Shift+drag from it adds the frame to the selection", () => {
 			c.select("r1");
 			click(520, 320, SHIFT);
-			expect(selIds().sort()).toEqual(["pic", "r1"]);
+			expect(selIds().sort()).toEqual(["ink", "pic", "r1"]);
 			c.select("r1");
 			drag([540, 320], [640, 380], SHIFT);
 			expect(selIds().sort()).toEqual(["ink", "r1"]);
@@ -438,7 +438,7 @@ describe("Controller selection", () => {
 			drag([50, 550], [200, 650]);
 			expect(selIds()).toEqual(["curve"]);
 			click(50, 550);
-			expect(selIds()).toEqual(["plane"]);
+			expect(selIds()).toEqual(["plane", "curve"]);
 		});
 	});
 

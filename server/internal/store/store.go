@@ -194,6 +194,8 @@ var migrations = []migration{
 	stmt(aiSchema),
 	// The calculations behind an AI chat answer, as JSON (R-154, ADR 0053).
 	stmt("ALTER TABLE ai_messages ADD COLUMN calc TEXT NOT NULL DEFAULT ''"),
+	// The voices of participants in a recording, as separate tracks (R-116).
+	addRecordingVoices,
 	// Where the picture of an AI thread was taken, for marks on the student's work (R-157).
 	stmt("ALTER TABLE ai_threads ADD COLUMN place TEXT NOT NULL DEFAULT ''"),
 }
@@ -625,6 +627,26 @@ func (s *Store) BoardsVisitedBy(userID int64) ([]Board, error) {
 		WHERE v.user_id = ?
 		  AND NOT EXISTS (SELECT 1 FROM board_owners bo WHERE bo.board_id = b.id AND bo.user_id = ?)
 		ORDER BY v.last_opened DESC, b.id`, userID, userID)
+}
+
+// PanelBoardIDs lists the ids of the boards on userID's panel: the ones they own and the ones
+// they were invited to (R-161).
+func (s *Store) PanelBoardIDs(userID int64) ([]string, error) {
+	rows, err := s.db.Query(`SELECT board_id FROM board_owners WHERE user_id = ?
+		UNION SELECT board_id FROM visits WHERE user_id = ?`, userID, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
 }
 
 // listBoards runs a query of boardCols, the size and the owner's name for a list of boards.

@@ -145,6 +145,8 @@ This is an Operate surface: people come to teach and learn, not to admire the in
 
 Dark mode is a night desk, not an inverted page. The board turns a deep blue-black, default black ink is painted in the light violet of the logo, white ink is painted black, and the indigo lifts to a lighter tone so it still reads as the same pen.
 
+Black is the same night desk for OLED screens (R-160): page and board are true black, surfaces sit one tone above and are parted by their borders, nothing is pure white, and pictures and PDF pages are held at 85% of their light.
+
 **Key Characteristics:**
 - One accent (nib indigo) on a cool grey-white paper; everything else is neutral.
 - Floating, frosted islands over a full-bleed drawing canvas.
@@ -284,6 +286,9 @@ A container island at the right edge (a sheet from below on a phone), frosted li
 - **The picture** sent to the model is shown as sent, on white, even at night (dimmed to 88%): it may hold a photo of a textbook, which cannot be swapped like ink. This is the one exception to The Swap, Don't Invert Rule.
 - **Its button** on the top bar is a tool button: pressed while the chat is open, a breathing graphite bar under the icon while the model works, an ink dot when an answer waits unseen.
 - **Cutting a rectangle** for the chat dims the board outside the frame as under a dialog (40% black), the frame in indigo (it is the chosen area), with a frosted hint island and "Anuluj" at the bottom.
+
+### Calculator (R-159)
+A container island above the zoom, opened by a tool button in the zoom island; the minimap steps aside while it is open, and an open chat sends it to the left corner. On top, "Prosty" and "Naukowy" as filter pills and a close cross. The screen is a Sheet Hover card in the formula face (Mono Means Maths): the expression small and muted above the large result. Digits are bordered keys, operators and functions quiet Sheet Hover keys, and "=" is ink, like every primary action. Keys are 40px (44px on touch). The scientific keys stand to the left of the plain ones; on a phone it is a sheet from below with them above.
 
 ### Formula preview (R-103)
 While the caret stands in a formula of a board text, a small island under the field shows it set as the board will draw it, in the ink of the text: frosted like the text toolbar, 12px corners, one Island shadow, rising 6px in 180ms (no motion under reduced motion). It never takes the pointer. A formula that cannot be set shows a muted line saying why ("Brakuje nawiasu }"), never red.

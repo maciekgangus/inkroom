@@ -52,6 +52,8 @@ jobs:
 
       - name: Update script of the VPS
         run: sh deploy/test-update.sh
+      - name: Script of the promote workflow
+        run: sh scripts/test-promote.sh
       - name: Compose file of the VPS
         # It must read with its keys (also with the SELinux file) and refuse to start without them.
         run: |

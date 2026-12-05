@@ -2,6 +2,7 @@ import { ARROWS, type Arrow } from "./arrow";
 import type { Stroke } from "./board";
 import { clamp } from "./clamp";
 import { type PlaneFn, sanitizeFns } from "./functions";
+import { type PlanePoint, sanitizePlanePoints } from "./plane-points";
 import { CELL_MAX, CELL_MIN, clampView, type PlaneView } from "./plane-view";
 import { hasInside, isPolygonKind, isSheetKind } from "./shapes";
 import {
@@ -45,6 +46,8 @@ export interface StylePatch {
 	numbering?: "numbers" | "pi" | "none";
 	/** For a coordinate plane (R-092): the whole list of its function graphs, replacing the old one. */
 	fns?: PlaneFn[];
+	/** For a coordinate plane (R-162): the whole list of the points on its graphs. */
+	fnPoints?: PlanePoint[];
 	/** For a coordinate plane (R-126): the point of the plane in the middle of its sheet. */
 	view?: PlaneView;
 	/** For a 3D sheet (R-132): its solid, replacing the old one (kind, sizes and colour). */
@@ -148,6 +151,20 @@ export function applyStyle(el: Stroke, patch: StylePatch): Stroke {
 			if (fns?.length === 0) delete out.fns;
 			else if (fns) out.fns = fns;
 		}
+		if (patch.fnPoints !== undefined) {
+			const fnPoints = sanitizePlanePoints(patch.fnPoints);
+			if (fnPoints?.length === 0) delete out.fnPoints;
+			else if (fnPoints) out.fnPoints = fnPoints;
+		}
+		if (patch.fns !== undefined && out.fnPoints) {
+			// A point goes with the graph it was put on (R-162).
+			const ids = new Set(out.fns?.map((f) => f.id));
+			const kept = out.fnPoints.filter(
+				(m) => ids.has(m.f) && (!m.g || ids.has(m.g)),
+			);
+			if (kept.length === 0) delete out.fnPoints;
+			else if (kept.length < out.fnPoints.length) out.fnPoints = kept;
+		}
 		if (patch.numbering !== undefined) {
 			if (patch.numbering === "none") delete out.numbered;
 			else out.numbered = true;
@@ -225,6 +242,7 @@ export function planeOf(els: Stroke[]): {
 	showAxes: boolean;
 	numbering: "numbers" | "pi" | "none";
 	fns: PlaneFn[];
+	fnPoints: PlanePoint[];
 	view: PlaneView;
 } {
 	const e = els.find((x) => x.kind === "plane");
@@ -234,6 +252,7 @@ export function planeOf(els: Stroke[]): {
 		showAxes: e?.showAxes !== false,
 		numbering: !e?.numbered ? "none" : e.pi ? "pi" : "numbers",
 		fns: e?.fns ?? [],
+		fnPoints: e?.fnPoints ?? [],
 		view: e?.view ?? [0, 0],
 	};
 }

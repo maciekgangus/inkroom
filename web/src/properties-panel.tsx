@@ -70,6 +70,8 @@ interface Props {
 	onChange: (patch: StylePatch) => void;
 	/** For a 3D sheet (R-132): begins turning it. */
 	onTurn?: () => void;
+	/** Begins putting points on a coordinate plane's graphs (R-162). */
+	onPoints?: () => void;
 	/** Begins turning a 3D sheet with its shape's handles (R-134). */
 	onReshape?: () => void;
 	/** For a 3D sheet: switches its perspective (part of the shared view, no undo step). */
@@ -91,6 +93,7 @@ export function PropertiesPanel({
 	onTurn,
 	onReshape,
 	onPersp,
+	onPoints,
 }: Props) {
 	const ref = useRef<HTMLDivElement>(null);
 	/** How far the menu has been dragged from its place by the object: for the moment only. */
@@ -518,6 +521,9 @@ export function PropertiesPanel({
 						</Group>
 						<FunctionEditor
 							fns={plane.fns}
+							fnPoints={plane.fnPoints}
+							pi={plane.numbering === "pi"}
+							onPoints={onPoints}
 							display={display}
 							onPreview={onPreview}
 							onChange={onChange}

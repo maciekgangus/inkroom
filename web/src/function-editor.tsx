@@ -11,6 +11,12 @@ import {
 	type PlaneFn,
 } from "./board/functions";
 import { drawMath, loadMath, mathShape } from "./board/math";
+import {
+	type PlanePoint,
+	pointAt,
+	pointText,
+	SPOT_NAMES,
+} from "./board/plane-points";
 import type { StylePatch } from "./board/style";
 import { ColorRow } from "./color-row";
 import { Icon } from "./icon";
@@ -264,11 +270,20 @@ const namesOf = (f: PlaneFn): string[] =>
  */
 export function FunctionEditor({
 	fns,
+	fnPoints = [],
+	pi = false,
 	display = (c) => c,
 	onPreview,
 	onChange,
+	onPoints,
 }: {
 	fns: PlaneFn[];
+	/** The points on the graphs (R-162). */
+	fnPoints?: PlanePoint[];
+	/** The x axis is numbered in π. */
+	pi?: boolean;
+	/** Begins putting points on the graphs. */
+	onPoints?: () => void;
 	/** How a stored colour is shown (dark mode swaps black and white). */
 	display?: (color: string) => string;
 	onPreview: (patch: StylePatch) => void;
@@ -284,6 +299,17 @@ export function FunctionEditor({
 		<div class="prop-group fns">
 			<div class="fns-head">
 				<span class="fns-label">Funkcje</span>
+				{onPoints && fns.length > 0 && (
+					<button
+						type="button"
+						class="fn-points"
+						aria-label="fn points"
+						title="Dodaj punkty na wykresie"
+						onClick={onPoints}
+					>
+						Punkty
+					</button>
+				)}
 				<button
 					type="button"
 					class={`fn-add${picking ? " active" : ""}`}
@@ -431,6 +457,92 @@ export function FunctionEditor({
 					/>
 				</div>
 			))}
+			{fnPoints.length > 0 && (
+				<PointList
+					fns={fns}
+					fnPoints={fnPoints}
+					pi={pi}
+					display={display}
+					onChange={(next) => onChange({ fnPoints: next })}
+				/>
+			)}
+		</div>
+	);
+}
+
+/** The points on the graphs (R-162): a letter to change, where each is, its coordinates on or off. */
+function PointList({
+	fns,
+	fnPoints,
+	pi,
+	display,
+	onChange,
+}: {
+	fns: PlaneFn[];
+	fnPoints: PlanePoint[];
+	pi: boolean;
+	display: (color: string) => string;
+	onChange: (fnPoints: PlanePoint[]) => void;
+}) {
+	const replace = (next: PlanePoint) =>
+		onChange(fnPoints.map((m) => (m.id === next.id ? next : m)));
+	return (
+		<div class="fn-point-list">
+			<span class="fns-label">Punkty</span>
+			{fnPoints.map((m) => {
+				const at = pointAt(m, fns);
+				const color = fns.find((f) => f.id === m.f)?.color ?? "#111111";
+				const { hide, ...shown } = m;
+				return (
+					<div class="fn-point" key={m.id}>
+						<input
+							class="fn-coef-field"
+							style={{ borderColor: display(color) }}
+							type="text"
+							maxLength={6}
+							autoComplete="off"
+							spellcheck={false}
+							aria-label={`point ${m.id} name`}
+							value={m.name}
+							onChange={(e) => {
+								const name = e.currentTarget.value.trim();
+								if (name) replace({ ...m, name });
+								else e.currentTarget.value = m.name;
+							}}
+							onKeyDown={(e) => {
+								if (e.key === "Enter") e.currentTarget.blur();
+							}}
+						/>
+						<span class="fn-point-at">
+							<small>{SPOT_NAMES[m.kind]}</small>
+							{at ? (
+								<span>{pointText(at.x, at.y, pi)}</span>
+							) : (
+								<small>nie ma teraz takiego miejsca</small>
+							)}
+						</span>
+						<button
+							type="button"
+							class={`icon${hide ? "" : " active"}`}
+							aria-label={`point ${m.id} coords`}
+							aria-pressed={!hide}
+							title="Współrzędne przy punkcie"
+							onClick={() => replace(hide ? shown : { ...m, hide: true })}
+						>
+							<Icon name="eye" />
+						</button>
+						<button
+							type="button"
+							class="icon"
+							aria-label={`point ${m.id} remove`}
+							title="Usuń punkt"
+							onClick={() => onChange(fnPoints.filter((x) => x.id !== m.id))}
+						>
+							<Icon name="trash" />
+						</button>
+					</div>
+				);
+			})}
 		</div>
 	);
 }

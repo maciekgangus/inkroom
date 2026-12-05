@@ -425,6 +425,43 @@
 	justify-content: space-between;
 	min-height: 40px;
 }
+.properties button.fn-points {
+	margin-left: auto;
+	padding: 0 14px;
+}
+.fn-point-list {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+.fn-point {
+	display: grid;
+	grid-template-columns: 52px 1fr auto auto;
+	align-items: center;
+	gap: 8px;
+	padding-left: 8px;
+}
+.fn-point .fn-coef-field {
+	width: 100%;
+	min-width: 0;
+	box-sizing: border-box;
+	text-align: center;
+}
+.fn-point-at {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	color: var(--text);
+}
+.fn-point-at span {
+	font-family: var(--mono);
+	font-size: 14px;
+	font-weight: 600;
+}
+.fn-point-at small {
+	font-size: 12px;
+	color: var(--muted);
+}
 .properties button.fn-add {
 	position: relative;
 	padding: 0 14px 0 8px;
@@ -650,6 +687,10 @@
 	.panel-title,
 	.fns-head {
 		min-height: 44px;
+	}
+	.fn-point .fn-coef-field {
+		height: 44px;
+		font-size: 16px;
 	}
 	.properties button:not(.swatch) {
 		min-width: 44px;

@@ -1,6 +1,7 @@
 import type { Arrow } from "./arrow";
 import { intersects, strokeBounds } from "./bounds";
 import type { PlaneFn } from "./functions";
+import type { PlanePoint } from "./plane-points";
 import { packStroke, pointCount } from "./points";
 import type { SpaceCam, SpaceSolid } from "./space";
 import type { Con } from "./space-cons";
@@ -100,6 +101,8 @@ export interface Stroke {
 	pi?: boolean;
 	/** For a coordinate plane (R-092): the function graphs on it, each a formula with coefficients. */
 	fns?: PlaneFn[];
+	/** For a coordinate plane (R-162): the points put on its function graphs. */
+	fnPoints?: PlanePoint[];
 	/** For a coordinate plane (R-126): the point of the plane in the middle of its sheet; missing means (0, 0). */
 	view?: [number, number];
 	/**

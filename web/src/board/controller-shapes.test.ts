@@ -6,6 +6,7 @@ import {
 	type Renderer,
 	type Settings,
 } from "./controller";
+import { shapeParts } from "./shape-parts";
 import { Viewport } from "./viewport";
 
 const ev = (x: number, y: number, shiftKey = false): PointerInput => ({
@@ -112,7 +113,7 @@ describe("the shape tool (R-033)", () => {
 		expect(a[1]).toBeGreaterThan(b[1]); // the first corner is below the second
 	});
 
-	test("with Shift every shape gets a square box", () => {
+	test("with Shift the box shapes get a square box", () => {
 		for (const shape of [
 			"rect",
 			"ellipse",
@@ -127,6 +128,47 @@ describe("the shape tool (R-033)", () => {
 			const [a, b] = s.points;
 			expect(Math.abs(b[0] - a[0])).toBe(Math.abs(b[1] - a[1]));
 		}
+	});
+
+	const sides = (pts: [number, number][]) =>
+		pts.map((p, i) => {
+			const q = pts[(i + 1) % pts.length];
+			return Math.hypot(q[0] - p[0], q[1] - p[1]);
+		});
+
+	test.each([
+		["triangle", 3],
+		["pentagon", 5],
+		["hexagon", 6],
+		["octagon", 8],
+		["star", 10],
+	] as const)("with Shift the %s is regular (R-024)", (shape, n) => {
+		settings.shape = shape;
+		draw([300, 160], true);
+		const [a, b] = board.strokes[0].points;
+		const corners = shapeParts(shape, [a[0], a[1]], [b[0], b[1]])?.fill ?? [];
+		expect(corners).toHaveLength(n);
+		const lengths = sides(corners);
+		for (const l of lengths) expect(l).toBeCloseTo(lengths[0], 6);
+		expect(Math.max(b[0] - a[0], b[1] - a[1])).toBeGreaterThanOrEqual(
+			200 - 1e-9,
+		);
+	});
+
+	test("with Shift the semicircle is half of a circle (R-024)", () => {
+		settings.shape = "semicircle";
+		draw([300, 160], true);
+		const [a, b] = board.strokes[0].points;
+		expect(b[0] - a[0]).toBeCloseTo(200, 6);
+		expect(b[1] - a[1]).toBeCloseTo(100, 6);
+	});
+
+	test("with Shift the proportions hold when dragging up and to the left", () => {
+		settings.shape = "semicircle";
+		draw([40, -200], true);
+		const [a, b] = board.strokes[0].points;
+		expect(b[0] - a[0]).toBeCloseTo(-600, 6); // the height of the drag leads
+		expect(b[1] - a[1]).toBeCloseTo(-300, 6);
 	});
 
 	test("a click without dragging draws nothing", () => {

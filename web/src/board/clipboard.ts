@@ -2,6 +2,7 @@ import { ARROWS, type Arrow } from "./arrow";
 import type { ElementKind, Point, Stroke } from "./board";
 import { parseCard } from "./card";
 import { sanitizeFns } from "./functions";
+import { sanitizePlanePoints } from "./plane-points";
 import { VIEW_LIMIT } from "./plane-view";
 import { camOf, sanitizeSolids } from "./space";
 
@@ -154,6 +155,11 @@ function cleanElement(raw: unknown): ClipElement | null {
 		const fns = sanitizeFns(raw.fns);
 		if (!fns) return null;
 		if (fns.length > 0) out.fns = fns;
+	}
+	if (raw.fnPoints !== undefined) {
+		const fnPoints = sanitizePlanePoints(raw.fnPoints);
+		if (!fnPoints) return null;
+		if (fnPoints.length > 0) out.fnPoints = fnPoints;
 	}
 	if (raw.showAxes !== undefined) {
 		if (typeof raw.showAxes !== "boolean") return null;

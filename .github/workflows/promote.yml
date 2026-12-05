@@ -1,8 +1,9 @@
 # Lets a release that was tried on staging reach production (ADR 0035). Run by hand:
 #   gh workflow run promote -R maciekgangus/inkroom -f version=1.2.3
-# It moves the :stable tag (what production follows) of the app's and the renderer's image to the
-# exact image of that release: the same digest staging ran, nothing is built again. The :stable
-# that was there before is kept as :stable-previous, for a rollback (docs/wydawanie-wersji.md).
+# It moves the :stable tag (what production follows) of the app's, the renderer's and calc's image
+# to the exact image of that release: the same digest staging ran, nothing is built again. The
+# :stable that was there before is kept as :stable-previous, for a rollback
+# (docs/wydawanie-wersji.md).
 name: promote
 
 on:
@@ -64,21 +65,24 @@ jobs:
             echo "| Obraz | Było :stable | Jest :stable |"
             echo "|---|---|---|"
           } >> "$GITHUB_STEP_SUMMARY"
-          for image in "$IMAGE" "$IMAGE-renderer"; do
+          for image in "$IMAGE" "$IMAGE-renderer" "$IMAGE-calc"; do
             if ! new=$(digest "$image:$VERSION" 2>/dev/null); then
-              # The renderer has an image only for the releases since R-115; the app always has one.
+              # The renderer has an image only for the releases since R-115, calc since R-154; the
+              # app always has one.
               [ "$image" = "$IMAGE" ] && { echo "::error::brak obrazu $image:$VERSION (czy tag v$VERSION się zbudował?)"; exit 1; }
-              echo "::warning::brak $image:$VERSION, renderer zostaje bez zmian"
+              echo "::warning::brak $image:$VERSION, ten obraz zostaje bez zmian"
               continue
             fi
             old=$(digest "$image:stable" 2>/dev/null || echo "-")
             if [ "$old" = "$new" ]; then
               echo "$image:stable już jest $VERSION ($new)"
             else
-              # Keep the outgoing :stable for a rollback before moving the tag.
-              if [ "$old" != "-" ]; then
-                docker buildx imagetools create --tag "$image:stable-previous" "$image@$old"
-              fi
+              # Keep the outgoing :stable for a rollback before moving the tag. An image with no
+              # :stable yet gets the new one as :stable-previous: a rollback pulls every service
+              # of the compose file, so the tag has to exist.
+              previous=$old
+              [ "$previous" != "-" ] || previous=$new
+              docker buildx imagetools create --tag "$image:stable-previous" "$image@$previous"
               docker buildx imagetools create --tag "$image:stable" "$image@$new"
             fi
             short() { echo "${1#sha256:}" | cut -c1-12; }

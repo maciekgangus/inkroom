@@ -203,6 +203,13 @@
 :root[data-theme="dark"] .chat-shot img {
 	opacity: 0.88;
 }
+/* Black theme (R-160): the picture and its white backing at 85% of their light. */
+:root[data-theme="dark"][data-black] .chat-shot {
+	filter: brightness(0.85);
+}
+:root[data-theme="dark"][data-black] .chat-shot img {
+	opacity: 1;
+}
 @media (prefers-color-scheme: dark) {
 	:root:not([data-theme="light"]) .chat-shot img {
 		opacity: 0.88;

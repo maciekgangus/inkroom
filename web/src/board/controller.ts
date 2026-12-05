@@ -1,3 +1,4 @@
+import { annotationsOf } from "./annotations";
 import type { Arrow } from "./arrow";
 import type { Board, Point, Stroke } from "./board";
 import { contains, intersects } from "./bounds";
@@ -5,7 +6,22 @@ import { type Card, type CardLook, cardValue } from "./card";
 import type { ClipElement } from "./clipboard";
 import { constrainEnd } from "./draw-aids";
 import { maxOf, minOf } from "./extent";
+import {
+	type AidStyle,
+	drawGraphAids,
+	onWindow,
+	sheetWindow,
+} from "./graph-aids";
 import { findHit, findObjectHit, loopTouches } from "./hit";
+import {
+	MAX_PLANE_POINTS,
+	nextPlaneName,
+	type PlanePoint,
+	pointAt,
+	pointFrom,
+	type Spot,
+	snapOnGraph,
+} from "./plane-points";
 import { onSheet, pinchView, sheetOffset } from "./plane-view";
 import {
 	type Frame,
@@ -24,9 +40,15 @@ import {
 	PLANE_CELL,
 	PLANE_DEFAULT_SIDE,
 	PLANE_MIN_SIDE,
+	trueAspect,
 } from "./shape-parts";
 import { recognizeShape } from "./shape-recognition";
-import { isBlockKind, isSheetKind, type ShapeChoice } from "./shapes";
+import {
+	isBlockKind,
+	isSheetKind,
+	pointInPolygon,
+	type ShapeChoice,
+} from "./shapes";
 import { DEFAULT_CAM, defaultSolid } from "./space";
 import { applyStyle, type Dash, type StylePatch } from "./style";
 import {
@@ -46,6 +68,7 @@ import {
 import {
 	bakeRotation,
 	centerOf,
+	elementCorners,
 	lineEnds,
 	rotateEl,
 	rotatePoint,
@@ -75,6 +98,8 @@ export interface PointerInput {
 	/** Ctrl (Cmd on a Mac) held: select with a free-hand loop instead of a rectangle (R-071). */
 	ctrlKey?: boolean;
 	metaKey?: boolean;
+	/** Alt held: take the object without what is written on it (R-163). */
+	altKey?: boolean;
 	getCoalescedEvents?: () => PointerInput[];
 }
 
@@ -83,6 +108,10 @@ export interface Renderer {
 	/** Where to ask for the cards of tasks (R-152) each time they are painted. */
 	setCards?(source: () => Card[]): void;
 	drawLive(stroke: Stroke | null): void;
+	/** Draws the aids of graph mode over the board (R-162), or takes them away. */
+	setOverlay?(
+		fn: ((ctx: CanvasRenderingContext2D, style: AidStyle) => void) | null,
+	): void;
 	redraw(strokes: Stroke[]): void;
 	/** The view moved: show it without painting every element (the picture is sharpened later). */
 	moveView?(): void;
@@ -156,12 +185,20 @@ const MIN_SHAPE_PX = 2;
 const HIT_PX = 8;
 /** How often (ms) the object under a resting cursor is looked for while the pointer moves (R-112). */
 const HOVER_MS = 50;
+/** How far a press on a graph reaches to snap, in screen px: a finger is the least exact (R-162). */
+const graphReach = (type: string) =>
+	type === "touch" ? 26 : type === "pen" ? 18 : 12;
+/** A press on the sheet that moved no further than this is a tap, not a drag (screen px). */
+const graphSlop = (type: string) =>
+	type === "touch" ? 10 : type === "pen" ? 8 : 4;
 /** Above this many selected elements the hover is skipped: repainting their glow is the cost (R-112). */
 const HOVER_MAX_SELECTION = 50;
 /** The smallest a selection can be scaled down to, in screen pixels. */
 const MIN_SELECTION_PX = 24;
 /** The least side a coordinate plane is scaled down to, in board units: four cells (R-084). */
 const PLANE_MIN_SCALE_SIDE = 160;
+/** How often (ms) a graph being moved goes to the others: as often as a turned 3D view (R-126). */
+const GRAPH_SEND_MS = 80;
 /** How long (ms) the wheel must rest before its zoom of a graph is recorded and sent (R-126). */
 const GRAPH_WHEEL_MS = 400;
 const SNAP_STEP = Math.PI / 12; // 15 degrees, with Shift
@@ -182,6 +219,8 @@ type Edit =
 			fromFrame?: boolean;
 			/** The picture pressed on there, which a click selects as it would beside the frame (R-128). */
 			tap?: Tap;
+			/** Pressed on writing that came with an object: a click without moving takes it alone. */
+			only?: string;
 	  }
 	| {
 			mode: "scale";
@@ -225,6 +264,7 @@ type Edit =
 			start: Vec;
 			additive: boolean;
 			base: string[];
+			baseCarried: string[];
 			rect: Rect | null;
 			tap?: Tap;
 	  }
@@ -232,12 +272,17 @@ type Edit =
 			mode: "lasso";
 			additive: boolean;
 			base: string[];
+			baseCarried: string[];
 			path: Vec[];
 			tap?: Tap;
 	  };
 
 /** A picture pressed on (R-128): selected on release if the pointer stayed where it was pressed. */
-type Tap = { id: string; sx: number; sy: number };
+type Tap = { id: string; sx: number; sy: number; alone: boolean };
+
+/** Whether a lasso goes round the whole box of an element. */
+const holds = (loop: Vec[], el: Stroke): boolean =>
+	elementCorners(el).every(([x, y]) => pointInPolygon(loop, x, y));
 
 const withRect = (el: Stroke, r: Rect): Stroke => ({
 	...el,
@@ -278,6 +323,9 @@ export class Controller {
 	/** Where the text tool was pressed (board and screen), until it is released (R-044). */
 	private textStart: { world: Vec; sx: number; sy: number } | null = null;
 	private selectedIds: string[] = [];
+	/** The selected elements that are there only as writing on a selected object (R-163). */
+	private carried = new Set<string>();
+	private clipboardCarried = new Set<number>();
 	/** The angle of a group's frame, so a turned group keeps the size of its frame. */
 	private groupRot = 0;
 	/** The text whose field is open, and how tall the field is in board units. */
@@ -318,13 +366,26 @@ export class Controller {
 		from: Vec;
 		spread: number;
 		n: number;
+		/** Set while the press may still be a tap (R-162): where it began and with what. */
+		tap: { at: Vec; type: string } | null;
+		/** The point being slid along its graph, if the press began on one. */
+		mark: string | null;
 	} | null = null;
+	/** The place a press in graph mode would take, shown over the plane (R-162). */
+	private hot: Spot | null = null;
 	/** The wheel's zoom of the graph, shown at once and recorded as one step once the wheel rests. */
 	private graphWheel: {
 		base: Stroke;
 		draft: Stroke;
 		timer: ReturnType<typeof setTimeout>;
 	} | null = null;
+	/** What of the graph in hand has yet to go to the others, and what has gone (R-126). */
+	private graphShare: {
+		next: Stroke | null;
+		sent: boolean;
+		last: number;
+		timer: ReturnType<typeof setTimeout> | null;
+	} = { next: null, sent: false, last: Number.NEGATIVE_INFINITY, timer: null };
 	/** Called with a task when a new element has joined it by itself (R-150). */
 	onTaskJoin: ((id: string) => void) | null = null;
 	private taskCache: { version: number; list: Task[] } | null = null;
@@ -416,6 +477,58 @@ export class Controller {
 		return this.panFrom !== null;
 	}
 
+	/** The selection without what only came along with it: what a change of style is for (R-163). */
+	get styled(): Stroke[] {
+		const sel = this.selection;
+		return this.carried.size === 0
+			? sel
+			: sel.filter((s) => !this.carried.has(s.id));
+	}
+
+	/** True when the selection holds writing that came with an object (R-163). */
+	get hasAnnotations(): boolean {
+		return this.selection.some((s) => this.carried.has(s.id));
+	}
+
+	/** Lets go of what came along, keeping the objects themselves (R-163). */
+	onlyObject(): void {
+		this.select(this.styled.map((s) => s.id));
+	}
+
+	/**
+	 * Selects the elements and, with them, what is written on those of them listed in `hosts`
+	 * (R-163). What is listed in `ids` itself counts as selected in its own right.
+	 */
+	private selectWithAnnotations(ids: string[], hosts: string[] = ids): void {
+		const found = annotationsOf(this.board, this.elements(hosts)).filter(
+			(id) => !ids.includes(id),
+		);
+		this.select([...ids, ...found], found);
+	}
+
+	private elements(ids: string[]): Stroke[] {
+		return ids.flatMap((id) => this.board.get(id) ?? []);
+	}
+
+	/** Shift on an element: it joins the selection or leaves it, with what is written on it. */
+	private toggleSelected(id: string, alone: boolean): void {
+		const on = this.selectedIds.includes(id);
+		const along = alone ? [] : annotationsOf(this.board, this.elements([id]));
+		if (on) {
+			const gone = new Set([id, ...along.filter((x) => this.carried.has(x))]);
+			this.select(
+				this.selectedIds.filter((x) => !gone.has(x)),
+				[...this.carried].filter((x) => !gone.has(x)),
+			);
+			return;
+		}
+		const added = along.filter((x) => !this.selectedIds.includes(x));
+		this.select(
+			[...this.selectedIds, id, ...added],
+			[...this.carried, ...added],
+		);
+	}
+
 	/** True while a selection is being turned by its handle. */
 	get rotating(): boolean {
 		return this.edit?.mode === "rotate";
@@ -479,7 +592,7 @@ export class Controller {
 				// In graph mode a press on the sheet moves the graph; anywhere else it leaves the mode
 				// and is a usual click (R-126).
 				if (this.overGraph(e.clientX, e.clientY))
-					this.graphPoints([[e.clientX, e.clientY]]);
+					this.graphPoints([[e.clientX, e.clientY]], e.pointerType);
 				else this.exitGraph();
 			}
 			if (!this.graphMove) this.startSelect(e);
@@ -561,7 +674,7 @@ export class Controller {
 			return;
 		}
 		if (this.graphMove) {
-			this.graphPoints([[e.clientX, e.clientY]]);
+			this.graphPoints([[e.clientX, e.clientY]], e.pointerType);
 			return;
 		}
 		if (this.edit) {
@@ -643,7 +756,7 @@ export class Controller {
 			return;
 		}
 		if (this.graphMove) {
-			this.graphRelease();
+			this.graphRelease(true);
 			return;
 		}
 		if (this.edit) {
@@ -769,6 +882,8 @@ export class Controller {
 	}
 
 	pointerCancel(e: PointerInput): void {
+		// A press taken away by the browser is no tap: it puts no point (R-162).
+		if (this.graphMove) this.graphMove.tap = null;
 		this.pointerUp(e);
 	}
 
@@ -777,6 +892,18 @@ export class Controller {
 	 * click would grab (R-112). A touch pointer never hovers — a finger pans the view (R-070).
 	 */
 	pointerHover(e: PointerInput): void {
+		if (
+			this.graph &&
+			this.activeId === null &&
+			e.pointerType !== "touch" &&
+			this.overGraph(e.clientX, e.clientY)
+		) {
+			// Over the plane in graph mode: what a tap would put a point on (R-162).
+			const spot = this.spotUnder([e.clientX, e.clientY], e.pointerType);
+			this.clearHover();
+			this.setHot(spot);
+			return;
+		}
 		if (!this.hoverAllowed(e)) {
 			this.clearHover();
 			return;
@@ -817,6 +944,7 @@ export class Controller {
 		this.hoverPending = null;
 		this.lastHoverAt = 0;
 		this.setHovered(null);
+		this.setHot(null);
 	}
 
 	/** Looks for the object under the pointer's position and shows it (at most every HOVER_MS). */
@@ -1159,8 +1287,9 @@ export class Controller {
 		};
 	}
 
-	select(ids: string | string[] | null): void {
+	select(ids: string | string[] | null, carried: string[] = []): void {
 		this.dropStylePreview();
+		this.carried = new Set(carried);
 		this.groupRot = 0; // a new selection starts with an upright frame
 		this.selectedIds =
 			ids === null ? [] : Array.isArray(ids) ? [...ids] : [ids];
@@ -1194,6 +1323,7 @@ export class Controller {
 		const sel = this.selection;
 		if (sel.length === 0) return false;
 		this.clipboard = forCopy(sel, this.board.strokes);
+		this.clipboardCarried = this.carriedPlaces(sel);
 		return true;
 	}
 
@@ -1209,7 +1339,7 @@ export class Controller {
 	 */
 	paste(at?: [number, number]): string[] {
 		if (this.readOnly) return [];
-		return this.addCopies(this.clipboard, at);
+		return this.addCopies(this.clipboard, at, this.clipboardCarried);
 	}
 
 	/**
@@ -1265,7 +1395,11 @@ export class Controller {
 	duplicateSelected(): boolean {
 		if (this.readOnly) return false;
 		return (
-			this.addCopies(forCopy(this.selection, this.board.strokes)).length > 0
+			this.addCopies(
+				forCopy(this.selection, this.board.strokes),
+				undefined,
+				this.carriedPlaces(this.selection),
+			).length > 0
 		);
 	}
 
@@ -1309,11 +1443,21 @@ export class Controller {
 			this.select(null);
 			return false;
 		}
-		if (!this.selectedIds.includes(hit.id)) this.select(hit.id);
+		if (!this.selectedIds.includes(hit.id))
+			this.selectWithAnnotations([hit.id]);
 		return true;
 	}
 
-	private addCopies(source: Stroke[], at?: [number, number]): string[] {
+	/** Which places in the list hold writing that came along, so copies of it stay that. */
+	private carriedPlaces(sel: Stroke[]): Set<number> {
+		return new Set(sel.flatMap((s, i) => (this.carried.has(s.id) ? [i] : [])));
+	}
+
+	private addCopies(
+		source: Stroke[],
+		at?: [number, number],
+		carried = new Set<number>(),
+	): string[] {
 		if (source.length === 0) return [];
 		let box: Rect | null = null;
 		for (const s of source) box = unionRect(box, worldBounds(s));
@@ -1332,8 +1476,12 @@ export class Controller {
 		);
 		this.board.addMany(this.authorId, copies);
 		this.renderer.redraw(this.board.strokes);
-		this.select(copies.map((s) => s.id));
-		return copies.map((s) => s.id);
+		const ids = copies.map((s) => s.id);
+		this.select(
+			ids,
+			ids.filter((_, i) => carried.has(i)),
+		);
+		return ids;
 	}
 
 	private reorder(moved: Stroke[]): boolean {
@@ -1347,12 +1495,12 @@ export class Controller {
 	 * (a slider being dragged). `setProps` with the final value then records it as one step.
 	 */
 	previewStyle(patch: StylePatch): void {
-		const base = this.styleBase ?? this.selection;
+		const base = this.styleBase ?? this.styled;
 		if (base.length === 0) return;
 		this.styleBase = base;
 		const drafts = base.map((el) => applyStyle(el, patch));
 		for (const d of drafts) this.board.applyRemote({ t: "update", stroke: d });
-		this.showSelection(drafts);
+		this.showFrame();
 		this.renderer.redraw(this.board.strokes);
 	}
 
@@ -1369,7 +1517,7 @@ export class Controller {
 	setProps(patch: StylePatch): boolean {
 		if (this.readOnly) return false;
 		this.dropStylePreview(); // record from the original, not from the preview
-		const before = this.selection;
+		const before = this.styled;
 		const changed = before
 			.map((el) => applyStyle(el, patch))
 			.filter((next, i) => JSON.stringify(next) !== JSON.stringify(before[i]));
@@ -1436,9 +1584,16 @@ export class Controller {
 			.filter((s) => s.kind === "plane" && onSheet(s, p))
 			.at(-1);
 		if (!plane) return false;
-		this.select(plane.id);
-		this.graph = plane.id;
+		return this.enterGraph(plane.id);
+	}
+
+	/** Puts a plane in graph mode (R-126). False if it is not a plane that may be changed. */
+	enterGraph(id: string): boolean {
+		if (this.readOnly || this.board.get(id)?.kind !== "plane") return false;
+		this.select(id);
+		this.graph = id;
 		this.showFrame();
+		this.showAids();
 		this.onSelectionChange?.();
 		return true;
 	}
@@ -1456,6 +1611,8 @@ export class Controller {
 		this.graphRelease();
 		this.flushGraphWheel();
 		this.graph = null;
+		this.hot = null;
+		this.showAids();
 	}
 
 	/** The plane in graph mode, while it is still on the board. */
@@ -1474,9 +1631,11 @@ export class Controller {
 	/**
 	 * Moves the graph with one or two pointers on the sheet (screen px): the point of the plane
 	 * under them stays under them, and two of them spread apart zoom it. When their number changes
-	 * the gesture goes on from where the graph is. Only this window sees it until `graphRelease`.
+	 * the gesture goes on from where the graph is. The others see it move; `graphRelease` ends it.
+	 * A single press that stays put is a tap, which puts a point on a graph, and one that began on
+	 * a point slides that point instead (R-162).
 	 */
-	graphPoints(points: Vec[]): void {
+	graphPoints(points: Vec[], type = "mouse"): void {
 		const el = this.graphPlane();
 		if (!el || this.readOnly || points.length === 0) return;
 		this.flushGraphWheel();
@@ -1488,6 +1647,8 @@ export class Controller {
 		const spread = Math.max(1e-6, Math.hypot(a[0] - b[0], a[1] - b[1]));
 		const g = this.graphMove;
 		if (!g || g.n !== local.length) {
+			const first = !g && local.length === 1;
+			const mark = first ? this.fnPointUnder(el, points[0], type) : null;
 			this.graphMove = {
 				base: g?.base ?? el,
 				start: el,
@@ -1495,7 +1656,24 @@ export class Controller {
 				from: mid,
 				spread,
 				n: local.length,
+				tap: first ? { at: points[0], type } : null,
+				mark,
 			};
+			this.setHot(first && !mark ? this.spotUnder(points[0], type) : null);
+			return;
+		}
+		if (g.tap) {
+			const { at } = g.tap;
+			if (
+				Math.hypot(points[0][0] - at[0], points[0][1] - at[1]) <=
+				graphSlop(type)
+			)
+				return;
+			g.tap = null;
+			this.setHot(null);
+		}
+		if (g.mark) {
+			this.slideFnPoint(points[0], type);
 			return;
 		}
 		const cell = g.start.cell ?? PLANE_CELL;
@@ -1513,11 +1691,121 @@ export class Controller {
 		this.previewGraph(g.draft);
 	}
 
-	/** Records the drag or pinch of the graph as one undo step and sends it. */
-	graphRelease(): void {
+	/**
+	 * Records the drag or pinch of the graph, or of a point, as one undo step and sends it. With
+	 * `lifted` (the pointer was let go of, not taken away) a press that stayed put is a tap.
+	 */
+	graphRelease(lifted = false): void {
 		const g = this.graphMove;
 		this.graphMove = null;
-		if (g) this.commitGraph(g.base, g.draft);
+		if (!g) return;
+		if (g.tap) {
+			if (lifted && !g.mark) this.addFnPoint(g.tap.at, g.tap.type);
+		} else this.commitGraph(g.base, g.draft);
+		// A finger leaves nothing hovering behind.
+		this.setHot(null);
+	}
+
+	/** True when the pointer is at a place a press would snap to or put a point on (R-162). */
+	get graphSnapped(): boolean {
+		return this.hot !== null;
+	}
+
+	/** Where a press at a screen position would put a point on the plane in graph mode. */
+	private spotUnder(q: Vec, type: string, only?: string): Spot | null {
+		const el = this.graphPlane();
+		if (!el?.fns?.length || this.readOnly) return null;
+		const p = this.viewport.toWorld(q[0], q[1]);
+		if (!onSheet(el, p)) return null;
+		const [dx, dy] = sheetOffset(el, p);
+		const w = sheetWindow(el);
+		const spot = snapOnGraph({
+			fns: el.fns,
+			x: w.view[0] + dx / w.cell,
+			y: w.view[1] - dy / w.cell,
+			reach: graphReach(type) / this.viewport.scale / w.cell,
+			lo: w.lo,
+			hi: w.hi,
+			step: el.pi ? Math.PI / 12 : 0.5,
+			only,
+		});
+		return spot && onWindow(el, spot.x, spot.y) ? spot : null;
+	}
+
+	/** The id of the point of a plane under a screen position. */
+	private fnPointUnder(el: Stroke, q: Vec, type: string): string | null {
+		const [dx, dy] = sheetOffset(el, this.viewport.toWorld(q[0], q[1]));
+		const w = sheetWindow(el);
+		let best: string | null = null;
+		let bd = graphReach(type) / this.viewport.scale;
+		for (const m of el.fnPoints ?? []) {
+			const at = pointAt(m, el.fns ?? []);
+			if (!at) continue;
+			const d = Math.hypot(
+				(at.x - w.view[0]) * w.cell - dx,
+				(w.view[1] - at.y) * w.cell - dy,
+			);
+			if (d <= bd) {
+				bd = d;
+				best = m.id;
+			}
+		}
+		return best;
+	}
+
+	/** Puts a point where a tap landed on a graph, as one undo step (R-162). */
+	private addFnPoint(q: Vec, type: string): void {
+		const el = this.graphPlane();
+		const spot = this.spotUnder(q, type);
+		if (!el || !spot) return;
+		const fnPoints = el.fnPoints ?? [];
+		const taken = fnPoints.some((m) => {
+			const at = pointAt(m, el.fns ?? []);
+			return at && Math.hypot(at.x - spot.x, at.y - spot.y) < 1e-6;
+		});
+		if (taken || fnPoints.length >= MAX_PLANE_POINTS) return;
+		const mark = pointFrom(spot, this.newId(), nextPlaneName(fnPoints));
+		this.commitGraph(el, applyStyle(el, { fnPoints: [...fnPoints, mark] }));
+	}
+
+	/** Moves the point being dragged along its graph, snapping as a tap does. */
+	private slideFnPoint(q: Vec, type: string): void {
+		const g = this.graphMove;
+		const old = g?.start.fnPoints?.find((m) => m.id === g.mark);
+		if (!g || !old) return;
+		const spot = this.spotUnder(q, type, old.f);
+		this.setHot(spot);
+		if (!spot) return; // off its graph it stays where it was last
+		const moved: PlanePoint = {
+			...pointFrom(spot, old.id, old.name),
+			...(old.hide ? { hide: true } : {}),
+		};
+		g.draft = applyStyle(g.start, {
+			fnPoints: (g.start.fnPoints ?? []).map((m) =>
+				m.id === old.id ? moved : m,
+			),
+		});
+		this.previewGraph(g.draft);
+	}
+
+	private setHot(spot: Spot | null): void {
+		const a = this.hot;
+		if (a === spot || (a && spot && a.x === spot.x && a.y === spot.y)) return;
+		this.hot = spot;
+		this.showAids();
+	}
+
+	/** Hands the renderer what graph mode shows over its plane; null outside it. */
+	private showAids(): void {
+		const id = this.graph;
+		this.renderer.setOverlay?.(
+			id
+				? (ctx, style) => {
+						const el = this.board.get(id);
+						if (el) drawGraphAids(ctx, el, this.hot, style);
+					}
+				: null,
+		);
 	}
 
 	/**
@@ -1559,19 +1847,56 @@ export class Controller {
 		this.commitGraph(w.base, w.draft);
 	}
 
-	/** Shows a moved graph here only: nothing is sent and no history is written. */
+	/** Shows a moved graph, here at once and to the others in turn; no history is written. */
 	private previewGraph(draft: Stroke): void {
 		this.board.applyRemote({ t: "update", stroke: draft });
 		this.renderer.setHighlight?.([draft]);
 		this.renderer.redraw(this.board.strokes);
+		const share = this.graphShare;
+		share.next = draft;
+		const wait = share.last + GRAPH_SEND_MS - Date.now();
+		if (wait <= 0) this.shareGraph();
+		else share.timer ??= setTimeout(() => this.shareGraph(), wait);
 	}
 
-	/** Puts the plane back as it was, then records the moved graph once: one step, one update. */
+	/** Sends the newest view of the graph in hand. */
+	private shareGraph(): void {
+		const share = this.graphShare;
+		if (share.timer) clearTimeout(share.timer);
+		share.timer = null;
+		if (!share.next) return;
+		share.sent = this.board.sendLive(share.next) || share.sent;
+		share.next = null;
+		share.last = Date.now();
+	}
+
+	/**
+	 * A change of a graph came from the server (another person's, or the echo of an older view of
+	 * ours): while this person moves that graph, theirs waits and ours is put back (true).
+	 */
+	keepGraph(el: Stroke): boolean {
+		const mine = (this.graphMove ?? this.graphWheel)?.draft;
+		if (mine?.id !== el.id) return false;
+		this.board.applyRemote({ t: "update", stroke: mine });
+		return true;
+	}
+
+	/** Puts the plane back as it was, then records the moved graph once: one undo step. */
 	private commitGraph(base: Stroke, draft: Stroke): void {
 		if (draft === base) return;
+		const share = this.graphShare;
+		if (share.timer) clearTimeout(share.timer);
+		const { sent } = share;
+		this.graphShare = {
+			next: null,
+			sent: false,
+			last: Number.NEGATIVE_INFINITY,
+			timer: null,
+		};
 		this.board.applyRemote({ t: "update", stroke: base });
 		if (JSON.stringify(draft) !== JSON.stringify(base))
-			this.board.updateMany(this.authorId, [draft]);
+			this.board.endLive(this.authorId, base, draft);
+		else if (sent) this.board.sendLive(base); // the others saw it move: put it back there
 		this.showFrame();
 		this.renderer.redraw(this.board.strokes);
 		this.onSelectionChange?.(); // the panel shows the new cell
@@ -1783,20 +2108,23 @@ export class Controller {
 		// is on it, a click selects the picture, and only a selected picture is moved by dragging.
 		let tap: Tap | undefined;
 		if (hit && isBlockKind(hit.kind) && !this.selectedIds.includes(hit.id)) {
-			tap = { id: hit.id, sx: e.clientX, sy: e.clientY };
+			tap = { id: hit.id, sx: e.clientX, sy: e.clientY, alone: !!e.altKey };
 			hit = null;
 		}
 		if (hit && e.shiftKey) {
-			const on = this.selectedIds.includes(hit.id);
-			this.select(
-				on
-					? this.selectedIds.filter((id) => id !== hit.id)
-					: [...this.selectedIds, hit.id],
-			);
+			this.toggleSelected(hit.id, !!e.altKey);
 		} else if (hit) {
-			if (!this.selectedIds.includes(hit.id)) this.select(hit.id);
+			if (e.altKey) this.select(hit.id);
+			else if (!this.selectedIds.includes(hit.id))
+				this.selectWithAnnotations([hit.id]);
 			const now = this.selection;
-			this.edit = { mode: "move", start: p, originals: now, drafts: now };
+			this.edit = {
+				mode: "move",
+				start: p,
+				originals: now,
+				drafts: now,
+				only: this.carried.has(hit.id) ? hit.id : undefined,
+			};
 		} else if (
 			frame &&
 			!e.shiftKey &&
@@ -1821,6 +2149,7 @@ export class Controller {
 					mode: "lasso",
 					additive: !!e.shiftKey,
 					base: [...this.selectedIds],
+					baseCarried: [...this.carried],
 					path: [p],
 					tap,
 				};
@@ -1831,6 +2160,7 @@ export class Controller {
 				start: p,
 				additive: !!e.shiftKey,
 				base: [...this.selectedIds],
+				baseCarried: [...this.carried],
 				rect: null,
 				tap,
 			};
@@ -2037,21 +2367,53 @@ export class Controller {
 		this.onTasksMoved?.();
 	}
 
+	private selectTapped(id: string, alone: boolean): void {
+		if (alone) this.select(id);
+		else this.selectWithAnnotations([id]);
+	}
+
+	/**
+	 * Selects what a frame or a loop caught. Only an object it holds whole brings what is written
+	 * on it (R-163), so a few words picked inside a big figure do not take the figure's content.
+	 */
+	private selectCaught(
+		caught: Stroke[],
+		whole: Stroke[],
+		edit: { additive: boolean; base: string[]; baseCarried: string[] },
+	): void {
+		const ids = caught.map((s) => s.id);
+		if (!edit.additive) {
+			this.selectWithAnnotations(
+				ids,
+				whole.map((s) => s.id),
+			);
+			return;
+		}
+		const all = new Set([...edit.base, ...ids]);
+		const found = annotationsOf(this.board, whole).filter((id) => !all.has(id));
+		const carried = edit.baseCarried.filter((id) => !ids.includes(id));
+		this.select([...all, ...found], [...carried, ...found]);
+	}
+
 	private finishEdit(): void {
 		const edit = this.edit;
 		this.edit = null;
 		this.taskDrag = null; // from here on the board says where the tasks are
 		if (!edit) return;
 		if ((edit.mode === "marquee" || edit.mode === "lasso") && edit.tap) {
-			const id = edit.tap.id; // a click on a picture selects it (R-128)
-			this.select(edit.additive ? [...new Set([...edit.base, id])] : id);
+			const { id, alone } = edit.tap; // a click on a picture selects it (R-128)
+			if (!edit.additive) this.selectTapped(id, alone);
+			else {
+				this.select(edit.base, edit.baseCarried);
+				if (!edit.base.includes(id)) this.toggleSelected(id, alone);
+			}
 			return;
 		}
 		if (edit.mode === "marquee") {
 			this.renderer.setMarquee?.(null);
 			const r = edit.rect;
 			if (!r) return;
-			const ids = this.board
+			const caught = this.board
 				.queryRect(r)
 				// Touching is enough, but an image (a PDF page is one) must be wholly inside: it is big
 				// and easily caught by a frame meant for something else (R-072).
@@ -2059,9 +2421,12 @@ export class Controller {
 					isBlockKind(s.kind)
 						? contains(r, worldBounds(s))
 						: intersects(worldBounds(s), r),
-				)
-				.map((s) => s.id);
-			this.select(edit.additive ? [...new Set([...edit.base, ...ids])] : ids);
+				);
+			this.selectCaught(
+				caught,
+				caught.filter((s) => contains(r, worldBounds(s))),
+				edit,
+			);
 			return;
 		}
 		if (edit.mode === "lasso") {
@@ -2076,11 +2441,14 @@ export class Controller {
 				maxX: maxOf(xs),
 				maxY: maxOf(ys),
 			};
-			const ids = this.board
+			const caught = this.board
 				.queryRect(loopBox)
-				.filter((s) => loopTouches(s, edit.path, 1 / this.viewport.scale))
-				.map((s) => s.id);
-			this.select(edit.additive ? [...new Set([...edit.base, ...ids])] : ids);
+				.filter((s) => loopTouches(s, edit.path, 1 / this.viewport.scale));
+			this.selectCaught(
+				caught,
+				caught.filter((s) => holds(edit.path, s)),
+				edit,
+			);
 			return;
 		}
 		if (edit.mode === "move" && edit.offset) {
@@ -2094,8 +2462,10 @@ export class Controller {
 			this.renderer.setDrag?.(null);
 			// A click on the inside of the frame does what it does beside it: lets go, or selects the
 			// picture under it (R-128).
-			if (edit.mode === "move" && edit.fromFrame)
-				this.select(edit.tap ? edit.tap.id : null);
+			if (edit.mode === "move" && edit.fromFrame) {
+				if (edit.tap) this.selectTapped(edit.tap.id, edit.tap.alone);
+				else this.select(null);
+			} else if (edit.mode === "move" && edit.only) this.select(edit.only);
 			else this.showFrame(); // pressed and released without really moving: bring the frame back
 			return;
 		}
@@ -2135,10 +2505,11 @@ export class Controller {
 	private shapeEnd(e: PointerInput, shape: Stroke): Point {
 		const p = this.point(e);
 		const [x, y] = constrainEnd(
-			shape.kind === "line" ? "line" : "rect", // every other shape gets a square box
+			shape.kind === "line" ? "line" : "rect",
 			[shape.points[0][0], shape.points[0][1]],
 			[p[0], p[1]],
 			!!e.shiftKey,
+			trueAspect(shape.kind),
 		);
 		return [x, y, p[2]];
 	}

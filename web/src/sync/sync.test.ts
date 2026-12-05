@@ -1048,6 +1048,40 @@ describe("SyncClient", () => {
 			]);
 		});
 
+		/** Time passing with a server that keeps answering, so the connection stays up. */
+		const pass = (seconds: number) => {
+			for (let i = 0; i < seconds; i++) {
+				clock += 1000;
+				sock().receive({ t: "pong" });
+				vi.advanceTimersByTime(1000);
+			}
+		};
+
+		test("a cursor at rest is sent again, so the others do not drop it", () => {
+			connectAndJoin();
+			client.cursorMove(7, 8);
+			flush();
+			pass(30);
+			const sent = cursorsSent();
+			expect(sent.length).toBeGreaterThanOrEqual(4); // well within the 15 s limit
+			expect(sent.at(-1)).toEqual({
+				t: "cursor",
+				id: "me",
+				name: "Ola",
+				x: 7,
+				y: 8,
+			});
+		});
+
+		test("a hidden cursor is not sent again", () => {
+			connectAndJoin();
+			client.cursorMove(7, 8);
+			flush();
+			client.cursorHide();
+			pass(30);
+			expect(cursorsSent()).toHaveLength(2); // the position and the hide
+		});
+
 		test("nothing is sent while disconnected", () => {
 			client.cursorMove(1, 1);
 			flush();
@@ -1464,6 +1498,26 @@ describe("SyncClient", () => {
 			expect(vi.mocked(onUpdate).mock.calls.length).toBe(calls);
 			// Any other change of the sheet repaints as usual.
 			sock().receive({ t: "update", stroke: sheet(40, { color: "#d32f2f" }) });
+			expect(vi.mocked(onUpdate).mock.calls.length).toBe(calls + 1);
+		});
+
+		test("another person's look around a graph is told as a view too (R-126)", () => {
+			const onView = withView();
+			const graph = (extra: Partial<Stroke> = {}): Stroke => {
+				const { cam: _, ...rest } = sheet(0);
+				return { ...rest, id: "pl", kind: "plane", ...extra };
+			};
+			sock().receive({ t: "add", stroke: graph() });
+			const calls = vi.mocked(onUpdate).mock.calls.length;
+			sock().receive({
+				t: "update",
+				stroke: graph({ view: [2, 1], cell: 60 }),
+			});
+			expect(board.get("pl")?.view).toEqual([2, 1]);
+			expect(onView).toHaveBeenCalledWith(board.get("pl"));
+			expect(vi.mocked(onUpdate).mock.calls.length).toBe(calls);
+			// Moving the sheet itself repaints as usual.
+			sock().receive({ t: "update", stroke: graph({ rot: 1 }) });
 			expect(vi.mocked(onUpdate).mock.calls.length).toBe(calls + 1);
 		});
 

@@ -13,6 +13,7 @@ import { intersects, strokeBounds } from "./bounds";
 import { type Card, cardRect, paintCards } from "./card";
 import type { Renderer } from "./controller";
 import { planeFrame, sampleFn } from "./functions";
+import { type AidStyle, onWindow } from "./graph-aids";
 import type { ImageCache } from "./image-cache";
 import { imageRect } from "./image-geometry";
 import type { LaserLine } from "./laser";
@@ -26,12 +27,15 @@ import {
 	layerMargin,
 } from "./overdraw";
 import { PathBudget } from "./path-budget";
+import { pointAt, pointText } from "./plane-points";
+import { type GraphLook, lerpLook, lookOf, sameLook } from "./plane-view";
 import { pointCount } from "./points";
 import { type Frame, HANDLE_PX, ROT_OFFSET_PX } from "./selection-frame";
 import { LABEL_PX, PLANE_CELL, type PlaneLook, partsOf } from "./shape-parts";
 import { isBlockKind, isPolygonKind, isSheetKind } from "./shapes";
 import {
 	camOf,
+	GLIDE_MS,
 	glide,
 	optionsOf,
 	type Scene,
@@ -244,6 +248,8 @@ interface Extras {
 	plane: PlaneLook | null;
 	/** The function graphs of a coordinate plane, each as one path with its look (R-092). */
 	curves: { path: Path2D; color: string; w: number }[];
+	/** The points on those graphs (R-162), where they are now, with what is written beside them. */
+	fnPoints: { text: string; color: string; x: number; y: number }[];
 	labels: { text: string; x: number; y: number }[];
 }
 const extras = new WeakMap<Stroke, Extras>();
@@ -261,6 +267,25 @@ function curvesOf(s: Stroke, look: PlaneLook): Extras["curves"] {
 		const path = new Path2D();
 		for (const line of sampleFn(f, frame)) addPolyline(path, line);
 		return { path, color: f.color, w: f.w };
+	});
+}
+/** The points on a plane's graphs that are on its sheet now (R-162), in board units. */
+export function fnPointsOf(s: Stroke, look: PlaneLook): Extras["fnPoints"] {
+	if (!s.fnPoints?.length) return [];
+	const frame = planeFrame(look, s.cell ?? PLANE_CELL, s.view);
+	return s.fnPoints.flatMap((m) => {
+		const at = pointAt(m, s.fns ?? []);
+		const fn = s.fns?.find((f) => f.id === m.f);
+		if (!at || !fn || !onWindow(s, at.x, at.y)) return [];
+		const where = pointText(at.x, at.y, s.pi === true);
+		return [
+			{
+				text: m.hide ? m.name : `${m.name} ${where}`,
+				color: fn.color,
+				x: frame.cx + at.x * frame.ux,
+				y: frame.cy - at.y * frame.uy,
+			},
+		];
 	});
 }
 function extraPaths(s: Stroke): Extras | null {
@@ -297,6 +322,7 @@ function extraPaths(s: Stroke): Extras | null {
 			heads: lined(look?.heads),
 			plane: look,
 			curves: look ? curvesOf(s, look) : [],
+			fnPoints: look ? fnPointsOf(s, look) : [],
 			labels: parts?.labels ?? [],
 		};
 		extras.set(s, e);
@@ -417,7 +443,29 @@ const PLANE = {
 		shadow: "rgba(0, 0, 0, 0.45)",
 		text: "#9aa1b6",
 	},
+	black: {
+		paper: "#0b0c10",
+		minor: "#191b23",
+		major: "#262935",
+		edge: "rgba(255, 255, 255, 0.15)",
+		shadow: "rgba(0, 0, 0, 0.45)",
+		text: "#8b8e9e",
+	},
 };
+
+/** The fill that asks for the black theme's sheet (R-160). */
+const BLACK_SHEET = "#000000";
+
+/** The colours of the sheet that a sheet's fill stands for (see `fillOf`). */
+const sheetOf = (fill: string | undefined) => {
+	const c = fill?.toLowerCase();
+	if (c === BLACK_SHEET) return PLANE.black;
+	// A fill that is the dark ink means the dark theme.
+	return c === "#111111" ? PLANE.dark : PLANE.light;
+};
+
+/** How much of its light a picture loses in the black theme: it shows at 85% (R-160). */
+const BLACK_DIM = "rgba(0, 0, 0, 0.15)";
 
 /**
  * A coordinate plane as an opaque sheet of graph paper laid on the board (R-084): rounded, with a
@@ -437,8 +485,7 @@ function drawPlane(
 	const p = e.plane;
 	const paper = e.paper;
 	if (!p || !paper) return;
-	// A fill that is the dark ink means the dark theme (see `fillOf`).
-	const L = fill?.toLowerCase() === "#111111" ? PLANE.dark : PLANE.light;
+	const L = sheetOf(fill);
 	const m = ctx.getTransform();
 	const dev = Math.hypot(m.a, m.b) || 1; // device pixels per board unit, whatever the rotation
 	const thin = (w: number) => Math.max(w, 1 / dev, minWidth * 0.5);
@@ -492,6 +539,18 @@ function drawPlane(
 		}
 		ctx.restore();
 	}
+	drawNumbers(ctx, p, dev, color, L);
+	drawFnPoints(ctx, e, paper, p, dev, color, L.paper);
+}
+
+/** The numbers and the letters of the axes. */
+function drawNumbers(
+	ctx: CanvasRenderingContext2D,
+	p: PlaneLook,
+	dev: number,
+	color: string,
+	L: (typeof PLANE)["light"],
+): void {
 	if (!p.text.length || p.px * dev < 5) return;
 	// Each number sits on a halo of paper colour, so the grid does not cut through it.
 	ctx.lineJoin = "round";
@@ -515,6 +574,49 @@ function drawPlane(
 			ctx.fillText(t.t, t.x, t.y);
 		}
 	}
+	ctx.textAlign = "start";
+	ctx.textBaseline = "alphabetic";
+}
+
+/** The points of a plane (R-162): a dot in its graph's colour, a letter and the coordinates. */
+function drawFnPoints(
+	ctx: CanvasRenderingContext2D,
+	e: Extras,
+	sheet: Path2D,
+	p: PlaneLook,
+	dev: number,
+	ink: string,
+	halo: string,
+): void {
+	if (!e.fnPoints.length) return;
+	ctx.save();
+	ctx.clip(sheet);
+	ctx.lineJoin = "round";
+	ctx.textBaseline = "middle";
+	const size = 14;
+	ctx.font = `600 ${size}px ${TEXT_FONT_FAMILY}`;
+	for (const m of e.fnPoints) {
+		ctx.beginPath();
+		ctx.arc(m.x, m.y, 5, 0, Math.PI * 2);
+		ctx.fillStyle = m.color;
+		ctx.fill();
+		ctx.strokeStyle = halo;
+		ctx.lineWidth = 2;
+		ctx.stroke();
+		if (size * dev < 5) continue;
+		// Up and to the right, turned back where the sheet ends there.
+		const w = ctx.measureText(m.text).width;
+		const left = m.x + 10 + w > p.x0 + p.w;
+		const below = m.y - 22 < p.y0;
+		const x = left ? m.x - 9 : m.x + 9;
+		const y = m.y + (below ? 15 : -13);
+		ctx.textAlign = left ? "right" : "left";
+		ctx.lineWidth = size * 0.32;
+		ctx.strokeText(m.text, x, y);
+		ctx.fillStyle = ink;
+		ctx.fillText(m.text, x, y);
+	}
+	ctx.restore();
 	ctx.textAlign = "start";
 	ctx.textBaseline = "alphabetic";
 }
@@ -548,8 +650,8 @@ function drawSpace(
 		scene = sceneOf(solidOf(s), cam ?? camOf(s.cam), box, optionsOf(s));
 		if (!cam) scenes.set(s, scene);
 	}
-	const dark = fill?.toLowerCase() === "#111111";
-	const L = dark ? PLANE.dark : PLANE.light;
+	const L = sheetOf(fill);
+	const dark = L !== PLANE.light;
 	const m = ctx.getTransform();
 	ctx.save();
 	ctx.clip(e.paper);
@@ -898,6 +1000,13 @@ export class CanvasRenderer implements Renderer {
 	private painted = new Map<string, SpaceCam>();
 	private spaceTimer: ReturnType<typeof setTimeout> | null = null;
 	private spaceFrameAt = 0;
+	/** Graphs another person is looking around (R-126): on the live layer like the turned sheets. */
+	private graphs = new Map<
+		string,
+		{ shown: GraphLook; smooth: boolean; last: number }
+	>();
+	/** The look each graph was last painted with on the board layer. */
+	private paintedGraphs = new Map<string, GraphLook>();
 	/**
 	 * Repaints asked for since the last frame; they are merged into one per frame. `liveFull`
 	 * says the live layer needs a full repaint (something else on it changed); a growing local
@@ -962,6 +1071,8 @@ export class CanvasRenderer implements Renderer {
 
 	/** Maps a stored ink colour to the colour painted (dark mode swaps black and white). */
 	ink: (color: string) => string = (c) => c;
+	/** The black theme (R-160): pictures are dimmed and sheets are nearly black. */
+	black = false;
 	/** The colour of the hover outline: the brand accent of the current theme (`--accent`). */
 	hoverColor = HANDLE_INK;
 	/** Which grid to draw under the elements (R-027, R-032) and in which colour. */
@@ -1167,7 +1278,26 @@ export class CanvasRenderer implements Renderer {
 			smooth,
 			last: Date.now(),
 		});
-		if (!was) this.spaceFrameAt = performance.now();
+		if (!was && !this.graphs.size) this.spaceFrameAt = performance.now();
+		this.schedule(false, true);
+		this.armSpaceSettle();
+	}
+
+	/**
+	 * Shows a graph whose view or cell changed (R-126) on the live layer, gliding to what the board
+	 * now holds with `smooth`; the board layer takes it once it has stood still.
+	 */
+	showGraph(id: string, smooth: boolean): void {
+		const el = this.strokes.find((s) => s.id === id);
+		if (el?.kind !== "plane") return;
+		const was = this.graphs.get(id);
+		const from = was?.shown ?? this.paintedGraphs.get(id) ?? lookOf(el);
+		if (!was && !this.spaces.size) this.spaceFrameAt = performance.now();
+		this.graphs.set(id, {
+			shown: smooth ? from : lookOf(el),
+			smooth,
+			last: Date.now(),
+		});
 		this.schedule(false, true);
 		this.armSpaceSettle();
 	}
@@ -1192,6 +1322,17 @@ export class CanvasRenderer implements Renderer {
 	}
 
 	/** What a construction being drawn on a 3D sheet shows (R-133): drawn last on the live layer. */
+	private overlay:
+		| ((ctx: CanvasRenderingContext2D, style: AidStyle) => void)
+		| null = null;
+	setOverlay(
+		fn: ((ctx: CanvasRenderingContext2D, style: AidStyle) => void) | null,
+	): void {
+		if (!fn && !this.overlay) return;
+		this.overlay = fn;
+		this.schedule(false, true);
+	}
+
 	private spaceOverlay: ((ctx: CanvasRenderingContext2D) => void) | null = null;
 	setSpaceOverlay(fn: ((ctx: CanvasRenderingContext2D) => void) | null): void {
 		if (!fn && !this.spaceOverlay) return;
@@ -1216,16 +1357,23 @@ export class CanvasRenderer implements Renderer {
 				this.spaces.delete(id);
 				done = true;
 			}
+			for (const [id, m] of this.graphs) {
+				const el = this.strokes.find((s) => s.id === id);
+				if (
+					now - m.last < SPACE_SETTLE_MS ||
+					(el && !sameLook(m.shown, lookOf(el)))
+				)
+					continue;
+				this.graphs.delete(id);
+				done = true;
+			}
 			if (done) this.schedule(true, true);
-			if (this.spaces.size) this.armSpaceSettle();
+			if (this.spaces.size || this.graphs.size) this.armSpaceSettle();
 		}, SPACE_SETTLE_MS + 10);
 	}
 
 	/** Draws the sheets being turned, each with what lies on it, clipped to the sheet. */
-	private paintSpaces(ctx: CanvasRenderingContext2D): void {
-		const now = performance.now();
-		const dt = Math.min(64, now - this.spaceFrameAt);
-		this.spaceFrameAt = now;
+	private paintSpaces(ctx: CanvasRenderingContext2D, dt: number): boolean {
 		let moving = false;
 		const animate = typeof requestAnimationFrame === "function";
 		for (const [id, m] of this.spaces) {
@@ -1243,39 +1391,84 @@ export class CanvasRenderer implements Renderer {
 				else moving = true;
 			} else m.shown = m.target;
 			if (this.drag?.ids.has(id)) continue; // drawn where it is dragged
-			const paper = extraPaths(el)?.paper;
-			if (!paper) continue;
-			ctx.save();
-			// Only the sheet's area is drawn again: what is beside it stays on the board layer.
-			const m0 = ctx.getTransform();
-			if (el.rot) {
-				const [cx, cy] = centerOf(el);
-				ctx.translate(cx, cy);
-				ctx.rotate(el.rot);
-				ctx.translate(-cx, -cy);
-			}
-			ctx.clip(paper);
-			ctx.setTransform(m0);
-			drawElement(
-				ctx,
-				el,
-				elementPath(el),
-				this.ink(el.color),
-				fillOf(el, (c) => this.ink(c)),
-				0,
-				m.shown,
-			);
-			// What lies on the sheet (drawn after it) goes on top again.
-			const b = strokeBounds(el);
-			const list = this.query ? this.query(b, this.strokes) : this.strokes;
-			let above = false;
-			for (const s of list) {
-				if (s.id === id) above = true;
-				else if (above && !this.drag?.ids.has(s.id)) this.drawStroke(ctx, s, b);
-			}
-			ctx.restore();
+			this.paintSheet(ctx, el, m.shown);
 		}
-		if (moving) this.schedule(false, true);
+		return moving;
+	}
+
+	/** Moves the sheets shown on the live layer a frame further and draws them. */
+	private paintMoving(ctx: CanvasRenderingContext2D): void {
+		const now = performance.now();
+		const dt = Math.min(64, now - this.spaceFrameAt);
+		this.spaceFrameAt = now;
+		const turning = this.paintSpaces(ctx, dt);
+		const looking = this.paintGraphs(ctx, dt);
+		if (turning || looking) this.schedule(false, true);
+	}
+
+	/** Draws the graphs being looked around; true while one is still on its way. */
+	private paintGraphs(ctx: CanvasRenderingContext2D, dt: number): boolean {
+		let moving = false;
+		const animate = typeof requestAnimationFrame === "function";
+		for (const [id, m] of this.graphs) {
+			const el = this.strokes.find((s) => s.id === id);
+			if (el?.kind !== "plane") {
+				this.graphs.delete(id);
+				continue;
+			}
+			const target = lookOf(el);
+			if (m.smooth && animate && !sameLook(m.shown, target)) {
+				m.shown = lerpLook(m.shown, target, 1 - Math.exp(-dt / GLIDE_MS));
+				if (sameLook(m.shown, target)) m.shown = target;
+				else moving = true;
+			} else m.shown = target;
+			if (this.drag?.ids.has(id)) continue; // drawn where it is dragged
+			this.paintSheet(
+				ctx,
+				sameLook(m.shown, target) ? el : { ...el, ...m.shown },
+			);
+		}
+		return moving;
+	}
+
+	/** Draws a sheet again, with what lies on it, clipped to the sheet. */
+	private paintSheet(
+		ctx: CanvasRenderingContext2D,
+		el: Stroke,
+		cam?: SpaceCam,
+	): void {
+		const { id } = el;
+		const paper = extraPaths(el)?.paper;
+		if (!paper) return;
+		ctx.save();
+		// Only the sheet's area is drawn again: what is beside it stays on the board layer.
+		const m0 = ctx.getTransform();
+		if (el.rot) {
+			const [cx, cy] = centerOf(el);
+			ctx.translate(cx, cy);
+			ctx.rotate(el.rot);
+			ctx.translate(-cx, -cy);
+		}
+		ctx.clip(paper);
+		ctx.setTransform(m0);
+		drawElement(
+			ctx,
+			el,
+			elementPath(el),
+			this.ink(el.color),
+			this.fill(el),
+			0,
+			cam,
+		);
+		// What lies on the sheet (drawn after it) goes on top again.
+		const b = strokeBounds(el);
+		const list = this.query ? this.query(b, this.strokes) : this.strokes;
+		let above = false;
+		for (const s of list) {
+			if (s.id === id) above = true;
+			else if (above && !this.drag?.ids.has(s.id)) this.drawStroke(ctx, s, b);
+		}
+		ctx.restore();
 	}
 
 	/** Asks for a repaint of the layers; all the asks of one frame are served together. */
@@ -1725,17 +1918,13 @@ export class CanvasRenderer implements Renderer {
 		}
 		if (s.kind === "space" && ctx === this.committed)
 			this.painted.set(s.id, camOf(s.cam));
+		if (s.kind === "plane" && ctx === this.committed)
+			this.paintedGraphs.set(s.id, lookOf(s));
 		if (this.ensurePath(s, c) === "poly") {
 			this.drawPoly(ctx, s, c.poly, this.ink(s.color));
 			return;
 		}
-		drawElement(
-			ctx,
-			s,
-			c.path ?? null,
-			this.ink(s.color),
-			fillOf(s, (c) => this.ink(c)),
-		);
+		drawElement(ctx, s, c.path ?? null, this.ink(s.color), this.fill(s));
 	}
 
 	/**
@@ -1792,6 +1981,11 @@ export class CanvasRenderer implements Renderer {
 		});
 	}
 
+	private fill(s: Stroke): string | undefined {
+		if (this.black && isSheetKind(s.kind)) return BLACK_SHEET;
+		return fillOf(s, (c) => this.ink(c));
+	}
+
 	/** Draws a photo, or a grey placeholder while it loads (or if it failed). */
 	private drawImage(ctx: CanvasRenderingContext2D, s: Stroke): void {
 		const r = imageRect(s);
@@ -1805,13 +1999,19 @@ export class CanvasRenderer implements Renderer {
 					r.maxX - r.minX,
 					r.maxY - r.minY,
 				);
-				return;
+			} else {
+				ctx.fillStyle = "#eceff1";
+				ctx.fillRect(r.minX, r.minY, r.maxX - r.minX, r.maxY - r.minY);
+				ctx.strokeStyle = "#b0bec5";
+				ctx.lineWidth = 1 / this.viewport.scale;
+				ctx.strokeRect(r.minX, r.minY, r.maxX - r.minX, r.maxY - r.minY);
 			}
-			ctx.fillStyle = "#eceff1";
-			ctx.fillRect(r.minX, r.minY, r.maxX - r.minX, r.maxY - r.minY);
-			ctx.strokeStyle = "#b0bec5";
-			ctx.lineWidth = 1 / this.viewport.scale;
-			ctx.strokeRect(r.minX, r.minY, r.maxX - r.minX, r.maxY - r.minY);
+			// A veil over the picture only, so what is drawn on it later keeps its light. Not
+			// `ctx.filter`: Safari on the iPad does not have it.
+			if (this.black) {
+				ctx.fillStyle = BLACK_DIM;
+				ctx.fillRect(r.minX, r.minY, r.maxX - r.minX, r.maxY - r.minY);
+			}
 		});
 	}
 
@@ -1956,13 +2156,7 @@ export class CanvasRenderer implements Renderer {
 						ctx.stroke(paper);
 					});
 			} else {
-				drawElement(
-					ctx,
-					s,
-					path,
-					color,
-					fillOf(s, (c) => this.ink(c)),
-				);
+				drawElement(ctx, s, path, color, this.fill(s));
 			}
 		}
 		ctx.restore();
@@ -2051,18 +2245,12 @@ export class CanvasRenderer implements Renderer {
 		const nextOpacity = layerOpacity ? String(this.local?.opacity) : "";
 		if ((this.liveCanvas.style.opacity ?? "") !== nextOpacity)
 			this.liveCanvas.style.opacity = nextOpacity;
-		if (this.spaces.size) this.paintSpaces(ctx);
+		if (this.spaces.size || this.graphs.size) this.paintMoving(ctx);
 		// Unfinished elements keep changing, so their paths are not cached.
 		for (const s of [...this.remote, ...(this.local ? [this.local] : [])]) {
 			const drawn =
 				layerOpacity && s === this.local ? { ...s, opacity: undefined } : s;
-			drawElement(
-				ctx,
-				drawn,
-				elementPath(s),
-				this.ink(s.color),
-				fillOf(s, (c) => this.ink(c)),
-			);
+			drawElement(ctx, drawn, elementPath(s), this.ink(s.color), this.fill(s));
 		}
 		if (this.drag) {
 			const view = this.viewport.worldRect(innerWidth, innerHeight);
@@ -2073,6 +2261,15 @@ export class CanvasRenderer implements Renderer {
 			ctx.restore();
 		}
 		if (this.spaceOverlay) this.spaceOverlay(ctx);
+		if (this.overlay) {
+			const dark = this.ink("#ffffff").toLowerCase() === "#111111";
+			this.overlay(ctx, {
+				accent: this.hoverColor,
+				paper: dark ? PLANE.dark.paper : PLANE.light.paper,
+				ink: dark ? "#ececf1" : "#0f1117",
+				scale: this.viewport.scale,
+			});
+		}
 		if (this.hover) this.drawHover(ctx, this.hover);
 		// A glow is a blurred shadow, which is costly while dragging: not then. The bottleneck of a
 		// big selection is the network, not the drawing, so every selected element glows.
@@ -2094,7 +2291,9 @@ export class CanvasRenderer implements Renderer {
 			this.local &&
 			this.remote.length === 0 &&
 			this.spaces.size === 0 &&
+			this.graphs.size === 0 &&
 			!this.spaceOverlay &&
+			!this.overlay &&
 			!this.drag &&
 			!this.hover &&
 			this.highlight.length === 0 &&
