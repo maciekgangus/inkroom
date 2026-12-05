@@ -219,6 +219,7 @@ func (a *app) Handler() http.Handler {
 	mux.HandleFunc("GET /api/boards/{id}/recordings/{rec}/video", a.downloadVideo)
 	mux.HandleFunc("GET /api/boards/{id}/recordings/{rec}/video2k", a.downloadVideo2K)
 	mux.HandleFunc("POST /api/boards/{id}/recordings/{rec}/video2k", a.requestVideo2K)
+	mux.HandleFunc("POST /api/boards/{id}/recordings/{rec}/sound", a.requestSound)
 	mux.HandleFunc("PATCH /api/boards/{id}/recordings/{rec}", a.renameRecording)
 	mux.HandleFunc("DELETE /api/boards/{id}/recordings/{rec}", a.deleteRecording)
 	mux.HandleFunc("GET /api/calendar", a.teachersOnly(a.getCalendar))

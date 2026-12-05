@@ -580,6 +580,9 @@ export interface Recording {
 	video2k: VideoState;
 	video2kProgress: number;
 	video2kBytes: number;
+	/** And for the cleaned sound the renderer makes (R-164). */
+	sound: VideoState;
+	soundProgress: number;
 }
 
 export type VideoState = "" | "queued" | "rendering" | "ready" | "failed";
@@ -655,6 +658,10 @@ export const deleteRecording = (boardId: string, id: string) =>
 /** Queues the 2K video of a recording (R-142); only whoever manages the recording may. */
 export const requestVideo2K = (boardId: string, id: string) =>
 	request<void>("POST", `/api/boards/${boardId}/recordings/${id}/video2k`, {});
+
+/** Queues the cleaning of an older recording's sound (R-164); only whoever manages it may. */
+export const requestSound = (boardId: string, id: string) =>
+	request<void>("POST", `/api/boards/${boardId}/recordings/${id}/sound`, {});
 
 export const listRecordings = (boardId: string) =>
 	request<Recording[]>("GET", `/api/boards/${boardId}/recordings`);

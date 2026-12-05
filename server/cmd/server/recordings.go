@@ -111,18 +111,25 @@ func recordingType(s string) (typ string, ok bool) {
 // All the files of a recording live under "<id>/", so one prefix removes them (ADR 0028).
 func recordingKey(r store.Recording) string { return r.ID + "/audio" + recordingTypes[r.Mime] }
 
-// videoKey is the video rendered from the recording: the default one (R-115) or the 2K one (R-142).
+// videoKey is what the renderer makes of the recording: the default video (R-115), the 2K one
+// (R-142) or the cleaned sound (R-164).
 func videoKey(recID string, q store.Quality) string {
-	if q == store.Quality2K {
+	switch q {
+	case store.Quality2K:
 		return recID + "/video-2k.mp4"
+	case store.QualitySound:
+		return recID + "/audio-clean.m4a"
 	}
 	return recID + "/video.mp4"
 }
 
 // videoState is the state of one of the videos of a recording.
 func videoState(rec store.Recording, q store.Quality) string {
-	if q == store.Quality2K {
+	switch q {
+	case store.Quality2K:
 		return rec.Video2K
+	case store.QualitySound:
+		return rec.Sound
 	}
 	return rec.Video
 }
@@ -406,7 +413,12 @@ func (a *app) playRecording(w http.ResponseWriter, r *http.Request) {
 		}
 		return "/api/boards/" + rec.BoardID + "/recordings/" + rec.ID + "/files/" + name, nil
 	}
-	audio, err := address(recordingKey(rec), "audio")
+	// The player, and the renderer with it, plays the cleaned sound once there is one (R-164).
+	soundKey, soundName, mimeType := recordingKey(rec), "audio", rec.Mime
+	if rec.Sound == store.VideoReady {
+		soundKey, soundName, mimeType = videoKey(rec.ID, store.QualitySound), "audio-clean", "audio/mp4"
+	}
+	audio, err := address(soundKey, soundName)
 	snapshot, err2 := address(eventKey(rec.ID, 0), "snapshot")
 	segments := make([]string, 0, rec.Segments)
 	for n := 1; n <= rec.Segments && err == nil && err2 == nil; n++ {
@@ -434,7 +446,7 @@ func (a *app) playRecording(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	index := map[string]any{
-		"v": 1, "name": rec.Name, "durationMs": rec.DurationMs, "mime": rec.Mime,
+		"v": 1, "name": rec.Name, "durationMs": rec.DurationMs, "mime": mimeType,
 		"audio": audio, "snapshot": snapshot, "segments": segments, "voices": voices,
 		"videoState": rec.Video, "videoProgress": rec.VideoProgress,
 	}
@@ -456,7 +468,7 @@ func (a *app) playRecording(w http.ResponseWriter, r *http.Request) {
 
 // recordingFileNames are the files of a recording the app serves itself (disk store) and the
 // objects they are.
-var recordingFileName = regexp.MustCompile(`^(audio|video|snapshot|events/[1-9][0-9]{0,3}|voice/[1-9][0-9]{0,2})$`)
+var recordingFileName = regexp.MustCompile(`^(audio|audio-clean|video|snapshot|events/[1-9][0-9]{0,3}|voice/[1-9][0-9]{0,2})$`)
 
 // recordingFile serves one file of a recording kept on this server's disk. The names are matched
 // strictly, so nothing outside the recording's own files can be asked for.
@@ -476,6 +488,12 @@ func (a *app) recordingFile(w http.ResponseWriter, r *http.Request) {
 	}
 	key, ctype := recordingKey(rec), rec.Mime
 	switch {
+	case name == "audio-clean":
+		if rec.Sound != store.VideoReady {
+			http.NotFound(w, r)
+			return
+		}
+		key, ctype = videoKey(rec.ID, store.QualitySound), "audio/mp4"
 	case name == "video":
 		if rec.Video != store.VideoReady {
 			http.NotFound(w, r)
@@ -576,6 +594,9 @@ func (a *app) complete(ctx context.Context, rec store.Recording, durationMs int6
 		return err
 	}
 	if a.renderToken != "" {
+		if err := a.st.QueueSound(rec.ID); err != nil {
+			slog.Warn("queueing the sound of a recording", "err", err)
+		}
 		if err := a.st.QueueVideo(rec.ID); err != nil {
 			slog.Warn("queueing the video of a recording", "err", err)
 		}
@@ -612,6 +633,9 @@ type recordingJSON struct {
 	Video2K         string `json:"video2k"`
 	Video2KProgress int    `json:"video2kProgress"`
 	Video2KBytes    int64  `json:"video2kBytes"`
+	// And for the cleaned sound (R-164).
+	Sound         string `json:"sound"`
+	SoundProgress int    `json:"soundProgress"`
 }
 
 func (a *app) listRecordings(w http.ResponseWriter, r *http.Request) {
@@ -629,7 +653,8 @@ func (a *app) listRecordings(w http.ResponseWriter, r *http.Request) {
 		out = append(out, recordingJSON{ID: rec.ID, Name: rec.Name, Mime: rec.Mime, CreatedAt: iso(rec.CreatedAt),
 			DurationMs: rec.DurationMs, Bytes: rec.Bytes, Finished: rec.Finished,
 			Video: rec.Video, VideoProgress: rec.VideoProgress, VideoBytes: rec.VideoBytes,
-			Video2K: rec.Video2K, Video2KProgress: rec.Video2KProgress, Video2KBytes: rec.Video2KBytes})
+			Video2K: rec.Video2K, Video2KProgress: rec.Video2KProgress, Video2KBytes: rec.Video2KBytes,
+			Sound: rec.Sound, SoundProgress: rec.SoundProgress})
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -671,6 +696,15 @@ func (a *app) downloadVideoOf(w http.ResponseWriter, r *http.Request, q store.Qu
 // recording (renames and deletes it) asks for it. A video queued, rendering or ready already is
 // left alone; one that failed is tried afresh.
 func (a *app) requestVideo2K(w http.ResponseWriter, r *http.Request) {
+	a.queueByHand(w, r, a.st.QueueVideo2K)
+}
+
+// requestSound queues the cleaning of the sound of an older recording (R-164), by the same rules.
+func (a *app) requestSound(w http.ResponseWriter, r *http.Request) {
+	a.queueByHand(w, r, a.st.QueueSound)
+}
+
+func (a *app) queueByHand(w http.ResponseWriter, r *http.Request, queue func(id string) error) {
 	rec, ok := a.ownedRecording(w, r)
 	if !ok || !auth.RequireJSON(w, r) {
 		return
@@ -683,7 +717,7 @@ func (a *app) requestVideo2K(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "Nagranie jeszcze trwa")
 		return
 	}
-	if err := a.st.QueueVideo2K(rec.ID); err != nil {
+	if err := queue(rec.ID); err != nil {
 		storeFail(w, err, "Nie ma takiego nagrania")
 		return
 	}

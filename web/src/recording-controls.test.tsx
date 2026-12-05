@@ -7,10 +7,12 @@ import { clock, megabytes, RecordingControls } from "./recording-controls";
 const listRecordings = vi.hoisted(() => vi.fn());
 const deleteRecording = vi.hoisted(() => vi.fn());
 const requestVideo2K = vi.hoisted(() => vi.fn());
+const requestSound = vi.hoisted(() => vi.fn());
 vi.mock("./api", () => ({
 	listRecordings,
 	deleteRecording,
 	requestVideo2K,
+	requestSound,
 	errorMessage: (e: unknown) => (e instanceof Error ? e.message : "Błąd"),
 }));
 
@@ -29,6 +31,8 @@ const rec = (over: Partial<Recording> = {}): Recording => ({
 	video2k: "",
 	video2kProgress: 0,
 	video2kBytes: 0,
+	sound: "",
+	soundProgress: 0,
 	...over,
 });
 
@@ -53,6 +57,7 @@ describe("RecordingControls (R-117)", () => {
 		listRecordings.mockReset().mockResolvedValue([]);
 		deleteRecording.mockReset().mockResolvedValue(undefined);
 		requestVideo2K.mockReset().mockResolvedValue(undefined);
+		requestSound.mockReset().mockResolvedValue(undefined);
 	});
 	afterEach(() => {
 		act(() => render(null, root));
@@ -476,6 +481,42 @@ describe("RecordingControls (R-117)", () => {
 			document.querySelector('.recordings-pop a[href="/b/b/v/r1"]'),
 		).not.toBeNull();
 		vi.useRealTimers();
+	});
+
+	test("the owner asks to clean the sound of an older recording (R-164)", async () => {
+		listRecordings.mockResolvedValue([
+			rec({ id: "r1", video: "ready" }),
+			rec({ id: "r2", video: "" }), // no renderer: nothing to ask
+			rec({ id: "r3", video: "queued", sound: "rendering", soundProgress: 40 }),
+			rec({ id: "r4", video: "ready", sound: "failed" }),
+			rec({ id: "r5", video: "ready", sound: "ready" }),
+		]);
+		act(() =>
+			render(
+				<RecordingControls
+					source={source}
+					boardId="b"
+					canRecord={false}
+					canDelete
+				/>,
+				root,
+			),
+		);
+		await openMenu();
+		const rows = () => [...document.querySelectorAll(".recordings-pop li")];
+		expect(rows().map((li) => !!li.querySelector("button.rec-sound"))).toEqual([
+			true,
+			false,
+			false,
+			true,
+			false,
+		]);
+		expect(rows()[2]?.textContent).toContain("poprawiam dźwięk 40%");
+		expect(rows()[3]?.textContent).toContain("poprawa dźwięku nie wyszła");
+		await act(async () => {
+			rows()[0]?.querySelector<HTMLButtonElement>("button.rec-sound")?.click();
+		});
+		expect(requestSound).toHaveBeenCalledWith("b", "r1");
 	});
 
 	test("the owner asks for a 2K video of a recording that has a video (R-142)", async () => {

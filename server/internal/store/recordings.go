@@ -59,23 +59,45 @@ func addRecordingVideo2K(tx *sql.Tx) error {
 	return nil
 }
 
-// Quality names a video rendered from a recording: the default one every recording gets (1080p,
-// R-115) or the 2K one the owner asks for (R-142).
+// addRecordingSound adds the cleaned sound the renderer makes of a recording (R-164): the same
+// columns as a video's, in the same queue.
+func addRecordingSound(tx *sql.Tx) error {
+	for _, q := range []string{
+		"ALTER TABLE recordings ADD COLUMN sound_state TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE recordings ADD COLUMN sound_progress INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE recordings ADD COLUMN sound_bytes INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE recordings ADD COLUMN sound_attempts INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE recordings ADD COLUMN sound_at INTEGER NOT NULL DEFAULT 0",
+	} {
+		if _, err := tx.Exec(q); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Quality names what the renderer makes of a recording: the video every recording gets (1080p,
+// R-115), the 2K one the owner asks for (R-142) or the cleaned sound (R-164).
 type Quality string
 
 const (
 	QualityDefault Quality = ""
 	Quality2K      Quality = "2k"
+	QualitySound   Quality = "audio"
 )
 
-// Qualities lists them, the default first: it is taken from the queue first.
-var Qualities = []Quality{QualityDefault, Quality2K}
+// Qualities lists them in the order they are taken from the queue: the sound first, because the
+// videos are made with it.
+var Qualities = []Quality{QualitySound, QualityDefault, Quality2K}
 
 // videoColumn names the column of a quality's video: "state", "progress", "bytes", "attempts" or
 // "at". The names come from this fixed list only, never from a request.
 func videoColumn(q Quality, col string) string {
-	if q == Quality2K {
+	switch q {
+	case Quality2K:
 		return "video2k_" + col
+	case QualitySound:
+		return "sound_" + col
 	}
 	return "video_" + col
 }
@@ -123,18 +145,25 @@ type Recording struct {
 	Video2KBytes    int64
 	Video2KAttempts int
 	Video2KAt       time.Time
+	// And for the cleaned sound (R-164).
+	Sound         string
+	SoundProgress int
+	SoundBytes    int64
+	SoundAttempts int
+	SoundAt       time.Time
 }
 
-const recordingCols = "id, board_id, COALESCE(user_id, 0), name, mime, storage, upload_id, created_at, updated_at, duration_ms, bytes, finished, segments, video_state, video_progress, video_bytes, video_attempts, video_at, video2k_state, video2k_progress, video2k_bytes, video2k_attempts, video2k_at"
+const recordingCols = "id, board_id, COALESCE(user_id, 0), name, mime, storage, upload_id, created_at, updated_at, duration_ms, bytes, finished, segments, video_state, video_progress, video_bytes, video_attempts, video_at, video2k_state, video2k_progress, video2k_bytes, video2k_attempts, video2k_at, sound_state, sound_progress, sound_bytes, sound_attempts, sound_at"
 
 func scanRecording(row scanner) (Recording, error) {
 	var r Recording
-	var created, updated, videoAt, video2KAt int64
+	var created, updated, videoAt, video2KAt, soundAt int64
 	err := row.Scan(&r.ID, &r.BoardID, &r.UserID, &r.Name, &r.Mime, &r.Storage, &r.UploadID, &created, &updated, &r.DurationMs, &r.Bytes, &r.Finished, &r.Segments,
 		&r.Video, &r.VideoProgress, &r.VideoBytes, &r.VideoAttempts, &videoAt,
-		&r.Video2K, &r.Video2KProgress, &r.Video2KBytes, &r.Video2KAttempts, &video2KAt)
+		&r.Video2K, &r.Video2KProgress, &r.Video2KBytes, &r.Video2KAttempts, &video2KAt,
+		&r.Sound, &r.SoundProgress, &r.SoundBytes, &r.SoundAttempts, &soundAt)
 	r.CreatedAt, r.UpdatedAt, r.VideoAt = time.Unix(created, 0), time.Unix(updated, 0), time.Unix(videoAt, 0)
-	r.Video2KAt = time.Unix(video2KAt, 0)
+	r.Video2KAt, r.SoundAt = time.Unix(video2KAt, 0), time.Unix(soundAt, 0)
 	return r, err
 }
 
@@ -245,7 +274,14 @@ func (s *Store) QueueVideo(id string) error {
 // QueueVideo2K puts the 2K video of a finished recording in its queue (R-142); one that failed is
 // tried afresh, one queued, rendering or ready is left alone. ErrNotFound for a recording that is
 // missing or not finished.
-func (s *Store) QueueVideo2K(id string) error {
+func (s *Store) QueueVideo2K(id string) error { return s.queueAfresh(id, Quality2K) }
+
+// QueueSound puts the cleaning of a finished recording's sound in the queue (R-164), with the
+// same rules as QueueVideo2K.
+func (s *Store) QueueSound(id string) error { return s.queueAfresh(id, QualitySound) }
+
+func (s *Store) queueAfresh(id string, q Quality) error {
+	state := videoColumn(q, "state")
 	var finished bool
 	if err := s.db.QueryRow("SELECT finished FROM recordings WHERE id = ?", id).Scan(&finished); err != nil {
 		return notFound(err)
@@ -253,13 +289,25 @@ func (s *Store) QueueVideo2K(id string) error {
 	if !finished {
 		return ErrNotFound
 	}
-	_, err := s.db.Exec(`UPDATE recordings SET video2k_state = ?, video2k_attempts = 0, video2k_progress = 0
-		WHERE id = ? AND video2k_state IN (?, ?)`, VideoQueued, id, VideoNone, VideoFailed)
+	_, err := s.db.Exec("UPDATE recordings SET "+state+" = ?, "+videoColumn(q, "attempts")+" = 0, "+videoColumn(q, "progress")+" = 0 WHERE id = ? AND "+state+" IN (?, ?)",
+		VideoQueued, id, VideoNone, VideoFailed)
 	return err
 }
 
-// ClaimVideo hands the oldest queued video to a renderer, the default ones before the 2K ones,
-// and says which it is; ok is false when none waits. A recording with a voice still being sent
+// RequeueReadyVideos makes the ready videos of a recording again: its sound changed (R-164).
+func (s *Store) RequeueReadyVideos(id string) error {
+	for _, q := range []Quality{QualityDefault, Quality2K} {
+		state := videoColumn(q, "state")
+		if _, err := s.db.Exec("UPDATE recordings SET "+state+" = ?, "+videoColumn(q, "attempts")+" = 0, "+videoColumn(q, "progress")+" = 0 WHERE id = ? AND "+state+" = ?",
+			VideoQueued, id, VideoReady); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ClaimVideo hands the oldest queued job to a renderer, in the order of Qualities, and says
+// which it is; ok is false when none waits. A recording with a voice still being sent
 // (unfinished and heard of since `voicesSince`, R-116) is left for later.
 func (s *Store) ClaimVideo(now, voicesSince time.Time) (rec Recording, q Quality, ok bool, err error) {
 	for _, q := range Qualities {

@@ -401,6 +401,8 @@ w około 40 do 60 minut; typowa lekcja szybciej). Włączanie:
 3. Port zleceń (`8081`) nie jest opublikowany i przyjmuje tylko żądania z tokenem. Renderer czyta stronę
    aplikacji pod `http://app:8080` i sam dopisuje nagłówek CORS do tego, co czyta z bucketu, więc CORS
    z kroku 3 powyżej go nie dotyczy.
+Ten sam kontener po każdej lekcji czyści dźwięk (R-164, ADR 0060): około kwadransa jednego rdzenia na godzinę
+nagrania i poniżej 300 MB pamięci na samo odszumianie, w ramach tych samych limitów.
 Bez tych dwóch zmiennych nic się nie zmienia: aplikacja nie kolejkuje wideo, a kontener nie startuje. Obraz
 `inkroom-renderer` budują te same tagi co obraz aplikacji (`.github/workflows/image.yml`), bez skanu Trivy
 (obraz bazowy Playwright niesie przeglądarkę). Wideo idzie do bucketu bez limitu rozmiaru po stronie

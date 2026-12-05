@@ -7,6 +7,15 @@ encodes them as H.264 (WebCodecs, in the page); the chunks go to ffmpeg together
 The voices of participants (`voices` in the player index, R-116) are fetched too, delayed to their
 offsets and mixed with the lesson's own sound.
 
+Only frames whose picture changed are encoded, plus one every two seconds (R-165, ADR 0061); the
+chunks leave the page as an IVF stream, which carries their times, so the video has a variable frame
+rate. The page and the worker must be of the same version.
+
+The worker also **cleans the sound** of a recording before its videos (R-164, ADR 0060, `sound.mjs`):
+DeepFilterNet (`$DEEP_FILTER`, default `deep-filter`, in the image), voice filters and one loudness
+with ffmpeg. The job has `quality: "audio"` and sends back an M4A. Its test runs in the image:
+`docker run --rm -v "$PWD/renderer:/t:ro" --entrypoint node <image> --test /t/sound.test.mjs`.
+
 It runs in two ways: on one recording from the command line (below), or as the **worker** of the
 app, which takes recordings from the app's queue one at a time, renders each and sends the video to
 the store (stage 2 of ADR 0029). The container and the rendering during the recording come later.

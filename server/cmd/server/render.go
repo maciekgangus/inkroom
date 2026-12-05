@@ -29,10 +29,12 @@ var renderQualities = map[store.Quality]struct {
 }{
 	store.QualityDefault: {"1920x1080", 6_000_000},
 	store.Quality2K:      {"2560x1440", 7_000_000},
+	store.QualitySound:   {}, // no picture: the cleaned sound (R-164)
 }
 
 // renderQuality reads which video a report of the renderer is about: none for the default one,
-// "?quality=2k" for the 2K one.
+// "?quality=2k" for the 2K one,
+// "?quality=audio" for the cleaned sound.
 func renderQuality(w http.ResponseWriter, r *http.Request) (store.Quality, bool) {
 	q := store.Quality(r.URL.Query().Get("quality"))
 	if _, ok := renderQualities[q]; !ok {
@@ -62,6 +64,7 @@ func (a *app) renderHandler() http.Handler {
 	mux.HandleFunc("POST /render/claim", a.renderClaim)
 	mux.HandleFunc("POST /render/{id}/{rec}/progress", a.renderProgress)
 	mux.HandleFunc("PUT /render/{id}/{rec}/video", a.renderPutVideo)
+	mux.HandleFunc("PUT /render/{id}/{rec}/audio", a.renderPutVideo)
 	mux.HandleFunc("POST /render/{id}/{rec}/done", a.renderDone)
 	mux.HandleFunc("POST /render/{id}/{rec}/fail", a.renderFail)
 	return a.renderAuth(mux)
@@ -104,7 +107,11 @@ func (a *app) renderClaim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if url == "" { // the disk store: the video comes through this port
-		url = "/render/" + rec.BoardID + "/" + rec.ID + "/video"
+		file := "/video"
+		if q == store.QualitySound {
+			file = "/audio"
+		}
+		url = "/render/" + rec.BoardID + "/" + rec.ID + file
 		if q != store.QualityDefault {
 			url += "?quality=" + string(q)
 		}
@@ -201,6 +208,11 @@ func (a *app) renderDone(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Błąd serwera")
 		return
 	}
+	if q == store.QualitySound { // videos made from the raw sound are made again
+		if err := a.st.RequeueReadyVideos(recID); err != nil {
+			slog.Warn("queueing the videos of a cleaned recording", "recording", logx.Ref(recID), "err", err)
+		}
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -232,8 +244,11 @@ func (a *app) renderFail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	attempt := rec.VideoAttempts
-	if q == store.Quality2K {
+	switch q {
+	case store.Quality2K:
 		attempt = rec.Video2KAttempts
+	case store.QualitySound:
+		attempt = rec.SoundAttempts
 	}
 	slog.Warn("the renderer failed on a recording", "recording", logx.Ref(rec.ID), "quality", q, "attempt", attempt, "reason", body.Reason)
 	w.WriteHeader(http.StatusNoContent)

@@ -6027,6 +6027,8 @@ dialog.shortcuts-dialog::backdrop {
 .recordings-pop .rec-actions {
 	margin-left: auto;
 	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
 	align-items: center;
 	gap: 8px;
 }
@@ -6040,7 +6042,8 @@ dialog.shortcuts-dialog::backdrop {
 	color: var(--muted);
 }
 .recordings-pop .danger,
-.recordings-pop .rec-2k {
+.recordings-pop .rec-2k,
+.recordings-pop .rec-sound {
 	min-height: 0;
 	padding: 4px 8px;
 	font-size: 13px;

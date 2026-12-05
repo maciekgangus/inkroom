@@ -198,6 +198,8 @@ var migrations = []migration{
 	addRecordingVoices,
 	// Where the picture of an AI thread was taken, for marks on the student's work (R-157).
 	stmt("ALTER TABLE ai_threads ADD COLUMN place TEXT NOT NULL DEFAULT ''"),
+	// The cleaned sound of a recording, made by the renderer (R-164, ADR 0060).
+	addRecordingSound,
 }
 
 func addGoogleSub(tx *sql.Tx) error {
