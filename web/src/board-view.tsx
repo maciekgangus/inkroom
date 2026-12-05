@@ -1704,7 +1704,7 @@ export function BoardView({
 			? []
 			: ctl.current?.busy || Date.now() < viewMovingUntil.current
 				? []
-				: (ctl.current?.selection ?? []);
+				: (ctl.current?.styled ?? []); // not the writing taken along (R-163)
 	const panelAnchor =
 		typing || editingText
 			? (editorRect ?? draftBox)
@@ -1978,6 +1978,11 @@ export function BoardView({
 					onRelease={() => ctl.current?.leaveTask()}
 					onPrompt={(on) => ctl.current?.setPrompt(on)}
 					onCard={(card) => ctl.current?.setCard(card)}
+					onOnlyObject={
+						ctl.current.hasAnnotations
+							? () => ctl.current?.onlyObject()
+							: undefined
+					}
 				/>
 			)}
 			<img
