@@ -109,4 +109,24 @@ describe("the 3D sheet tool (R-132)", () => {
 				.lastCall?.[0],
 		).not.toBeNull();
 	});
+
+	test("a figure being drawn on does not glow: the glow would blur its letters (R-157)", () => {
+		board.addStroke({
+			id: "r",
+			authorId: "me",
+			kind: "rect",
+			color: "#111111",
+			size: 4,
+			z: 1,
+			points: [
+				[100, 100, 0.5],
+				[300, 200, 0.5],
+			],
+		});
+		c.select("r");
+		c.setOrbiting("r");
+		expect(renderer.setHighlight).toHaveBeenLastCalledWith([]);
+		c.setOrbiting(null);
+		expect(renderer.setHighlight).toHaveBeenLastCalledWith([board.get("r")]);
+	});
 });

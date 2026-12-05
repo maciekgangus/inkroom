@@ -1991,9 +1991,10 @@ export class CanvasRenderer implements Renderer {
 						ctx.stroke(paper);
 					});
 			} else {
+				// Without its points and letters: glowing, they are hard to read (R-157).
 				drawElement(
 					ctx,
-					s,
+					s.marks ? { ...s, marks: undefined } : s,
 					path,
 					color,
 					fillOf(s, (c) => this.ink(c)),

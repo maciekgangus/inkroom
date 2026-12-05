@@ -1,61 +1,50 @@
-/* The bar of points and segments on a figure (R-157): at the top, like the graph's bar. */
-.figure-strip {
-	position: fixed;
+/* The bar of points and segments on a figure (R-157): the look of the strip of a 3D sheet, at
+   the top of the window. */
+.space-strip.figure-strip {
 	top: 76px;
 	left: 50%;
-	transform: translateX(-50%);
-	width: max-content;
 	z-index: 20;
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	gap: 8px;
 	max-width: calc(100vw - 32px);
-	box-sizing: border-box;
-	padding: 8px 10px;
-	border: 1px solid var(--border);
-	border-radius: 14px;
-	background: var(--surface);
-	box-shadow: 0 8px 24px rgb(0 0 0 / 0.16);
 }
-.figure-strip-line {
-	display: flex;
-	flex-wrap: wrap;
-	justify-content: center;
-	align-items: center;
+.space-strip .figure-tile {
+	flex-direction: column;
+	gap: 3px;
+	min-width: 64px;
+	height: 54px;
+	padding: 0 8px;
+	font-size: 12px;
+	line-height: 1;
+}
+.figure-tile svg {
+	width: 22px;
+	height: 22px;
+}
+.space-strip .figure-strip-selected {
+	align-self: stretch;
+	gap: 4px;
+	padding-top: 6px;
+	border-top: 1px solid var(--border);
+}
+.figure-strip-selected button {
 	gap: 6px;
 }
-.figure-strip button,
+.figure-strip-selected svg {
+	width: 18px;
+	height: 18px;
+}
 .figure-strip input {
+	box-sizing: border-box;
+	width: 160px;
 	height: 40px;
-}
-.figure-strip button {
 	padding: 0 12px;
-}
-.figure-strip button[aria-pressed="true"] {
-	color: var(--accent-text);
-	border-color: var(--accent);
-	background: var(--accent-soft);
-}
-.figure-strip input {
-	width: 150px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	background: var(--surface);
 	font-size: 16px;
-}
-.figure-strip .figure-strip-color {
-	width: 40px;
-	padding: 0;
-}
-.figure-strip .figure-strip-color::before {
-	content: "";
-	display: block;
-	width: 20px;
-	height: 20px;
-	margin: 0 auto;
-	border-radius: 50%;
-	background: var(--swatch);
-}
-.figure-strip-hint {
-	font-size: 13px;
-	color: var(--muted);
 	text-align: center;
+}
+@media (pointer: coarse) {
+	.figure-strip input {
+		height: 44px;
+	}
 }

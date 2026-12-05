@@ -4,6 +4,7 @@ import { type Card, type CardLook, cardValue } from "./card";
 import type { ClipElement } from "./clipboard";
 import { constrainEnd } from "./draw-aids";
 import { maxOf, minOf } from "./extent";
+import { figureOf } from "./fig-marks";
 import { findHit, findObjectHit, loopTouches } from "./hit";
 import { onSheet, pinchView, sheetOffset } from "./plane-view";
 import {
@@ -1348,7 +1349,7 @@ export class Controller {
 
 	/**
 	 * The element in a mode of its own, a 3D sheet being turned (R-132) or a figure being drawn on
-	 * (R-157): selected alone, it glows without its frame meanwhile.
+	 * (R-157): selected alone, it is shown without its frame meanwhile.
 	 */
 	private orbiting: string | null = null;
 
@@ -1635,13 +1636,17 @@ export class Controller {
 
 	/** The glow on every selected element, and the frame with the handles that edit them. */
 	private showSelection(els: Stroke[], rot = this.groupRot): void {
-		this.renderer.setHighlight?.(els);
+		// A figure being drawn on is left without the glow: it would blur its letters (R-157).
+		const drawnOn =
+			els.length === 1 && els[0].id === this.orbiting && !!figureOf(els[0]);
+		this.renderer.setHighlight?.(drawnOn ? [] : els);
 		// A lone line has dots at its ends instead of a frame (R-041).
 		const lone = els.length === 1 && els[0].kind === "line";
 		this.renderer.setEndpoints?.(lone ? lineEnds(els[0]) : null);
 		this.renderer.setAdjust?.(this.adjustAt(els));
 		// A plane in graph mode glows but has no frame: a drag on it moves its graph (R-126); a 3D
-		// sheet being turned (R-132) and a figure being drawn on (R-157) glow without theirs too.
+		// sheet being turned (R-132) glows without its own too, a figure being drawn on (R-157)
+		// has neither.
 		const bare =
 			els.length === 1 &&
 			(els[0].id === this.graph || els[0].id === this.orbiting);

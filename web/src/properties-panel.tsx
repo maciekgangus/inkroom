@@ -321,6 +321,7 @@ export function PropertiesPanel({
 			<div class="panel-body">
 				{onMarks && (
 					<button type="button" class="panel-marks" onClick={onMarks}>
+						<Icon name="con-ang" />
 						Punkty i kąty
 					</button>
 				)}

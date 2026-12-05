@@ -9,7 +9,6 @@ import {
 	figureOf,
 	labelVertices,
 	layoutOf,
-	MARK_PX,
 	type Mark,
 	markAt,
 	marksOf,
@@ -366,11 +365,18 @@ export class FigureMode {
 		if (!el || !fig) return;
 		const unit = 1 / this.viewport.scale;
 		const accent = this.host.accent();
-		const ring = ([x, y]: Vec, r: number, width = 1.5) => {
+		const circle = ([x, y]: Vec, r: number) => {
 			ctx.beginPath();
 			ctx.arc(x, y, r * unit, 0, 2 * Math.PI);
+		};
+		const ring = (at: Vec, r: number, width = 1.5) => {
+			circle(at, r);
 			ctx.lineWidth = width * unit;
 			ctx.stroke();
+		};
+		const disc = (at: Vec, r: number) => {
+			circle(at, r);
+			ctx.fill();
 		};
 		const line = (a: Vec, b: Vec, width: number) => {
 			ctx.beginPath();
@@ -381,6 +387,7 @@ export class FigureMode {
 		};
 		ctx.save();
 		ctx.strokeStyle = accent;
+		ctx.fillStyle = accent;
 		ctx.lineCap = "round";
 		// The places that can be joined: corners and the centre.
 		const corners = fig.corners.map((_, i) => ({ v: i }));
@@ -394,21 +401,17 @@ export class FigureMode {
 				name: "",
 			})),
 		});
-		for (const q of probe.points) ring(q.pos, 4);
+		for (const q of probe.points) {
+			ctx.fillStyle = "#fff";
+			disc(q.pos, 4.5);
+			ring(q.pos, 4.5, 2);
+		}
+		ctx.fillStyle = accent;
 		const { points, segments } = layoutOf(el);
 		const sel = this.selectedId;
-		ctx.globalAlpha = 0.35;
+		ctx.globalAlpha = 0.25;
 		for (const s of segments) if (s.id === sel) line(s.a, s.b, 10 * unit);
-		for (const q of points)
-			if (q.id === sel) {
-				ring(q.pos, 10, 3);
-				if (q.name) {
-					ctx.beginPath();
-					ctx.arc(q.labelAt[0], q.labelAt[1], MARK_PX * 0.75, 0, 2 * Math.PI);
-					ctx.lineWidth = 2 * unit;
-					ctx.stroke();
-				}
-			}
+		for (const q of points) if (q.id === sel) disc(q.pos, 12);
 		ctx.globalAlpha = 1;
 		const g = this.gesture;
 		if (g?.moved && g.to && g.from && this.tool === "draw") {

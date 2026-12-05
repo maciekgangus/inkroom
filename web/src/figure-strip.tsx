@@ -1,5 +1,7 @@
 import type { Mark } from "./board/fig-marks";
 import { MARK_COLORS } from "./board/fig-mode";
+import { Icon, type IconName } from "./icon";
+import "./space-strip.css";
 import "./figure-strip.css";
 
 interface Props {
@@ -17,52 +19,82 @@ interface Props {
 	onDone(): void;
 }
 
+/** A tool of the bar: an icon over its name, like the tools that draw on a solid. */
+function Tile({
+	icon,
+	label,
+	on,
+	onClick,
+}: {
+	icon: IconName;
+	label: string;
+	on?: boolean;
+	onClick(): void;
+}) {
+	return (
+		<button
+			type="button"
+			class={`figure-tile${on ? " active" : ""}`}
+			aria-pressed={on}
+			onClick={onClick}
+		>
+			<Icon name={icon} />
+			<span>{label}</span>
+		</button>
+	);
+}
+
 /** The bar of the mode of points and segments on a figure (R-157). */
 export function FigureStrip(p: Props) {
 	const m = p.selected;
 	const field = m?.kind === "pt" ? "Litera punktu" : "Podpis odcinka";
 	const value = m ? (m.kind === "pt" ? m.name : (m.label ?? "")) : "";
 	return (
-		<div class="figure-strip" role="toolbar" aria-label="Punkty i kąty">
-			<div class="figure-strip-line">
-				<button type="button" onClick={p.onLabels}>
-					Litery
-				</button>
-				<button
-					type="button"
-					aria-pressed={p.tool === "move"}
+		<div
+			class="space-strip figure-strip"
+			role="toolbar"
+			aria-label="Punkty i kąty"
+		>
+			<div class="space-strip-line">
+				<Tile icon="tag" label="Litery" onClick={p.onLabels} />
+				<Tile
+					icon="con-move"
+					label="Przesuń"
+					on={p.tool === "move"}
 					onClick={() => p.onTool(p.tool === "move" ? "draw" : "move")}
-				>
-					Przesuń
-				</button>
+				/>
 				{p.finger && (
-					<button
-						type="button"
-						aria-pressed={p.finger.on}
+					<Tile
+						icon="pan"
+						label="Palec rysuje"
+						on={p.finger.on}
 						onClick={() => p.finger?.set(!p.finger.on)}
-					>
-						Palec rysuje
-					</button>
+					/>
 				)}
-				<button type="button" class="figure-strip-done" onClick={p.onDone}>
+				<span class="space-strip-sep" />
+				<div class="space-strip-colors">
+					{MARK_COLORS.map((c) => {
+						const on = (m?.color ?? p.color) === c;
+						return (
+							<button
+								type="button"
+								key={c}
+								class={`swatch${on ? " active" : ""}`}
+								aria-label={`kolor ${c}`}
+								aria-pressed={on}
+								style={{ "--swatch": c }}
+								onClick={() => p.onColor(c)}
+							/>
+						);
+					})}
+				</div>
+				<span class="space-strip-sep" />
+				<button type="button" class="done" onClick={p.onDone}>
 					Gotowe
 				</button>
 			</div>
-			<div class="figure-strip-line">
-				{MARK_COLORS.map((c) => (
-					<button
-						type="button"
-						key={c}
-						class="figure-strip-color"
-						aria-label={`kolor ${c}`}
-						aria-pressed={(m?.color ?? p.color) === c}
-						style={{ "--swatch": c }}
-						onClick={() => p.onColor(c)}
-					/>
-				))}
-			</div>
 			{m ? (
-				<div class="figure-strip-line">
+				<div class="space-strip-line figure-strip-selected">
 					<input
 						key={`${m.id}:${value}`}
 						aria-label={field}
@@ -77,16 +109,23 @@ export function FigureStrip(p: Props) {
 						}}
 					/>
 					{m.kind === "seg" && (
-						<button type="button" aria-pressed={!!m.dashed} onClick={p.onDash}>
+						<button
+							type="button"
+							class={m.dashed ? "active" : ""}
+							aria-pressed={!!m.dashed}
+							onClick={p.onDash}
+						>
+							<Icon name="style-dashed" />
 							Przerywana
 						</button>
 					)}
 					<button type="button" onClick={p.onRemove}>
+						<Icon name="trash" />
 						Usuń
 					</button>
 				</div>
 			) : (
-				<div class="figure-strip-hint">
+				<div class="space-strip-hint">
 					{p.tool === "move"
 						? "Przeciągnij punkt, aby go przesunąć"
 						: "Dotknij, aby postawić punkt. Przeciągnij, aby połączyć."}
