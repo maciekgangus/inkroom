@@ -585,6 +585,36 @@ export const recordingPart = (boardId: string, id: string, n: number) =>
 		`/api/boards/${boardId}/recordings/${id}/parts/${n}`,
 	);
 
+/** Joins our microphone to the recording being made on the board, as a track of its own (R-116). */
+export const joinVoice = (
+	boardId: string,
+	body: { name: string; mime: string; agoMs: number },
+) =>
+	request<{ recording: string; track: string; partSize: number }>(
+		"POST",
+		`/api/boards/${boardId}/voice`,
+		body,
+	);
+
+/** Where to send part n of our track. */
+export const voicePart = (
+	boardId: string,
+	recId: string,
+	track: string,
+	n: number,
+) =>
+	request<{ url: string; method: string }>(
+		"POST",
+		`/api/boards/${boardId}/recordings/${recId}/tracks/${track}/parts/${n}`,
+	);
+
+export const finishVoice = (boardId: string, recId: string, track: string) =>
+	request<void>(
+		"POST",
+		`/api/boards/${boardId}/recordings/${recId}/tracks/${track}/finish`,
+		{},
+	);
+
 /** Where to send segment n of the event log of a recording; 0 is the starting state (R-113). */
 export const recordingEvents = (boardId: string, id: string, n: number) =>
 	request<{ url: string; method: string }>(

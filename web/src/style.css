@@ -4861,6 +4861,14 @@ dialog.shortcuts-dialog::backdrop {
 .follow-chip.following svg {
 	color: var(--accent);
 }
+/* Joining one's voice to the recording (R-116). */
+.follow-chip.voice-chip.on {
+	border-color: var(--danger);
+}
+.follow-chip.voice-chip.on,
+.follow-chip.voice-chip.on svg {
+	color: var(--danger);
+}
 .follow-chip.notice {
 	padding-right: 12px;
 	color: var(--muted);
@@ -5897,6 +5905,27 @@ dialog.shortcuts-dialog::backdrop {
 .rec-note {
 	white-space: normal;
 	width: 260px;
+}
+
+/* The mark of a person whose microphone goes into the recording. */
+.participant .voice-mark {
+	position: absolute;
+	left: -4px;
+	bottom: -4px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 16px;
+	height: 16px;
+	box-sizing: border-box;
+	border: 2px solid var(--surface);
+	border-radius: 50%;
+	background: var(--danger);
+	color: #fff;
+}
+.participant .voice-mark svg {
+	width: 9px;
+	height: 9px;
 }
 
 /* The player of a recorded lesson (R-114): a title and a way back at the top, the controls below. */

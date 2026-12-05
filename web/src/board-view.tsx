@@ -103,6 +103,7 @@ import {
 import { COLORS, QUICK_COLORS, SIZES, Toolbar } from "./toolbar";
 import { usePhone, useTablet, useToolbarLayout } from "./toolbar-layout";
 import { versionWatch } from "./version";
+import { VoiceControl } from "./voice-control";
 import { ZoomControls } from "./zoom-controls";
 
 /** How long after the last change of the view it still counts as moving. */
@@ -2129,7 +2130,15 @@ export function BoardView({
 							? () => act((f) => f.showMyView())
 							: undefined
 					}
-				/>
+				>
+					<VoiceControl
+						boardId={boardId}
+						name={name}
+						peers={peers}
+						selfId={authorId}
+						onVoice={(on) => syncRef.current?.setVoice(on)}
+					/>
+				</FollowBar>
 			</div>
 			{menu && (
 				<ContextMenu

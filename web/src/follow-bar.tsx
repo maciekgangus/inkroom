@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { Icon } from "./icon";
 import { plural } from "./plural";
 
@@ -23,6 +24,8 @@ interface Props {
 	watchers: number;
 	/** Given to the board's owner: invites everybody to look where they look. */
 	onShowMyView?: () => void;
+	/** Other chips of this strip, first in it: joining one's voice to the recording (R-116). */
+	children?: ComponentChildren;
 }
 
 /**
@@ -41,9 +44,11 @@ export function FollowBar({
 	notice,
 	watchers,
 	onShowMyView,
+	children,
 }: Props) {
 	return (
 		<div class="follow-bar" role="status" aria-live="polite">
+			{children}
 			{onShowMyView && (
 				<div class="follow-chip">
 					<button

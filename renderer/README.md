@@ -4,6 +4,9 @@ Renders a recorded lesson to an MP4 in the background: a headless Chromium opens
 page (`/b/<board>/r/<recording>?render=1`), which draws the frames with the replay engine and
 encodes them as H.264 (WebCodecs, in the page); the chunks go to ffmpeg together with the sound.
 
+The voices of participants (`voices` in the player index, R-116) are fetched too, delayed to their
+offsets and mixed with the lesson's own sound.
+
 It runs in two ways: on one recording from the command line (below), or as the **worker** of the
 app, which takes recordings from the app's queue one at a time, renders each and sends the video to
 the store (stage 2 of ADR 0029). The container and the rendering during the recording come later.

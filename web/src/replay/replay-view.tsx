@@ -16,6 +16,7 @@ import { currentLook, currentTheme, displayColor, useLook } from "../theme";
 import { fitCamera } from "./camera";
 import { BG, BOARD, LIVE, type ReplayEngine } from "./engine";
 import { load, type PlayIndex } from "./load";
+import { followVoices, unlockVoices, type Voice } from "./voices";
 
 const RATES = [0.5, 1, 1.5, 2];
 
@@ -60,6 +61,9 @@ export function ReplayView({ boardId, recId }: Props) {
 	const committedRef = useRef<HTMLCanvasElement>(null);
 	const liveRef = useRef<HTMLCanvasElement>(null);
 	const audioRef = useRef<HTMLAudioElement>(null);
+	/** The <audio> of each participant's voice (R-116), by its place in the index. */
+	const voiceRefs = useRef<(HTMLAudioElement | null)[]>([]);
+	const rateRef = useRef(1);
 	const rendererRef = useRef<CanvasRenderer | null>(null);
 	const viewport = useRef(new Viewport()).current;
 	/** Draws the frame at the time held in `at` (set by the effect below). */
@@ -91,6 +95,13 @@ export function ReplayView({ boardId, recId }: Props) {
 	}, [boardId]);
 
 	const ready = loaded && "engine" in loaded ? loaded : null;
+	const voices = (): Voice[] =>
+		(ready?.index.voices ?? []).flatMap((v, i) => {
+			const el = voiceRefs.current[i];
+			return el ? [{ offsetMs: v.offsetMs, el }] : [];
+		});
+	const follow = (playing: boolean) =>
+		followVoices(voices(), at.current, playing, rateRef.current);
 	useEffect(() => {
 		if (ready) setName(ready.index.name);
 	}, [ready]);
@@ -155,6 +166,7 @@ export function ReplayView({ boardId, recId }: Props) {
 			raf = 0;
 			const t = playingRef.current ? audio.currentTime * 1000 : at.current;
 			at.current = t;
+			if (playingRef.current) follow(true);
 			const changed = engine.seek(t);
 			if (changed & BG || force) {
 				canvas.background = engine.background;
@@ -209,6 +221,7 @@ export function ReplayView({ boardId, recId }: Props) {
 			playingRef.current = false;
 			setPlaying(false);
 			at.current = duration;
+			follow(false);
 			frame.current(true);
 		};
 		audio.addEventListener("ended", ended);
@@ -235,6 +248,7 @@ export function ReplayView({ boardId, recId }: Props) {
 		const t = Math.max(0, Math.min(duration, ms));
 		at.current = t;
 		if (audioRef.current) audioRef.current.currentTime = t / 1000;
+		follow(playingRef.current);
 		setTime(t);
 		frame.current(true);
 	};
@@ -245,14 +259,17 @@ export function ReplayView({ boardId, recId }: Props) {
 			audio.pause();
 			playingRef.current = false;
 			setPlaying(false);
+			follow(false);
 			return;
 		}
 		if (at.current >= duration - 100) seek(0);
 		audio.playbackRate = rate;
+		unlockVoices(voices(), at.current); // before any await: still inside the press
 		try {
 			await audio.play();
 		} catch {
 			setAudioError(true);
+			follow(false);
 			return;
 		}
 		playingRef.current = true;
@@ -328,6 +345,19 @@ export function ReplayView({ boardId, recId }: Props) {
 						preload="auto"
 						onError={() => setAudioError(true)}
 					/>
+					{ready.index.voices?.map((v, i) => (
+						// biome-ignore lint/a11y/useMediaCaption: a participant's own voice
+						<audio
+							key={v.url}
+							ref={(el) => {
+								voiceRefs.current[i] = el;
+							}}
+							class="replay-voice"
+							data-name={v.name}
+							src={v.url}
+							preload="auto"
+						/>
+					))}
 					<section class="replay-bar" aria-label="Odtwarzacz">
 						<button
 							type="button"
@@ -359,6 +389,7 @@ export function ReplayView({ boardId, recId }: Props) {
 								onChange={(e) => {
 									const r = Number(e.currentTarget.value);
 									setRate(r);
+									rateRef.current = r;
 									if (audioRef.current) audioRef.current.playbackRate = r;
 								}}
 							>
