@@ -2,6 +2,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
+	currentLook,
 	currentTheme,
 	displayColor,
 	initTheme,
@@ -19,6 +20,7 @@ describe("theme", () => {
 	beforeEach(() => {
 		localStorage.clear();
 		delete document.documentElement.dataset.theme;
+		delete document.documentElement.dataset.black;
 	});
 	afterEach(() => vi.unstubAllGlobals());
 
@@ -68,18 +70,74 @@ describe("theme", () => {
 		expect(displayColor("#ffffff", "light")).toBe("#ffffff");
 	});
 
-	test("the toggle button switches the theme and remembers it", () => {
+	test("black is a variant of dark, remembered on the device (R-160)", () => {
+		document.head.innerHTML = '<meta name="theme-color" content="#f7f7f9">';
+		try {
+			setTheme("black");
+			expect(currentLook()).toBe("black");
+			expect(currentTheme()).toBe("dark"); // the ink and the logo work as in dark
+			expect(document.documentElement.dataset.theme).toBe("dark");
+			expect(document.documentElement.dataset.black).toBe("");
+			expect(localStorage.getItem("inkroom.theme")).toBe("black");
+			const meta = () => document.querySelector('meta[name="theme-color"]');
+			expect(meta()?.getAttribute("content")).toBe("#000000");
+			setTheme("dark");
+			expect(document.documentElement.dataset.black).toBeUndefined();
+			expect(meta()?.getAttribute("content")).toBe("#0e0f13");
+		} finally {
+			document.head.innerHTML = "";
+		}
+	});
+
+	test("the system setting never turns black on by itself (R-160)", () => {
+		systemDark(true);
+		expect(currentLook()).toBe("dark");
+	});
+
+	const open = (root: HTMLElement) =>
+		act(() =>
+			(
+				root.querySelector('[aria-label="toggle theme"]') as HTMLButtonElement
+			).click(),
+		);
+	const items = (root: HTMLElement) => [
+		...root.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]'),
+	];
+	const pick = (root: HTMLElement, name: string) => {
+		open(root);
+		act(() =>
+			items(root)
+				.find((b) => b.textContent === name)
+				?.click(),
+		);
+	};
+
+	test("the theme button offers light, dark and black and remembers the pick", () => {
 		const root = document.createElement("div");
-		act(() => render(<ThemeToggle />, root));
-		const button = () =>
-			root.querySelector('[aria-label="toggle theme"]') as HTMLButtonElement;
-		expect(button().getAttribute("aria-pressed")).toBe("false");
-		act(() => button().click());
-		expect(document.documentElement.dataset.theme).toBe("dark");
-		expect(button().getAttribute("aria-pressed")).toBe("true");
-		expect(localStorage.getItem("inkroom.theme")).toBe("dark");
-		act(() => button().click());
-		expect(currentTheme()).toBe("light");
+		document.body.appendChild(root);
+		try {
+			act(() => render(<ThemeToggle />, root));
+			expect(items(root)).toHaveLength(0);
+			open(root);
+			expect(items(root).map((b) => b.textContent)).toEqual([
+				"Jasny",
+				"Ciemny",
+				"Czarny (OLED)",
+			]);
+			expect(items(root).map((b) => b.getAttribute("aria-checked"))).toEqual([
+				"true",
+				"false",
+				"false",
+			]);
+			act(() => items(root)[2].click());
+			expect(items(root)).toHaveLength(0);
+			expect(currentLook()).toBe("black");
+			pick(root, "Jasny");
+			expect(currentLook()).toBe("light");
+		} finally {
+			render(null, root);
+			root.remove();
+		}
 	});
 
 	test("on the board page the theme switches at once: a full-page view transition would snapshot the two full-screen canvases", () => {
@@ -91,25 +149,25 @@ describe("theme", () => {
 			return {};
 		});
 		doc.startViewTransition = vt;
+		const root = document.createElement("div");
+		document.body.appendChild(root);
 		try {
 			const boardCanvas = document.createElement("canvas");
 			boardCanvas.id = "board";
 			document.body.appendChild(boardCanvas);
-			const root = document.createElement("div");
 			act(() => render(<ThemeToggle />, root));
-			const button = () =>
-				root.querySelector('[aria-label="toggle theme"]') as HTMLButtonElement;
-			act(() => button().click());
+			pick(root, "Ciemny");
 			// at once on the board, no transition snapshotting the canvases
 			expect(document.documentElement.dataset.theme).toBe("dark");
 			expect(vt).not.toHaveBeenCalled();
 			boardCanvas.remove();
-			act(() => button().click());
+			pick(root, "Jasny");
 			// elsewhere the cross-fade stays
 			expect(vt).toHaveBeenCalledTimes(1);
 			expect(currentTheme()).toBe("light");
 		} finally {
 			delete doc.startViewTransition;
+			render(null, root);
 			document.body.innerHTML = "";
 		}
 	});

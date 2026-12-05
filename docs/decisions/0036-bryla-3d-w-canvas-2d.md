@@ -85,3 +85,7 @@ Testy zasłonięcia i rzutowanie zajmują poniżej 2% czasu, resztę rasteryzacj
 - Karta otwarta przed wydaniem nie zna typu `space` i nie pokaże go poprawnie, dopóki nie odświeży strony (baner R-099).
 - Kreski narysowane na arkuszu nie obracają się z bryłą. Adnotacje związane z bryłą zaczynają się w etapie 2 (odcinki pomocnicze).
 - Kilka brył na jednym arkuszu (później) wymaga zasłaniania między bryłami: ten sam test promienia działa na krawędzie innej bryły, a ściany kładzie się od najdalszej bryły.
+
+## Uzupełnienie 2026-12-05: widok wykresu (R-126) tą samą drogą
+Przesuwanie i przybliżanie wykresu na układzie współrzędnych też idzie w trakcie gestu jako zwykły `update` (`view`, `cell`) najwyżej co 80 ms, a odbiorca dochodzi do niego na warstwie `live`; protokół i serwer bez zmian. Inaczej niż obrót bryły, cały gest zostaje jednym krokiem cofania (`sendLive` w trakcie, `endLive` na końcu, jak w ADR 0039). Podgląd przez `live` z ADR 0047 odpada: rysuje element na wierzchu, więc zakryłby kreski narysowane na układzie.
+

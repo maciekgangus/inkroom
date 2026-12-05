@@ -9,6 +9,7 @@ import {
 	SEGMENT_MS,
 	setMicChoice,
 	startBoardRecording,
+	startVoice,
 	TOO_SHORT,
 	uploadPart,
 } from "./recording";
@@ -207,6 +208,8 @@ describe("startBoardRecording (R-113)", () => {
 			const json = (v: unknown) =>
 				new Response(JSON.stringify(v), { status: 200 });
 			if (url.endsWith("/recordings")) return json({ id: "r1", partSize: 10 });
+			if (url.endsWith("/voice"))
+				return json({ recording: "r1", track: "t1", partSize: 10 });
 			if (/\/events\/\d+$/.test(url) && method === "POST")
 				return json({
 					url: `/put-events/${url.split("/").pop()}`,
@@ -249,6 +252,69 @@ describe("startBoardRecording (R-113)", () => {
 		calls: { method: string; url: string; body?: string }[],
 		prefix: string,
 	) => calls.filter((c) => c.method === "PUT" && c.url.startsWith(prefix));
+
+	test("a participant's voice is a track of its own, sent in parts and then closed (R-116)", async () => {
+		const f = fake();
+		const session = await startVoice("b", "Ola", () => {});
+		const join = f.calls.find((c) => c.url.endsWith("/voice"));
+		expect(JSON.parse(join?.body as string)).toEqual({
+			name: "Ola",
+			mime: "audio/webm;codecs=opus",
+			agoMs: expect.any(Number),
+		});
+		f.recorder().ondataavailable?.({ data: new Blob(["x".repeat(25)]) });
+		const done = session.stop();
+		await vi.advanceTimersByTimeAsync(0);
+		await done;
+		expect(
+			puts(f.calls, "/put-part/").map((c) => (c.body as string).length),
+		).toEqual([10, 10, 5]);
+		expect(
+			f.calls.some(
+				(c) => c.url === "/api/boards/b/recordings/r1/tracks/t1/parts/1",
+			),
+		).toBe(true);
+		expect(f.calls.at(-1)?.url).toBe(
+			"/api/boards/b/recordings/r1/tracks/t1/finish",
+		);
+		expect(f.stopped).toContain("mic");
+	});
+
+	test("a voice the server will not take leaves the microphone off", async () => {
+		const f = fake();
+		const inner = globalThis.fetch;
+		vi.stubGlobal("fetch", async (url: string, init?: RequestInit) =>
+			url.endsWith("/voice")
+				? new Response(
+						JSON.stringify({ error: "Teraz nic nie jest nagrywane" }),
+						{
+							status: 409,
+						},
+					)
+				: inner(url, init),
+		);
+		await expect(startVoice("b", "Ola", () => {})).rejects.toThrow(
+			"nie jest nagrywane",
+		);
+		expect(f.stopped).toContain("mic");
+	});
+
+	test("a recording dropped under a voice (too short) ends it without an error", async () => {
+		const f = fake();
+		const inner = globalThis.fetch;
+		const session = await startVoice("b", "Ola", () => {});
+		vi.stubGlobal("fetch", async (url: string, init?: RequestInit) =>
+			url.includes("/tracks/")
+				? new Response(JSON.stringify({ error: "Nie ma takiego nagrania" }), {
+						status: 404,
+					})
+				: inner(url, init),
+		);
+		f.recorder().ondataavailable?.({ data: new Blob(["x".repeat(25)]) });
+		const done = session.stop();
+		await vi.advanceTimersByTimeAsync(0);
+		await expect(done).resolves.toBeUndefined();
+	});
 
 	test("a recorder that cannot start leaves the microphone off", async () => {
 		const f = fake({ startFails: true });

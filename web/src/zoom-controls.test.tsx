@@ -69,3 +69,28 @@ describe("ZoomControls", () => {
 		expect(button("zoom in").disabled).toBe(false);
 	});
 });
+
+describe("ZoomControls and the calculator (R-159)", () => {
+	test("a button beside the zoom opens and closes the calculator", () => {
+		const root = document.createElement("div");
+		const onToggleCalc = vi.fn();
+		const noop = () => {};
+		render(
+			<ZoomControls
+				scale={1}
+				onZoomIn={noop}
+				onZoomOut={noop}
+				onReset={noop}
+				calcOpen
+				onToggleCalc={onToggleCalc}
+			/>,
+			root,
+		);
+		const button = root.querySelector(
+			'[aria-label="Kalkulator"]',
+		) as HTMLElement;
+		expect(button.getAttribute("aria-pressed")).toBe("true");
+		button.click();
+		expect(onToggleCalc).toHaveBeenCalledOnce();
+	});
+});

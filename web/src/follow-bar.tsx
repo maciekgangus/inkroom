@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { Icon } from "./icon";
 import { plural } from "./plural";
 
@@ -27,6 +28,8 @@ interface Props {
 	onShowMyView?: () => void;
 	/** The cross next to that button: put it away, the board menu keeps the entry. */
 	onHideShowMyView?: () => void;
+	/** Other chips of this strip, first in it: joining one's voice to the recording (R-116). */
+	children?: ComponentChildren;
 }
 
 /**
@@ -47,9 +50,11 @@ export function FollowBar({
 	watchers,
 	onShowMyView,
 	onHideShowMyView,
+	children,
 }: Props) {
 	return (
 		<div class="follow-bar" role="status" aria-live="polite">
+			{children}
 			{onShowMyView && (
 				<div class="follow-chip">
 					<button
