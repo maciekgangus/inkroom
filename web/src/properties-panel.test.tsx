@@ -154,6 +154,74 @@ describe("PropertiesPanel", () => {
 		});
 	});
 
+	describe("points on a function graph (R-162)", () => {
+		const fn = {
+			id: "f",
+			k: "quad",
+			c: [1, 0, -4],
+			color: "#d32f2f",
+			w: 2,
+		};
+		const mark = { id: "m", name: "A", f: "f", kind: "zero", x: 2, n: 1 };
+		const plane = (extra: Record<string, unknown> = {}) =>
+			({
+				...rect,
+				kind: "plane",
+				numbered: true,
+				points: pts([0, 0], [480, 480]),
+				fns: [fn],
+				...extra,
+			}) as Stroke;
+		const last = (): StylePatch =>
+			(onChange as ReturnType<typeof vi.fn>).mock.lastCall?.[0] ?? {};
+
+		test("a plane with a function offers to put points, one without does not", () => {
+			const onPoints = vi.fn();
+			const show = (el: Stroke) =>
+				render(
+					<PropertiesPanel
+						elements={[el]}
+						colors={COLORS}
+						onChange={onChange}
+						onPoints={onPoints}
+					/>,
+					root,
+				);
+			show(plane({ fns: undefined }));
+			expect(has("fn points")).toBe(false);
+			show(plane());
+			act(() => btn("fn points")?.click());
+			expect(onPoints).toHaveBeenCalled();
+		});
+
+		test("each point is listed with its place and coordinates", () => {
+			mount([plane({ fnPoints: [mark] })]);
+			expect(root.textContent).toContain("Miejsce zerowe");
+			expect(root.textContent).toContain("(2, 0)");
+		});
+
+		test("a point whose place is gone says so", () => {
+			mount([plane({ fnPoints: [mark], fns: [{ ...fn, c: [1, 0, 4] }] })]);
+			expect(root.textContent).toContain("nie ma teraz takiego miejsca");
+		});
+
+		test("its letter can be changed, its coordinates hidden and it can be removed", () => {
+			mount([plane({ fnPoints: [mark] })]);
+			const name = root.querySelector<HTMLInputElement>(
+				'[aria-label="point m name"]',
+			) as HTMLInputElement;
+			name.value = "P";
+			act(() => {
+				name.dispatchEvent(new Event("change", { bubbles: true }));
+			});
+			expect(last().fnPoints).toEqual([{ ...mark, name: "P" }]);
+			act(() => btn("point m coords")?.click());
+			expect(last().fnPoints).toEqual([{ ...mark, hide: true }]);
+			act(() => btn("point m remove")?.click());
+			expect(last().fnPoints).toEqual([]);
+		});
+	});
+
 	describe("functions on a coordinate plane (R-092)", () => {
 		const plane = {
 			...rect,
