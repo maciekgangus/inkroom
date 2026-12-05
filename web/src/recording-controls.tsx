@@ -47,6 +47,20 @@ function video2kNote(r: api.Recording): string {
 	}
 }
 
+/** The same for the cleaning of the sound (R-164). */
+function soundNote(r: api.Recording): string {
+	switch (r.sound) {
+		case "queued":
+			return " · poprawa dźwięku w kolejce";
+		case "rendering":
+			return ` · poprawiam dźwięk ${r.soundProgress}%`;
+		case "failed":
+			return " · poprawa dźwięku nie wyszła";
+		default:
+			return "";
+	}
+}
+
 /** A video still on its way, so the open list asks again. */
 const preparing = (v: api.VideoState) => v === "queued" || v === "rendering";
 
@@ -136,7 +150,7 @@ export function RecordingControls({
 	}, [open, boardId]);
 	// A video being prepared (R-115) shows its progress: the open list asks again from time to time.
 	const waiting = !!list?.some(
-		(r) => preparing(r.video) || preparing(r.video2k),
+		(r) => preparing(r.video) || preparing(r.video2k) || preparing(r.sound),
 	);
 	useEffect(() => {
 		if (!open || !waiting) return;
@@ -249,10 +263,11 @@ export function RecordingControls({
 		}
 	};
 
-	const askFor2K = async (id: string) => {
+	/** Asks the renderer for something more of a finished recording: 2K or cleaner sound. */
+	const ask = async (request: typeof api.requestVideo2K, id: string) => {
 		setError("");
 		try {
-			await api.requestVideo2K(boardId, id);
+			await request(boardId, id);
 			await reload();
 		} catch (e) {
 			setError(api.errorMessage(e));
@@ -390,6 +405,7 @@ export function RecordingControls({
 											{r.finished && ` · ${megabytes(r.bytes)}`}
 											{r.finished && videoNote(r)}
 											{r.finished && video2kNote(r)}
+											{r.finished && soundNote(r)}
 										</span>
 										<span class="rec-actions">
 											{r.video === "ready" && (
@@ -412,9 +428,22 @@ export function RecordingControls({
 														type="button"
 														class="rec-2k"
 														title="Przygotuj wideo w 2K (2560×1440) do pobrania"
-														onClick={() => askFor2K(r.id)}
+														onClick={() => ask(api.requestVideo2K, r.id)}
 													>
 														Wideo 2K
+													</button>
+												)}
+											{canDelete &&
+												r.finished &&
+												r.video !== "" &&
+												(r.sound === "" || r.sound === "failed") && (
+													<button
+														type="button"
+														class="rec-sound"
+														title="Odszum i wyrównaj dźwięk; wideo zrobi się od nowa"
+														onClick={() => ask(api.requestSound, r.id)}
+													>
+														Popraw dźwięk
 													</button>
 												)}
 											{r.finished && (
