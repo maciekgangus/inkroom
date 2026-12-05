@@ -390,6 +390,13 @@ describe("angles and equal marks", () => {
 });
 
 describe("measures and marks from outside", () => {
+	test("a tangent is a line without a length", () => {
+		const texts = measuresOf(run(circle, "tangent", [[300, 200]])).map(
+			(m) => m.text,
+		);
+		expect(texts).toEqual(["r = 2,5"]);
+	});
+
 	test("a vertex with marked angles shows theirs only, none on top of another", () => {
 		const el = run(shape("rect"), "bis", [[100, 280]]);
 		const near = measuresOf(el).filter(

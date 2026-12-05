@@ -44,6 +44,9 @@ describe("the mode of points and segments on a figure (R-158)", () => {
 			changed: vi.fn(),
 			redraw: vi.fn(),
 			accent: () => "#5b5bf0",
+			paper: () => "#ffffff",
+			ink: () => "#111111",
+			font: "sans-serif",
 		});
 		mode.enter("s");
 	});

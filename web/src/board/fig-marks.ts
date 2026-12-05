@@ -58,13 +58,13 @@ const MAX_NAME = 6;
 const MAX_ID = 40;
 const MAX_COLOR = 32;
 /** The size of a letter and how far it stands from its place, in board units. */
-export const MARK_PX = 20;
-const LABEL_GAP = 17;
+export const MARK_PX = 16;
+const LABEL_GAP = 14;
 /** Ids that would be read as a vertex, the centre or a side. */
 const RESERVED = /^(o|[ve]\d+)$/;
 /** How far a tangent reaches on each side of its place: within the room of the letters. */
 const TANGENT_HALF = 60;
-const ARC = 24;
+const ARC = 22;
 const ARC_STEP = 8;
 
 const POLYGONS: ElementKind[] = [
@@ -729,6 +729,60 @@ export function snapAt(el: Stroke, at: Vec, radius: number): Target | null {
 	});
 }
 
+/** The places shown to be taken: the corners, the centre and the middles of the sides. */
+export function snapPlaces(el: Stroke): Vec[] {
+	const fig = figureOf(el);
+	if (!fig) return [];
+	const arcs = fig.corners.length ? [0.5] : [0, 0.25, 0.5, 0.75];
+	return [
+		...fig.corners,
+		...(fig.centre ? [fig.centre] : []),
+		...fig.edges.flatMap((e) =>
+			(e.straight ? [0.5] : arcs).map((t) => e.at(t)),
+		),
+	].map((p) => turned(el, p));
+}
+
+/** What a press would take, in words, as on a solid. */
+export function tipOf(el: Stroke, t: Target): string {
+	const fig = figureOf(el);
+	const marks = marksOf(el);
+	const letter = (test: (on: MarkOn) => boolean): string => {
+		const m = marks.find((x) => x.kind === "pt" && test(x.on));
+		return m?.kind === "pt" ? m.name : "";
+	};
+	const corner = (i: number) => letter((on) => "v" in on && on.v === i);
+	const named = (what: string, name: string) =>
+		name ? `${what} ${name}` : what;
+	if (t.ref === "o")
+		return named(
+			"Środek",
+			letter((on) => "o" in on),
+		);
+	if (t.ref?.startsWith("v"))
+		return named("Wierzchołek", corner(Number(t.ref.slice(1))));
+	if (t.ref) {
+		const m = marks.find((x) => x.id === t.ref);
+		return named("Punkt", m?.kind === "pt" ? m.name : "");
+	}
+	if ("x" in t.on) return "Przecięcie";
+	if (!fig || !("e" in t.on)) return "Wewnątrz figury";
+	if (!fig.edges[t.on.e]?.straight)
+		return fig.corners.length ? "Na łuku" : "Na okręgu";
+	let a = corner(t.on.e);
+	let b = corner((t.on.e + 1) % fig.corners.length);
+	let ratio = t.ratio;
+	// A side is called AB, not BA: its ratio is then read from the other end.
+	if (a && b && a > b) {
+		[a, b] = [b, a];
+		ratio = ratio?.split(" : ").reverse().join(" : ");
+	}
+	const side = a && b ? a + b : "";
+	if (ratio === "1 : 1") return `Środek ${side || "boku"}`;
+	if (ratio) return `Podział ${side || "boku"} ${ratio}`;
+	return `Na boku${side ? ` ${side}` : ""}`;
+}
+
 // ---------- changes ----------
 
 const VERTEX_LETTERS = "ABCDEFGHIJKLMNPRSTUWXYZ";
@@ -747,18 +801,36 @@ export const angleName = (marks: Mark[]): string => freeName(marks, "αβγδε�
 export const nameFor = (marks: Mark[], on: MarkOn): string =>
 	"o" in on ? "O" : freeName(marks, "v" in on ? VERTEX_LETTERS : POINT_LETTERS);
 
+/** A new point with its name. An added one takes the colour in hand; a letter of a corner or of
+    the centre stays in the ink of the figure. */
+export function newPoint(
+	id: string,
+	on: MarkOn,
+	name: string,
+	color?: string,
+): Mark {
+	return {
+		id,
+		kind: "pt",
+		on,
+		name,
+		...(color && !("v" in on) && !("o" in on) ? { color } : {}),
+	};
+}
+
 /** Adds a point with the next free letter; null when the figure is full. */
 export function placePoint(
 	el: Stroke,
 	on: MarkOn,
 	newId: () => string,
+	color?: string,
 ): { marks: Mark[]; id: string } | null {
 	const marks = marksOf(el);
 	if (marks.length >= MAX_MARKS) return null;
 	const id = newId();
 	return {
 		id,
-		marks: [...marks, { id, kind: "pt", on, name: nameFor(marks, on) }],
+		marks: [...marks, newPoint(id, on, nameFor(marks, on), color)],
 	};
 }
 
@@ -778,7 +850,7 @@ export function addSegment(
 	for (const t of [from, to]) {
 		if (t.ref) refs.push(t.ref);
 		else {
-			const r = placePoint({ ...el, marks }, t.on, newId);
+			const r = placePoint({ ...el, marks }, t.on, newId, color);
 			if (!r) return null;
 			marks = r.marks;
 			refs.push(r.id);

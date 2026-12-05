@@ -16,6 +16,7 @@ import {
 	markAt,
 	marksOf,
 	nameFor,
+	newPoint,
 	project,
 	removeMark,
 	resolver,
@@ -163,6 +164,8 @@ class Draft {
 		readonly el: Stroke,
 		readonly fig: Figure,
 		private newId: () => string,
+		/** The colour of the points added. */
+		private color?: string,
 	) {
 		this.marks = marksOf(el);
 	}
@@ -195,12 +198,14 @@ class Draft {
 		];
 		const same = refs.find((r) => dist(this.pos(r), p) < 0.5);
 		if (same) return same;
-		return this.add({
-			id: this.newId(),
-			kind: "pt",
-			on,
-			name: helper ? "" : nameFor(this.marks, on),
-		});
+		return this.add(
+			newPoint(
+				this.newId(),
+				on,
+				helper ? "" : nameFor(this.marks, on),
+				this.color,
+			),
+		);
 	}
 
 	of(target: Target): string | null {
@@ -294,7 +299,7 @@ export function construct(
 		got.push(p);
 	}
 	if (got.length < picks.length) return { more: true };
-	const d = new Draft(el, fig, newId);
+	const d = new Draft(el, fig, newId, color);
 	const target = (i: number) => (got[i] as { target: Target }).target;
 	const side = (i: number) => (got[i] as { side: number }).side;
 	const line = (a: string | null, b: string | null): Built => {
@@ -370,7 +375,7 @@ export function angleFromPlaces(
 ): Done | null {
 	const fig = figureOf(el);
 	if (!fig || places.length !== 3) return null;
-	const d = new Draft(el, fig, newId);
+	const d = new Draft(el, fig, newId, color);
 	const refs: string[] = [];
 	for (const t of places) {
 		const r = d.of(t);
@@ -482,8 +487,8 @@ export interface Measure {
 const number = (v: number): string =>
 	String(Math.round(v * 10) / 10).replace(".", ",");
 /** How far inside a side or beside a vertex a measure stands, in board units. */
-const IN = 14;
-const CORNER = 40;
+const IN = 12;
+const CORNER = 36;
 const APART = 28;
 
 /** Lengths, in squares of the grid, and angles of a figure: a private look, never stored. */
@@ -492,6 +497,17 @@ export function measuresOf(el: Stroke): Measure[] {
 	if (!fig) return [];
 	const out: Measure[] = [];
 	const { segments, angles } = layoutOf(el);
+	// A tangent goes on without end: its drawn length says nothing.
+	const tangents = new Set(
+		marksOf(el).flatMap((m) =>
+			m.kind === "pt" && "tan" in m.on ? [m.id] : [],
+		),
+	);
+	const endless = new Set(
+		marksOf(el).flatMap((m) =>
+			m.kind === "seg" && tangents.has(m.a) && tangents.has(m.b) ? [m.id] : [],
+		),
+	);
 	const length = (a: Vec, b: Vec, towards: number) => {
 		const d = dist(a, b);
 		if (d < 1) return;
@@ -524,7 +540,8 @@ export function measuresOf(el: Stroke): Measure[] {
 				(dist(a, c) < 0.5 && dist(b, d) < 0.5) ||
 				(dist(a, d) < 0.5 && dist(b, c) < 0.5),
 		);
-	for (const s of segments) if (!isSide(s.a, s.b)) length(s.a, s.b, 1);
+	for (const s of segments)
+		if (!isSide(s.a, s.b) && !endless.has(s.id)) length(s.a, s.b, 1);
 	// The angle of a corner, unless angles are marked there: then theirs say it.
 	const marked = (v: Vec) => angles.some((g) => dist(g.at, v) < 0.5);
 	if (!fig.axes)

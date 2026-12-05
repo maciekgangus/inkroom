@@ -808,19 +808,3 @@
 .properties button.space-reshape {
 	flex: 1;
 }
-
-/* Into the mode of points and segments on a figure (R-158): the one action of the menu. */
-.panel-body button.panel-marks {
-	flex: none;
-	gap: 8px;
-	margin: 2px 0 6px;
-	border-color: transparent;
-	border-radius: var(--radius);
-	background: var(--accent-soft);
-	color: var(--accent-text);
-	font-weight: 600;
-}
-.panel-marks svg {
-	width: 20px;
-	height: 20px;
-}

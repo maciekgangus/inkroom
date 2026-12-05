@@ -29,7 +29,9 @@ import {
 	removeMark,
 	renameMark,
 	snapAt,
+	snapPlaces,
 	type Target,
+	tipOf,
 } from "./fig-marks";
 import type { Viewport } from "./viewport";
 
@@ -52,6 +54,10 @@ export interface FigureHost {
 	/** The figure changed: the board is painted again. */
 	redraw(): void;
 	accent(): string;
+	/** The colours of the board under the overlay, and its font. */
+	paper(): string;
+	ink(): string;
+	font: string;
 }
 
 export type FigureTool = "draw" | "move" | "angle" | "tick" | ConName;
@@ -433,7 +439,7 @@ export class FigureMode {
 			this.selectedId = letter.id;
 			return;
 		}
-		const r = placePoint(el, on, this.newId);
+		const r = placePoint(el, on, this.newId, this.color);
 		if (!r) return;
 		this.selectedId = r.id;
 		this.commit(r.marks);
@@ -524,26 +530,31 @@ export class FigureMode {
 			ctx.stroke();
 		};
 		ctx.save();
-		ctx.strokeStyle = accent;
-		ctx.fillStyle = accent;
 		ctx.lineCap = "round";
-		// The places that can be joined: corners and the centre.
-		const corners = fig.corners.map((_, i) => ({ v: i }));
-		const places = fig.centre ? [...corners, { o: 1 as const }] : corners;
-		const probe = layoutOf({
-			...el,
-			marks: places.map((on, i) => ({
-				id: `place${i}`,
-				kind: "pt" as const,
-				on,
-				name: "",
-			})),
-		});
-		for (const q of probe.points) {
-			ctx.fillStyle = "#fff";
-			disc(q.pos, 4.5);
-			ring(q.pos, 4.5, 2);
+		const paper = this.host.paper();
+		const ink = this.host.ink();
+		// The places to take, faint, as on a solid.
+		if (this.tool !== "tick") {
+			ctx.strokeStyle = ink;
+			ctx.globalAlpha = 0.45;
+			ctx.fillStyle = paper;
+			const { points: dots, segments: lines } = layoutOf(el);
+			// A point shows its own dot, and a ring would cover the strokes of equal lengths.
+			const taken: Vec[] = [
+				...dots.filter((q) => !q.fixed).map((q) => q.pos),
+				...lines
+					.filter((s) => s.ticks)
+					.map((s): Vec => [(s.a[0] + s.b[0]) / 2, (s.a[1] + s.b[1]) / 2]),
+			];
+			for (const p of snapPlaces(el)) {
+				if (taken.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 1))
+					continue;
+				disc(p, 3);
+				ring(p, 3, 1.2);
+			}
+			ctx.globalAlpha = 1;
 		}
+		ctx.strokeStyle = accent;
 		ctx.fillStyle = accent;
 		const { points, segments, angles } = layoutOf(el);
 		const sel = this.selectedId;
@@ -564,9 +575,17 @@ export class FigureMode {
 			line(g.from.pos, g.to.pos, Math.max(2, el.size * 0.75));
 			ctx.strokeStyle = accent;
 		}
+		/** A ringed place, softly filled: touched already, or under the pen. */
+		const mark = (at: Vec, r: number) => {
+			ctx.fillStyle = ctx.strokeStyle = accent;
+			ctx.globalAlpha = 0.13;
+			disc(at, r);
+			ctx.globalAlpha = 1;
+			ring(at, r, 2);
+		};
 		// What was touched so far for an angle or a construction.
-		for (const t of this.places) ring(t.pos, 9, 2.5);
-		for (const at of this.ats) ring(at, 9, 2.5);
+		for (const t of this.places) mark(t.pos, 9);
+		for (const at of this.ats) mark(at, 9);
 		for (const l of this.lines) {
 			const probe = layoutOf({
 				...el,
@@ -574,29 +593,52 @@ export class FigureMode {
 			});
 			const s = probe.segments.at(-1);
 			if (s) {
+				ctx.strokeStyle = accent;
 				ctx.globalAlpha = 0.35;
 				line(s.a, s.b, 8 * unit);
 				ctx.globalAlpha = 1;
 			}
 		}
+		/** A word on the paper, readable over lines and the grid. */
+		const word = (text: string, [x, y]: Vec, color: string) => {
+			ctx.lineJoin = "round";
+			ctx.lineWidth = 3.5 * unit;
+			ctx.strokeStyle = paper;
+			ctx.strokeText(text, x, y);
+			ctx.fillStyle = color;
+			ctx.fillText(text, x, y);
+		};
 		if (this.measures) {
-			ctx.font = `600 ${14 * unit}px sans-serif`;
+			ctx.font = `600 ${12 * unit}px ${this.host.font}`;
 			ctx.textAlign = "center";
 			ctx.textBaseline = "middle";
-			ctx.fillStyle = accent;
-			for (const m of measuresOf(el)) ctx.fillText(m.text, m.pos[0], m.pos[1]);
+			for (const m of measuresOf(el)) word(m.text, m.pos, accent);
 		}
 		// Equal marks go to the middle of a line: a ring where it is aimed at would hide them.
 		const h = this.tool === "tick" ? null : this.hover;
 		if (h) {
-			ring(h.pos, 7, 2);
-			if (h.ratio && (this.tool === "draw" || this.tool === "move")) {
-				ctx.font = `${13 * unit}px sans-serif`;
-				ctx.textAlign = "left";
-				ctx.textBaseline = "bottom";
-				ctx.fillStyle = accent;
-				ctx.fillText(h.ratio, h.pos[0] + 12 * unit, h.pos[1] - 8 * unit);
-			}
+			mark(h.pos, 9);
+			const text = tipOf(el, h);
+			ctx.font = `500 ${12 * unit}px ${this.host.font}`;
+			const w = ctx.measureText(text).width + 14 * unit;
+			// To the left of its place at the right edge of the window.
+			const [sx] = this.viewport.toScreen(h.pos[0], h.pos[1]);
+			const room = sx + 22 + w / unit < innerWidth;
+			const x = room ? h.pos[0] + 14 * unit : h.pos[0] - 14 * unit - w;
+			const y = h.pos[1] - 34 * unit;
+			ctx.beginPath();
+			if (typeof ctx.roundRect === "function")
+				ctx.roundRect(x, y, w, 22 * unit, 7 * unit);
+			else ctx.rect(x, y, w, 22 * unit);
+			ctx.fillStyle = paper;
+			ctx.fill();
+			ctx.strokeStyle = accent;
+			ctx.lineWidth = unit;
+			ctx.stroke();
+			ctx.fillStyle = ink;
+			ctx.textAlign = "left";
+			ctx.textBaseline = "middle";
+			ctx.fillText(text, x + 7 * unit, y + 11.5 * unit);
 		}
 		ctx.restore();
 	}

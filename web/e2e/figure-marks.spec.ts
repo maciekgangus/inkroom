@@ -81,7 +81,7 @@ test("the menu of a figure offers the mode, round figures too (R-158)", async ({
 	await expect(strip(page)).toBeVisible();
 	await expect(page.locator(".panel-body")).toHaveCount(0);
 	// A tap of a finger beside the figure ends the mode.
-	await fingers(page, [[150, 700]], [[150, 700]]);
+	await fingers(page, [[150, 230]], [[150, 230]]);
 	await expect(strip(page)).toHaveCount(0);
 });
 
@@ -97,8 +97,7 @@ test("angles, ready constructions, equal marks and a look at the measures (R-158
 	await page.mouse.dblclick(400, 420);
 	const tap = (x: number, y: number) => pen(page, [x, y], [x, y]);
 	await page.getByRole("button", { name: "Litery" }).tap();
-	// The altitude from A onto the diagonal's other side is a side already: the bisector at A.
-	await page.getByRole("button", { name: "Konstrukcje" }).tap();
+	// The bisector of the angle at A.
 	await page.getByRole("button", { name: "Dwusieczna" }).tap();
 	const before = await ink(other);
 	await tap(260, 520);
@@ -115,8 +114,11 @@ test("angles, ready constructions, equal marks and a look at the measures (R-158
 	await tap(560, 320);
 	await tap(260, 520);
 	await tap(560, 520);
+	const named = await ink(other);
 	await page.getByRole("button", { name: "β" }).tap();
 	await expect(page.getByLabel("Opis kąta")).toHaveValue("β");
+	// The other person has the new letter before the measures are asked for.
+	await expect.poll(() => ink(other)).not.toBe(named);
 	const stored = await ink(other);
 	await page.getByRole("button", { name: "Miary" }).tap();
 	await page.screenshot({
@@ -124,4 +126,33 @@ test("angles, ready constructions, equal marks and a look at the measures (R-158
 	});
 	// The measures are not the other person's.
 	expect(await ink(other)).toBe(stored);
+});
+
+test("on a phone the whole bar stays on the screen, over the other buttons (R-158)", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 375, height: 667 });
+	await openBoard(page);
+	await page.locator("[aria-label='shape']").tap();
+	await page.mouse.move(88, 190);
+	await page.mouse.down();
+	await page.mouse.move(288, 290, { steps: 5 });
+	await page.mouse.up();
+	await expect.poll(() => ink(page)).toBeGreaterThan(0);
+	await page.locator("[aria-label='select']").tap();
+	await page.mouse.dblclick(188, 240);
+	// The colour picker opens inside the bar, which then moves up to make room for it.
+	await page.getByRole("button", { name: "Własny kolor konstrukcji" }).tap();
+	await expect(strip(page).locator(".color-picker")).toBeVisible();
+	await expect
+		.poll(async () => {
+			const box = await strip(page).boundingBox();
+			return box ? box.y + box.height : Number.POSITIVE_INFINITY;
+		})
+		.toBeLessThanOrEqual(667);
+	// Neither its own slider nor a button of the bar takes the picker away under the finger.
+	await page.getByLabel("Własny kolor konstrukcji hue").tap();
+	await expect(strip(page).locator(".color-picker")).toBeVisible();
+	await page.getByRole("button", { name: "Gotowe" }).tap();
+	await expect(strip(page)).toHaveCount(0);
 });
