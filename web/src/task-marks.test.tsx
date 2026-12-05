@@ -255,3 +255,43 @@ describe("TaskBar", () => {
 		expect(root.querySelector(".task-card-panel")).toBeNull();
 	});
 });
+
+describe("TaskBar with writing taken along (R-163)", () => {
+	const none: TaskActions = {
+		create: false,
+		addTo: null,
+		release: null,
+		prompt: null,
+		card: undefined,
+	};
+	const mount = (onOnlyObject?: () => void) =>
+		act(() =>
+			render(
+				<TaskBar
+					actions={none}
+					onCreate={vi.fn()}
+					onAdd={vi.fn()}
+					onRelease={vi.fn()}
+					onPrompt={vi.fn()}
+					onCard={vi.fn()}
+					onOnlyObject={onOnlyObject}
+				/>,
+				root,
+			),
+		);
+
+	test("offers 'only the object' when the selection took writing along", () => {
+		const only = vi.fn();
+		mount(only);
+		const button = [...root.querySelectorAll("button")].find(
+			(b) => b.textContent === "Tylko obiekt",
+		);
+		button?.click();
+		expect(only).toHaveBeenCalledOnce();
+	});
+
+	test("is not shown when there is nothing to offer", () => {
+		mount();
+		expect(root.querySelector(".task-bar")).toBeNull();
+	});
+});

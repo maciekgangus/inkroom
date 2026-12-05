@@ -330,6 +330,12 @@ func (a *app) recordingEvents(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Błąd serwera")
 		return
 	}
+	if n == 0 { // asked for as the sound begins: what the offsets of voices count from (R-116)
+		if err := a.st.SetRecordingStarted(rec.ID, time.Now()); err != nil {
+			writeError(w, http.StatusInternalServerError, "Błąd serwera")
+			return
+		}
+	}
 	if err := a.st.NoteSegment(rec.ID, n); err != nil {
 		writeError(w, http.StatusInternalServerError, "Błąd serwera")
 		return
@@ -420,6 +426,20 @@ func (a *app) playRecording(w http.ResponseWriter, r *http.Request) {
 		u, err = address(eventKey(rec.ID, n), "events/"+strconv.Itoa(n))
 		segments = append(segments, u)
 	}
+	voices := []map[string]any{}
+	tracks, err3 := a.st.TracksOf(rec.ID)
+	if err3 != nil {
+		writeError(w, http.StatusInternalServerError, "Błąd serwera")
+		return
+	}
+	for _, t := range tracks {
+		if !t.Finished || err != nil || err2 != nil {
+			continue
+		}
+		var u string
+		u, err = address(voiceKey(t), "voice/"+strconv.Itoa(t.N))
+		voices = append(voices, map[string]any{"name": t.Name, "offsetMs": t.OffsetMs, "url": u})
+	}
 	if err != nil || err2 != nil {
 		slog.Error("signing playback addresses", "err", errors.Join(err, err2))
 		writeError(w, http.StatusBadGateway, "Magazyn nagrań jest niedostępny")
@@ -427,7 +447,7 @@ func (a *app) playRecording(w http.ResponseWriter, r *http.Request) {
 	}
 	index := map[string]any{
 		"v": 1, "name": rec.Name, "durationMs": rec.DurationMs, "mime": mimeType,
-		"audio": audio, "snapshot": snapshot, "segments": segments,
+		"audio": audio, "snapshot": snapshot, "segments": segments, "voices": voices,
 		"videoState": rec.Video, "videoProgress": rec.VideoProgress,
 	}
 	if rec.Video == store.VideoReady {
@@ -448,7 +468,7 @@ func (a *app) playRecording(w http.ResponseWriter, r *http.Request) {
 
 // recordingFileNames are the files of a recording the app serves itself (disk store) and the
 // objects they are.
-var recordingFileName = regexp.MustCompile(`^(audio|audio-clean|video|snapshot|events/[1-9][0-9]{0,3})$`)
+var recordingFileName = regexp.MustCompile(`^(audio|audio-clean|video|snapshot|events/[1-9][0-9]{0,3}|voice/[1-9][0-9]{0,2})$`)
 
 // recordingFile serves one file of a recording kept on this server's disk. The names are matched
 // strictly, so nothing outside the recording's own files can be asked for.
@@ -480,6 +500,13 @@ func (a *app) recordingFile(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		key, ctype = videoKey(rec.ID, store.QualityDefault), "video/mp4"
+	case strings.HasPrefix(name, "voice/"):
+		t, ok := a.finishedTrack(rec.ID, strings.TrimPrefix(name, "voice/"))
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		key, ctype = voiceKey(t), t.Mime
 	case name == "snapshot":
 		key, ctype = eventKey(rec.ID, 0), "application/json"
 	case strings.HasPrefix(name, "events/"):
@@ -557,6 +584,10 @@ func (a *app) complete(ctx context.Context, rec store.Recording, durationMs int6
 	}
 	if err != nil {
 		slog.Error("finishing a recording upload", "storage", rec.Storage, "err", err)
+		return err
+	}
+	// Voices still being sent get their time, counted from now (R-116).
+	if err := a.st.TouchOpenTracks(rec.ID, time.Now()); err != nil {
 		return err
 	}
 	if err := a.st.FinishRecording(rec.ID, durationMs, size); err != nil {
@@ -803,6 +834,18 @@ func (a *app) removeVideo(ctx context.Context, rec store.Recording) error {
 	if err := backend.Remove(ctx, recordingKey(rec), rec.UploadID, rec.Finished); err != nil {
 		return err
 	}
+	tracks := rec.Tracks
+	if tracks == nil {
+		var err error
+		if tracks, err = a.st.TracksOf(rec.ID); err != nil {
+			return err
+		}
+	}
+	for _, t := range tracks {
+		if err := backend.Remove(ctx, voiceKey(t), t.UploadID, t.Finished); err != nil {
+			return err
+		}
+	}
 	return backend.RemoveAll(ctx, rec.ID+"/") // the event log and every other file of it
 }
 
@@ -816,7 +859,12 @@ func (a *app) recordingsOnBoards(boardIDs ...string) []store.Recording {
 			slog.Warn("listing recordings to remove", "err", err)
 			continue
 		}
-		out = append(out, recs...)
+		for _, rec := range recs {
+			if rec.Tracks, err = a.st.TracksOf(rec.ID); err != nil {
+				slog.Warn("listing voices to remove", "err", err)
+			}
+			out = append(out, rec)
+		}
 	}
 	return out
 }
@@ -840,6 +888,7 @@ func (a *app) sweepRecordings(ctx context.Context, now time.Time) {
 			slog.Warn("renderings went silent and were queued again", "count", n)
 		}
 	}
+	a.sweepVoices(ctx, now)
 	idle, err := a.st.IdleRecordings(now.Add(-idleRecording))
 	if err != nil {
 		slog.Warn("looking for idle recordings", "err", err)

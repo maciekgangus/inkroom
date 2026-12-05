@@ -683,6 +683,121 @@ describe("App", () => {
 			});
 		});
 
+		describe("who is on a board right now (R-161)", () => {
+			const people = (...names: string[]) => ({
+				body: { boards: { [ID]: names.map((name) => ({ name })) } },
+			});
+			const chips = (name: string) =>
+				boardItem(name)?.querySelector(".presence-btn") as HTMLButtonElement;
+			const open = async (presence: Reply | (() => Reply)) => {
+				const api = mockApi({
+					"GET /api/me": LOGGED_IN,
+					"GET /api/boards": { body: boards },
+					"GET /api/boards/presence":
+						typeof presence === "function" ? presence : () => presence,
+				});
+				await mount({ path: "/" });
+				await waitText("Matma");
+				return api;
+			};
+			const later = (ms: number) =>
+				act(async () => {
+					await vi.advanceTimersByTimeAsync(ms);
+				});
+			const visibility = (state: string) =>
+				act(async () => {
+					Object.defineProperty(document, "visibilityState", {
+						value: state,
+						configurable: true,
+					});
+					document.dispatchEvent(new Event("visibilitychange"));
+				});
+
+			beforeEach(async () => {
+				await visibility("visible"); // an earlier test leaves the page hidden
+				vi.useFakeTimers({ shouldAdvanceTime: true });
+			});
+			afterEach(async () => {
+				await visibility("visible");
+				vi.useRealTimers();
+			});
+
+			test("only a board with somebody on it carries their chips", async () => {
+				await open(people("Antek", "Zosia"));
+				await vi.waitFor(() => expect(chips("Matma")).toBeTruthy());
+				expect(chips("Matma").getAttribute("aria-label")).toBe(
+					"Teraz na tablicy: Antek, Zosia",
+				);
+				expect(chips("Matma").textContent).toBe("AZ");
+				expect(chips("Cudza")).toBeFalsy();
+			});
+
+			test("beyond three people the rest are counted, and all are named", async () => {
+				await open(people("Ala", "Bartek", "Celina", "Darek", "Ewa"));
+				await vi.waitFor(() => expect(chips("Matma")).toBeTruthy());
+				expect(chips("Matma").textContent).toBe("ABC+2");
+				const names = boardItem("Matma").querySelectorAll(".presence-names li");
+				expect([...names].map((n) => n.textContent)).toEqual([
+					"Ala",
+					"Bartek",
+					"Celina",
+					"Darek",
+					"Ewa",
+				]);
+			});
+
+			test("pressing the chips shows the names and does not open the board", async () => {
+				await open(people("Antek"));
+				await vi.waitFor(() => expect(chips("Matma")).toBeTruthy());
+				await act(async () => {
+					chips("Matma").click();
+				});
+				expect(chips("Matma").getAttribute("aria-expanded")).toBe("true");
+				expect(boardItem("Matma")).toBeTruthy(); // still on the panel
+				await act(async () => {
+					document.body.dispatchEvent(
+						new Event("pointerdown", { bubbles: true }),
+					);
+				});
+				expect(chips("Matma").getAttribute("aria-expanded")).toBe("false");
+			});
+
+			test("it is asked again every ten seconds, and those who left go", async () => {
+				let calls = 0;
+				const api = await open(() =>
+					++calls === 1 ? people("Antek") : { body: { boards: {} } },
+				);
+				await vi.waitFor(() => expect(chips("Matma")).toBeTruthy());
+				await later(10_000);
+				await vi.waitFor(() => expect(chips("Matma")).toBeFalsy());
+				expect(api.called("GET /api/boards/presence")).toHaveLength(2);
+			});
+
+			test("a hidden tab does not ask; coming back asks at once", async () => {
+				const api = await open(people("Antek"));
+				await vi.waitFor(() => expect(chips("Matma")).toBeTruthy());
+				await visibility("hidden");
+				await later(35_000);
+				expect(api.called("GET /api/boards/presence")).toHaveLength(1);
+				await visibility("visible");
+				expect(api.called("GET /api/boards/presence")).toHaveLength(2);
+			});
+
+			test("a failed question takes the chips away without a message", async () => {
+				let calls = 0;
+				await open(() =>
+					++calls === 1
+						? people("Antek")
+						: { status: 500, body: { error: "popsute" } },
+				);
+				await vi.waitFor(() => expect(chips("Matma")).toBeTruthy());
+				await later(10_000);
+				await vi.waitFor(() => expect(chips("Matma")).toBeFalsy());
+				expect(text()).not.toContain("popsute");
+				expect(text()).toContain("Matma");
+			});
+		});
+
 		test("a board that is somebody else's says whose it is (R-051)", async () => {
 			mockApi({
 				"GET /api/me": LOGGED_IN,

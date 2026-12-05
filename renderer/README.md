@@ -4,6 +4,9 @@ Renders a recorded lesson to an MP4 in the background: a headless Chromium opens
 page (`/b/<board>/r/<recording>?render=1`), which draws the frames with the replay engine and
 encodes them as H.264 (WebCodecs, in the page); the chunks go to ffmpeg together with the sound.
 
+The voices of participants (`voices` in the player index, R-116) are fetched too, delayed to their
+offsets and mixed with the lesson's own sound.
+
 Only frames whose picture changed are encoded, plus one every two seconds (R-165, ADR 0061); the
 chunks leave the page as an IVF stream, which carries their times, so the video has a variable frame
 rate. The page and the worker must be of the same version.

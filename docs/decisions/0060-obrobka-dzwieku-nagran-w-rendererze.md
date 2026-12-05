@@ -35,5 +35,7 @@ kawałki po 5 minut. Przerwy w znacznikach czasu nagrania z przeglądarki są wy
 - Przy „Popraw dźwięk” na starym nagraniu jego filmy znikają z listy do czasu ponownego renderowania.
 - Magazyn trzyma drugi plik dźwięku (około 45 MB na godzinę).
 - Bez renderera nic się nie zmienia.
+- Czyszczona jest tylko ścieżka prowadzącego. Głosy uczestników (R-116) wideo i odtwarzacz
+  dokładają surowe; ich czyszczenie to osobna zmiana.
 - Test `renderer/sound.test.mjs` potrzebuje ffmpeg i deep-filter, więc uruchamia się go w obrazie
   renderera; CI go nie uruchamia.

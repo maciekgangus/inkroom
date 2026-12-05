@@ -186,12 +186,17 @@ func TestOneAnalysisAtATime(t *testing.T) {
 }
 
 func TestCloseCancelsARunningAnalysis(t *testing.T) {
+	entered := make(chan struct{}, 1)
 	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The server notices that the client went away only once the body has been read.
+		io.Copy(io.Discard, r.Body)
+		entered <- struct{}{}
 		<-r.Context().Done()
 	}))
 	defer fake.Close()
 	f := newFixture(t, fake.URL)
 	f.do(t, http.MethodPost, "/api/boards/b1/analyze")
+	<-entered // close with the request already on the other side
 	done := make(chan struct{})
 	go func() { f.svc.Close(); close(done) }()
 	select {

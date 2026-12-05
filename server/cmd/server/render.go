@@ -83,7 +83,7 @@ func (a *app) renderAuth(next http.Handler) http.Handler {
 
 // renderClaim hands the renderer the oldest recording that waits for a video, and where to send it.
 func (a *app) renderClaim(w http.ResponseWriter, r *http.Request) {
-	rec, q, ok, err := a.st.ClaimVideo(time.Now())
+	rec, q, ok, err := a.st.ClaimVideo(time.Now(), time.Now().Add(-voiceWait))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Błąd serwera")
 		return
@@ -92,6 +92,7 @@ func (a *app) renderClaim(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
+	a.completeTracks(r.Context(), rec) // voices nobody will finish: what arrived goes into the video
 	backend, found := a.backendOf(rec)
 	var url string
 	if found {

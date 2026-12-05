@@ -127,6 +127,9 @@ type Recording struct {
 	DurationMs int64
 	Bytes      int64
 	Finished   bool
+	// Tracks are the voices of participants (R-116), filled in only where a recording is removed
+	// after its rows are gone.
+	Tracks []Track
 	// Segments is the highest number of a segment of the event log that was asked for (R-113).
 	Segments int
 	// The video rendered on the server: its state, how far it is (percent), its size once ready,
@@ -182,6 +185,12 @@ func (s *Store) CreateRecording(r Recording) error {
 // Recording finds a recording of the board. ErrNotFound for a missing one or one of another board.
 func (s *Store) Recording(boardID, id string) (Recording, error) {
 	r, err := scanRecording(s.db.QueryRow("SELECT "+recordingCols+" FROM recordings WHERE board_id = ? AND id = ?", boardID, id))
+	return r, notFound(err)
+}
+
+// RecordingByID finds a recording on whichever board it is.
+func (s *Store) RecordingByID(id string) (Recording, error) {
+	r, err := scanRecording(s.db.QueryRow("SELECT "+recordingCols+" FROM recordings WHERE id = ?", id))
 	return r, notFound(err)
 }
 
@@ -298,13 +307,16 @@ func (s *Store) RequeueReadyVideos(id string) error {
 }
 
 // ClaimVideo hands the oldest queued job to a renderer, in the order of Qualities, and says
-// which it is; ok is false when none waits.
-func (s *Store) ClaimVideo(now time.Time) (rec Recording, q Quality, ok bool, err error) {
+// which it is; ok is false when none waits. A recording with a voice still being sent
+// (unfinished and heard of since `voicesSince`, R-116) is left for later.
+func (s *Store) ClaimVideo(now, voicesSince time.Time) (rec Recording, q Quality, ok bool, err error) {
 	for _, q := range Qualities {
 		state, attempts, progress, at := videoColumn(q, "state"), videoColumn(q, "attempts"), videoColumn(q, "progress"), videoColumn(q, "at")
 		rec, err = scanRecording(s.db.QueryRow(`UPDATE recordings SET `+state+` = ?, `+attempts+` = `+attempts+` + 1, `+progress+` = 0, `+at+` = ?
-			WHERE id = (SELECT id FROM recordings WHERE `+state+` = ? ORDER BY created_at, id LIMIT 1)
-			RETURNING `+recordingCols, VideoRendering, now.Unix(), VideoQueued))
+			WHERE id = (SELECT id FROM recordings r WHERE `+state+` = ? AND NOT EXISTS
+				(SELECT 1 FROM recording_tracks t WHERE t.recording_id = r.id AND t.finished = 0 AND t.updated_at >= ?)
+				ORDER BY created_at, id LIMIT 1)
+			RETURNING `+recordingCols, VideoRendering, now.Unix(), VideoQueued, voicesSince.Unix()))
 		if !errors.Is(err, sql.ErrNoRows) {
 			return rec, q, err == nil, err
 		}

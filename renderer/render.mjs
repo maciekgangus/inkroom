@@ -31,6 +31,20 @@ const t0 = Date.now();
 const log = (msg) => console.error(`[render ${((Date.now() - t0) / 1000).toFixed(1)}s] ${msg}`);
 
 /**
+ * What ffmpeg does with the sound: the lesson's own (input 1) as it is, or mixed with the voices
+ * (inputs 2, 3, ...), each delayed to its moment. Nothing is turned down for the others
+ * (`normalize=0`); a limiter keeps people who talk at once from clipping. The mix lasts as long
+ * as the lesson's own sound.
+ */
+function soundArgs(voices) {
+	if (voices.length === 0) return ["-map", "0:v", "-map", "1:a"];
+	const delayed = voices.map((v, i) => `[${i + 2}:a]aresample=48000,adelay=${v.offsetMs}:all=1[v${i}]`);
+	const inputs = ["[1:a]", ...voices.map((_, i) => `[v${i}]`)].join("");
+	const mix = `${inputs}amix=inputs=${voices.length + 1}:duration=first:normalize=0,alimiter=limit=0.95:level=false[a]`;
+	return ["-filter_complex", [...delayed, mix].join(";"), "-map", "0:v", "-map", "[a]"];
+}
+
+/**
  * Renders one recording to `out`. `onProgress(percent)` is told how far it is.
  * Returns the number of frames.
  */
@@ -47,7 +61,15 @@ async function renderRecording({ base, board, rec, out, seconds, width, height, 
 	if (!audioRes.ok) throw new Error(`the sound: ${audioRes.status}`);
 	const audio = Buffer.from(await audioRes.arrayBuffer());
 	writeFileSync(path.join(tmp, "audio"), audio);
-	log(`recording ${rec.slice(0, 8)}, ${(index.durationMs / 1000).toFixed(1)} s, sound ${(audio.length / 1024).toFixed(0)} KB`);
+	// The voices of participants (R-116), each a track that begins at its own moment.
+	const voices = [];
+	for (const [i, v] of (index.voices ?? []).entries()) {
+		const r = await fetch(new URL(v.url, base));
+		if (!r.ok) throw new Error(`a voice: ${r.status}`);
+		writeFileSync(path.join(tmp, `voice-${i}`), Buffer.from(await r.arrayBuffer()));
+		voices.push({ file: `voice-${i}`, offsetMs: Math.max(0, Math.round(v.offsetMs)) });
+	}
+	log(`recording ${rec.slice(0, 8)}, ${(index.durationMs / 1000).toFixed(1)} s, sound ${(audio.length / 1024).toFixed(0)} KB, ${voices.length} voices`);
 
 	const ff = spawn(
 		ffmpeg[0],
@@ -57,7 +79,8 @@ async function renderRecording({ base, board, rec, out, seconds, width, height, 
 			// IVF carries each frame's time: frames that did not change are not sent (R-165).
 			"-f", "ivf", "-i", "pipe:0",
 			"-i", inside("audio"),
-			"-map", "0:v", "-map", "1:a",
+			...voices.flatMap((v) => ["-i", inside(v.file)]),
+			...soundArgs(voices),
 			"-c:v", "copy", "-c:a", "aac", "-b:a", "96k",
 			"-movflags", "+faststart",
 			inside("out.mp4"),
