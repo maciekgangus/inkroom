@@ -48,3 +48,21 @@
 		height: 44px;
 	}
 }
+/* A phone: under its toolbar, which is at the top too, and without the rules that would dangle
+   at the end of a wrapped line. */
+@media (max-width: 600px) {
+	.space-strip.figure-strip {
+		top: 144px;
+		max-width: calc(100vw - 16px);
+	}
+	.figure-strip .space-strip-sep {
+		display: none;
+	}
+	.figure-strip-selected button {
+		padding: 0 8px;
+	}
+	.figure-strip input {
+		width: 144px;
+		padding: 0 4px;
+	}
+}
