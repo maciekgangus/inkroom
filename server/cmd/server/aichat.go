@@ -39,6 +39,9 @@ const (
 
 	readMaxTokens   = 2500
 	answerMaxTokens = 4000
+	// thinkingTokens is added to a style's length: a model's reasoning counts against the same
+	// limit, and a short style would be spent on it before the first word.
+	thinkingTokens = 3000
 	// imageTokens is more than any model counts for a picture of 2048 px: it only has to make
 	// the reservation too big rather than too small.
 	imageTokens = 6000

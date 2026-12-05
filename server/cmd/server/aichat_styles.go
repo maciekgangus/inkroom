@@ -127,7 +127,7 @@ func question(mode, text string) string {
 // cache all but the newest question (R-148).
 func conversation(t store.AIThread, mode, text string) llm.Request {
 	// How to draw (R-157) is part of the fixed start too, so it is cached with the rest.
-	req := llm.Request{System: chatPrompt + "\n\n" + scenePrompt, MaxTokens: chatStyles[mode].maxTokens}
+	req := llm.Request{System: chatPrompt + "\n\n" + scenePrompt, MaxTokens: chatStyles[mode].maxTokens + thinkingTokens}
 	req.Messages = append(req.Messages,
 		llm.Message{Role: "user", Text: "Zatwierdzona treść:\n" + t.Task, Image: t.Image, Mime: t.Mime})
 	for i := 0; i+1 < len(t.Messages); i += 2 {

@@ -165,7 +165,7 @@ func TestChatReadsThenAnswersAfterConfirmation(t *testing.T) {
 		t.Fatalf("answer: %v", a)
 	}
 	req := m.calls[1]
-	if req.MaxTokens <= 0 || req.MaxTokens > 4000 || req.Messages[0].Image == nil || !strings.Contains(req.Messages[0].Text, "Poprawiona $x^2$") {
+	if req.MaxTokens <= 0 || req.MaxTokens > 7000 || req.Messages[0].Image == nil || !strings.Contains(req.Messages[0].Text, "Poprawiona $x^2$") {
 		t.Fatalf("request: %+v", req)
 	}
 	if got := status(call(t, srv, "GET", base+"/"+tid+"/image", "", &owner)); got != http.StatusOK {
@@ -450,6 +450,10 @@ func TestChatStylesShareTheCachedStart(t *testing.T) {
 	last := func(r llm.Request) string { return r.Messages[len(r.Messages)-1].Text }
 	if !strings.Contains(last(hint), "Naprowadzanie") || !strings.Contains(last(solve), "Pełne rozwiązanie") || !strings.Contains(last(ask), "wybierz") {
 		t.Fatalf("the question names its style: %q / %q / %q", last(hint), last(solve), last(ask))
+	}
+	// A model that must reason spends from the same limit before its first word.
+	if hint.MaxTokens < 3000 {
+		t.Fatalf("a hint leaves no room to think: %d", hint.MaxTokens)
 	}
 	if hint.MaxTokens >= solve.MaxTokens {
 		t.Fatalf("a hint is shorter than a solution: %d >= %d", hint.MaxTokens, solve.MaxTokens)
