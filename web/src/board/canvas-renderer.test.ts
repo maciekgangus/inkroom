@@ -923,3 +923,98 @@ describe("a 3D sheet on the canvas (R-132)", () => {
 		vi.unstubAllGlobals();
 	});
 });
+
+describe("the black theme on the canvas (R-160)", () => {
+	const image: Stroke = {
+		id: "i",
+		authorId: "a",
+		color: "#111",
+		size: 4,
+		z: 1,
+		kind: "image",
+		src: "x",
+		points: [
+			[0, 0, 0.5],
+			[50, 80, 0.5],
+		],
+	};
+	const plane: Stroke = {
+		id: "pl",
+		authorId: "a",
+		color: "#d32f2f",
+		size: 4,
+		z: 2,
+		kind: "plane",
+		points: [
+			[100, 0, 0.5],
+			[400, 300, 0.5],
+		],
+	};
+
+	/** What a repaint of the board does to the canvas, in order. */
+	const painted = (black: boolean, el: Stroke) => {
+		vi.stubGlobal("requestAnimationFrame", undefined);
+		vi.stubGlobal(
+			"Path2D",
+			class {
+				moveTo() {}
+				lineTo() {}
+				closePath() {}
+				rect() {}
+				arc() {}
+				roundRect() {}
+			},
+		);
+		const log: string[] = [];
+		const state: Record<string, unknown> = { globalAlpha: 1, lineWidth: 1 };
+		const ctx = new Proxy(state, {
+			get: (t, k) => {
+				if (k === "canvas") return { width: 100, height: 100 };
+				if (k === "getTransform") return () => ({ a: 1, b: 0 });
+				if (k in t) return t[k as string];
+				return () => {
+					if (k === "drawImage") log.push("drawImage");
+					if (k === "fill" || k === "fillRect")
+						log.push(`${String(k)} ${t.fillStyle}`);
+					return ctx;
+				};
+			},
+			set: (t, k, v) => {
+				t[k as string] = v;
+				return true;
+			},
+		}) as unknown as CanvasRenderingContext2D;
+		const canvas = () =>
+			({
+				getContext: () => ctx,
+				style: {},
+				width: 100,
+				height: 100,
+			}) as unknown as HTMLCanvasElement;
+		const picture = {} as HTMLImageElement;
+		const renderer = new CanvasRenderer(canvas(), canvas(), new Viewport(), {
+			get: () => picture,
+		} as unknown as ConstructorParameters<typeof CanvasRenderer>[3]);
+		renderer.ink = (c) => (c === "#ffffff" ? "#111111" : c);
+		renderer.black = black;
+		renderer.redraw([el]);
+		vi.unstubAllGlobals();
+		return log;
+	};
+
+	test("a picture or a PDF page is dimmed to 85% right after it is drawn", () => {
+		const log = painted(true, image);
+		expect(log[log.indexOf("drawImage") + 1]).toBe(
+			"fillRect rgba(0, 0, 0, 0.15)",
+		);
+	});
+
+	test("outside the black theme pictures keep their light", () => {
+		expect(painted(false, image).join()).not.toContain("rgba(0, 0, 0, 0.15)");
+	});
+
+	test("the sheet of a coordinate plane is nearly black", () => {
+		expect(painted(true, plane)).toContain("fill #0b0c10");
+		expect(painted(false, plane)).toContain("fill #1c1e26");
+	});
+});

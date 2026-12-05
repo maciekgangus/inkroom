@@ -145,6 +145,8 @@ This is an Operate surface: people come to teach and learn, not to admire the in
 
 Dark mode is a night desk, not an inverted page. The board turns a deep blue-black, default black ink is painted in the light violet of the logo, white ink is painted black, and the indigo lifts to a lighter tone so it still reads as the same pen.
 
+Black is the same night desk for OLED screens (R-160): page and board are true black, surfaces sit one tone above and are parted by their borders, nothing is pure white, and pictures and PDF pages are held at 85% of their light.
+
 **Key Characteristics:**
 - One accent (nib indigo) on a cool grey-white paper; everything else is neutral.
 - Floating, frosted islands over a full-bleed drawing canvas.

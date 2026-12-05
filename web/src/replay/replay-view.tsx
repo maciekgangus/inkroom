@@ -12,7 +12,7 @@ import { Cursors } from "../cursors";
 import { EditableName } from "../editable-name";
 import { Icon } from "../icon";
 import { clock } from "../recording-controls";
-import { currentTheme, displayColor, useTheme } from "../theme";
+import { currentLook, currentTheme, displayColor, useLook } from "../theme";
 import { fitCamera } from "./camera";
 import { BG, BOARD, LIVE, type ReplayEngine } from "./engine";
 import { load, type PlayIndex } from "./load";
@@ -22,6 +22,7 @@ const RATES = [0.5, 1, 1.5, 2];
 function syncLook(canvas: CanvasRenderer, bg: Background): void {
 	canvas.background = bg;
 	canvas.theme = currentTheme();
+	canvas.black = currentLook() === "black";
 	const style = getComputedStyle(document.documentElement);
 	canvas.gridColor =
 		style.getPropertyValue("--grid").trim() || canvas.gridColor;
@@ -53,7 +54,7 @@ export function ReplayView({ boardId, recId }: Props) {
 	/** The recording's name (the owner may change it) and whether the viewer is the board's owner. */
 	const [name, setName] = useState("");
 	const [owner, setOwner] = useState(false);
-	const theme = useTheme();
+	const look = useLook();
 	const bgRef = useRef<HTMLCanvasElement>(null);
 	const cardsRef = useRef<HTMLCanvasElement>(null);
 	const committedRef = useRef<HTMLCanvasElement>(null);
@@ -228,7 +229,7 @@ export function ReplayView({ boardId, recId }: Props) {
 		if (!canvas) return;
 		syncLook(canvas, background);
 		canvas.refresh();
-	}, [background, theme]);
+	}, [background, look]);
 
 	const seek = (ms: number) => {
 		const t = Math.max(0, Math.min(duration, ms));
