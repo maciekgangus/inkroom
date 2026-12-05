@@ -115,7 +115,7 @@ export interface Stroke {
 	faces?: boolean;
 	/** For a 3D sheet (R-133, ADR 0038): the constructions on its solid, as references to it. */
 	cons?: Con[];
-	/** For a flat figure (R-157, ADR 0054): points, letters and segments, as references to it. */
+	/** For a flat figure (R-158, ADR 0056): points, letters and segments, as references to it. */
 	marks?: Mark[];
 	/** Width of a text area in board units: the text wraps to it (R-044); missing for a text at a point. */
 	width?: number;

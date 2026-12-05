@@ -62,7 +62,7 @@ interface Props {
 	onExpand?: () => void;
 	/** A final change: a click, or a slider released. */
 	onChange: (patch: StylePatch) => void;
-	/** For a flat figure (R-157): begins drawing points and segments on it. */
+	/** For a flat figure (R-158): begins drawing points and segments on it. */
 	onMarks?: () => void;
 	/** For a 3D sheet (R-132): begins turning it. */
 	onTurn?: () => void;

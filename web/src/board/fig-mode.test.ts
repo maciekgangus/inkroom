@@ -23,7 +23,7 @@ const ev = (p: Vec, pointerType = "mouse") => ({
 	button: 0,
 });
 
-describe("the mode of points and segments on a figure (R-157)", () => {
+describe("the mode of points and segments on a figure (R-158)", () => {
 	let board: Board;
 	let mode: FigureMode;
 	const layout = () => layoutOf(board.get("s") as Stroke);

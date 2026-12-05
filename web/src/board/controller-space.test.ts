@@ -110,7 +110,7 @@ describe("the 3D sheet tool (R-132)", () => {
 		).not.toBeNull();
 	});
 
-	test("a figure being drawn on does not glow: the glow would blur its letters (R-157)", () => {
+	test("a figure being drawn on does not glow: the glow would blur its letters (R-158)", () => {
 		board.addStroke({
 			id: "r",
 			authorId: "me",

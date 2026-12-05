@@ -1,5 +1,5 @@
 /**
- * The mode of drawing on a flat figure (R-157, ADR 0054): local, like turning a 3D sheet. A drag
+ * The mode of drawing on a flat figure (R-158, ADR 0056): local, like turning a 3D sheet. A drag
  * from one place of the figure to another is a segment, a tap puts a point or selects what is
  * there. Each finished change is one change of the element, an undo step, seen by everyone.
  */

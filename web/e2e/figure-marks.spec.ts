@@ -14,7 +14,7 @@ async function rectangle(page: Page): Promise<void> {
 
 const strip = (page: Page) => page.locator(".figure-strip");
 
-test("a double tap on a figure letters it, and the pen joins its places (R-157)", async ({
+test("a double tap on a figure letters it, and the pen joins its places (R-158)", async ({
 	page,
 }) => {
 	await openBoard(page);
@@ -47,7 +47,7 @@ test("a double tap on a figure letters it, and the pen joins its places (R-157)"
 	await expect(strip(page)).toHaveCount(0);
 });
 
-test("another person sees the letters, and they stay after a reload (R-157)", async ({
+test("another person sees the letters, and they stay after a reload (R-158)", async ({
 	page,
 	context,
 }) => {
@@ -65,7 +65,7 @@ test("another person sees the letters, and they stay after a reload (R-157)", as
 	await expect.poll(() => ink(other)).toBe(lettered);
 });
 
-test("the menu of a figure offers the mode, round figures too (R-157)", async ({
+test("the menu of a figure offers the mode, round figures too (R-158)", async ({
 	page,
 }) => {
 	await openBoard(page);

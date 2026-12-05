@@ -36,7 +36,7 @@ const named = (el: Stroke) =>
 	layoutOf(el).points.map((p) => [p.name, p.pos.map(Math.round)]);
 const withMarks = (el: Stroke, marks: Mark[]): Stroke => ({ ...el, marks });
 
-describe("which elements are figures (R-157)", () => {
+describe("which elements are figures (R-158)", () => {
 	test("polygons and round shapes are, lines, strokes, solids and sheets are not", () => {
 		for (const kind of [
 			"rect",

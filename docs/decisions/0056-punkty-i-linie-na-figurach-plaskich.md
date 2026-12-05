@@ -1,10 +1,10 @@
-# 0054. Punkty i linie na figurach płaskich: pole `marks` elementu, odwołania do figury
+# 0056. Punkty i linie na figurach płaskich: pole `marks` elementu, odwołania do figury
 
 - Status: accepted
 - Data: 2026-12-04
 
 ## Kontekst
-R-157: litery, punkty, odcinki (potem kąty) na zwykłych figurach, jak konstrukcje na bryłach (R-133, ADR 0038). Muszą iść za figurą przy przesuwaniu, skalowaniu, obrocie, kopiowaniu i przesuwaniu wierzchołków (R-047). Serwer widzi element jako nieprzezroczysty JSON.
+R-158: litery, punkty, odcinki (potem kąty) na zwykłych figurach, jak konstrukcje na bryłach (R-133, ADR 0038). Muszą iść za figurą przy przesuwaniu, skalowaniu, obrocie, kopiowaniu i przesuwaniu wierzchołków (R-047). Serwer widzi element jako nieprzezroczysty JSON.
 
 ## Rozważane opcje
 1. **Osobne elementy tablicy** (teksty i linie obok figury). Bez nowego formatu, ale rozjeżdżają się z figurą przy każdej zmianie. Odrzucone.

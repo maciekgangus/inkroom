@@ -9,7 +9,7 @@ const MARKS_ROOM = 64;
 /** Box around an element as it appears on the board: its padded box, turned by its rotation. */
 export function strokeBounds(stroke: Stroke): Rect {
 	const plain = plainBounds(stroke);
-	// The letters of a figure stand outside it (R-157).
+	// The letters of a figure stand outside it (R-158).
 	const room = stroke.marks?.length ? MARKS_ROOM : 0;
 	const r = {
 		minX: plain.minX - room,

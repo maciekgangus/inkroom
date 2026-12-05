@@ -682,7 +682,7 @@ export function BoardView({
 		// The mode Kształt (R-134): the same live layer, one mode at a time.
 		const reshape = new SpaceReshape(board, viewport, orbit, spaceHost);
 		reshapeRef.current = reshape;
-		// Points and segments on a flat figure (R-157).
+		// Points and segments on a flat figure (R-158).
 		const figure: FigureMode = new FigureMode(board, viewport, {
 			authorId,
 			overlay: (fn) => canvas.setSpaceOverlay(fn),
@@ -1154,7 +1154,7 @@ export function BoardView({
 				if (e.pointerType !== "touch") live.setPointerCapture(e.pointerId);
 				return;
 			}
-			// On a figure being drawn on, the pen and the mouse construct (R-157).
+			// On a figure being drawn on, the pen and the mouse construct (R-158).
 			if (figure.down(e)) {
 				if (e.pointerType !== "touch") live.setPointerCapture(e.pointerId);
 				return;
@@ -1306,7 +1306,7 @@ export function BoardView({
 		const dblclick = (e: MouseEvent) => {
 			if (settings.tool !== "select" || figure.active) return;
 			// A text is edited; a plane shows its graph to be moved around (R-126); a figure takes
-			// points and segments (R-157).
+			// points and segments (R-158).
 			if (
 				!controller.editTextAt(e.clientX, e.clientY) &&
 				(controller.enterGraphAt(e.clientX, e.clientY) ||

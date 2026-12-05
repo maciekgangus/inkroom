@@ -1,5 +1,5 @@
 /**
- * Points, letters and segments on a flat figure (R-157, ADR 0054): kept in the element as
+ * Points, letters and segments on a flat figure (R-158, ADR 0056): kept in the element as
  * references to the figure (a vertex, a part of a side or of an arc, the centre, a place inside
  * its box) and worked out again from it, so they follow every change. Pure functions, no canvas.
  */

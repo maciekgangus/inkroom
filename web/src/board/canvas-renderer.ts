@@ -708,7 +708,7 @@ function drawText(
 	}
 }
 
-/** The points, letters and segments of a figure (R-157), in board space: letters stay upright. */
+/** The points, letters and segments of a figure (R-158), in board space: letters stay upright. */
 function drawMarks(
 	ctx: CanvasRenderingContext2D,
 	s: Stroke,
@@ -1991,7 +1991,7 @@ export class CanvasRenderer implements Renderer {
 						ctx.stroke(paper);
 					});
 			} else {
-				// Without its points and letters: glowing, they are hard to read (R-157).
+				// Without its points and letters: glowing, they are hard to read (R-158).
 				drawElement(
 					ctx,
 					s.marks ? { ...s, marks: undefined } : s,

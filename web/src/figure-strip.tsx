@@ -44,7 +44,7 @@ function Tile({
 	);
 }
 
-/** The bar of the mode of points and segments on a figure (R-157). */
+/** The bar of the mode of points and segments on a figure (R-158). */
 export function FigureStrip(p: Props) {
 	const m = p.selected;
 	const field = m?.kind === "pt" ? "Litera punktu" : "Podpis odcinka";
