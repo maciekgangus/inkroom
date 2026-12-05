@@ -194,7 +194,9 @@ type presence struct {
 	// recording is set while the owner records the lesson (R-094): kept in memory only and shown
 	// to everyone in the list of people; it goes with the connection.
 	recording bool
-	lastView  time.Time // when it last showed its view, to keep floods out
+	// voice is set while this person's microphone goes into the recording (R-116).
+	voice    bool
+	lastView time.Time // when it last showed its view, to keep floods out
 }
 
 // minViewGap is the shortest time between two views of one client that are passed on. The
@@ -598,6 +600,17 @@ func (r *Room) Handle(c *Client, raw []byte) error {
 		if c.ID != "" {
 			r.broadcastLocked(r.peersLocked(), nil)
 		}
+	case "voice":
+		// This person's microphone goes into the recording (R-116): everyone sees a mark on them.
+		// Anyone may join, so anyone may say it, of themselves only.
+		p := r.clients[c]
+		if p == nil || p.voice == m.On {
+			return nil
+		}
+		p.voice = m.On
+		if c.ID != "" {
+			r.broadcastLocked(r.peersLocked(), nil)
+		}
 	case "view":
 		// The visible rectangle of a presenter: relayed to their followers only, never stored. It
 		// is not drawing, so it needs no right to draw. Nobody following means nothing is sent.
@@ -711,14 +724,20 @@ func (r *Room) peersLocked() []byte {
 		Follows string `json:"follows,omitempty"`
 		Avatar  string `json:"avatar,omitempty"` // R-111
 		// Recording is true while this person records the lesson (R-094).
-		Recording bool  `json:"recording,omitempty"`
-		UserID    int64 `json:"userId,omitempty"` // R-123
-		Owner     bool  `json:"owner,omitempty"`  // R-122, R-123
+		Recording bool `json:"recording,omitempty"`
+		// Voice is true while this person's microphone goes into the recording (R-116).
+		Voice  bool  `json:"voice,omitempty"`
+		UserID int64 `json:"userId,omitempty"` // R-123
+		Owner  bool  `json:"owner,omitempty"`  // R-122, R-123
 	}
 	recording := map[string]bool{} // a person with two tabs records in either
+	voice := map[string]bool{}
 	for c, p := range r.clients {
 		if p.recording {
 			recording[c.ID] = true
+		}
+		if p.voice {
+			voice[c.ID] = true
 		}
 	}
 	seen := map[string]bool{}
@@ -735,6 +754,7 @@ func (r *Room) peersLocked() []byte {
 			Follows:   r.followsOfLocked(c.ID),
 			Avatar:    c.Avatar,
 			Recording: recording[c.ID],
+			Voice:     voice[c.ID],
 			UserID:    c.UserID,
 			Owner:     c.Owner,
 		})
