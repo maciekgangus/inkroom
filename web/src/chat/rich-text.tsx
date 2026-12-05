@@ -38,6 +38,7 @@ export function RichText({ source }: { source: string }) {
 			{parseRich(source).map((b, i) => {
 				const key = `${i}${b.type}`;
 				if (b.type === "math") return <Formula key={key} tex={b.tex} display />;
+				if (b.type === "rule") return <hr key={key} />;
 				if (b.type === "heading")
 					return <h4 key={key}>{inline(parseInline(b.text))}</h4>;
 				if (b.type === "paragraph")

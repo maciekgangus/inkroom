@@ -1,13 +1,14 @@
 /**
- * The little Markdown with LaTeX the model writes: headings, lists, paragraphs, bold, code and
- * formulas. It only splits text; nothing in it ever becomes HTML.
+ * The little Markdown with LaTeX the model writes: headings, lists, paragraphs, rules, bold,
+ * code and formulas. It only splits text; nothing in it ever becomes HTML.
  */
 
 export type Block =
 	| { type: "heading"; text: string }
 	| { type: "list"; ordered: boolean; items: string[] }
 	| { type: "paragraph"; text: string }
-	| { type: "math"; tex: string };
+	| { type: "math"; tex: string }
+	| { type: "rule" };
 
 export type Inline =
 	| { type: "text"; text: string }
@@ -36,6 +37,9 @@ function textBlocks(text: string, out: Block[]): void {
 		const heading = /^\s*#{1,6}\s+(.*)$/.exec(line);
 		const item = /^\s*(?:([-*])|\d+[.)])\s+(.*)$/.exec(line);
 		if (!line.trim()) {
+			open = null;
+		} else if (/^\s*([-*_])\1{2,}\s*$/.test(line)) {
+			out.push({ type: "rule" });
 			open = null;
 		} else if (heading) {
 			out.push({ type: "heading", text: heading[1] });

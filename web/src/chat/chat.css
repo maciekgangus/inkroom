@@ -417,6 +417,12 @@
 .chat-rich > :last-child {
 	margin-bottom: 0;
 }
+.chat-rich hr {
+	margin: 12px 0;
+	border: 0;
+	border-top: 1px solid var(--border);
+}
+
 .chat-rich h4 {
 	margin: 10px 0 2px;
 	color: var(--muted);
