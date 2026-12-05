@@ -424,6 +424,24 @@ const FIT: Partial<Record<ElementKind, (adj: number) => ShapeParts>> = {
 	},
 };
 
+/** The regular figures: their generator's own width and height are their true proportions. */
+const REGULAR: ElementKind[] = ["pentagon", "hexagon", "octagon", "star"];
+
+/**
+ * The height per width of the box in which a shape has its true form, used while Shift is held
+ * (R-024): an equilateral triangle, a regular polygon or star, half of a circle; 1 for the rest.
+ */
+export function trueAspect(kind: ElementKind | undefined): number {
+	if (kind === "triangle") return Math.sqrt(3) / 2;
+	if (kind === "semicircle") return 0.5;
+	const make = kind && REGULAR.includes(kind) ? FIT[kind] : undefined;
+	if (!make) return 1;
+	const { fill } = make(0);
+	const xs = fill.map((p) => p[0]);
+	const ys = fill.map((p) => p[1]);
+	return (maxOf(ys) - minOf(ys)) / (maxOf(xs) - minOf(xs));
+}
+
 /** Kinds that turn over when dragged upward and mirror when dragged to the left (R-033). */
 const FLIPPABLE: ElementKind[] = [
 	"triangle",

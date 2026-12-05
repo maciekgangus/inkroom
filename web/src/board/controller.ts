@@ -23,6 +23,7 @@ import {
 	PLANE_CELL,
 	PLANE_DEFAULT_SIDE,
 	PLANE_MIN_SIDE,
+	trueAspect,
 } from "./shape-parts";
 import { recognizeShape } from "./shape-recognition";
 import { isBlockKind, isSheetKind, type ShapeChoice } from "./shapes";
@@ -2089,10 +2090,11 @@ export class Controller {
 	private shapeEnd(e: PointerInput, shape: Stroke): Point {
 		const p = this.point(e);
 		const [x, y] = constrainEnd(
-			shape.kind === "line" ? "line" : "rect", // every other shape gets a square box
+			shape.kind === "line" ? "line" : "rect",
 			[shape.points[0][0], shape.points[0][1]],
 			[p[0], p[1]],
 			!!e.shiftKey,
+			trueAspect(shape.kind),
 		);
 		return [x, y, p[2]];
 	}
