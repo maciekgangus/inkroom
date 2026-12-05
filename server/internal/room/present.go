@@ -5,24 +5,28 @@ import (
 	"slices"
 )
 
-// Present is someone on a board as the panel shows them (R-159).
+// Present is someone on a board as the panel shows them (R-160).
 type Present struct {
 	Name   string `json:"name"`
 	Avatar string `json:"avatar,omitempty"`
 }
 
-// present lists the identified people in the room, once per person however many connections
-// they have, ordered by name. The person skip is left out.
+// present lists the identified people in the room, once per person (the newest connection of
+// each, however many they have), ordered by name. The person skip is left out.
 func (r *Room) present(skip string) []Present {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	seen := map[string]bool{skip: true}
-	var out []Present
-	for c := range r.clients {
-		if c.ID == "" || seen[c.Person] {
+	newest := map[string]*Client{}
+	for c, p := range r.clients {
+		if c.ID == "" || c.Person == skip {
 			continue
 		}
-		seen[c.Person] = true
+		if o := newest[c.Person]; o == nil || p.joined > r.clients[o].joined {
+			newest[c.Person] = c
+		}
+	}
+	var out []Present
+	for _, c := range newest {
 		out = append(out, Present{Name: c.Name, Avatar: c.Avatar})
 	}
 	slices.SortFunc(out, func(a, b Present) int { return cmp.Compare(a.Name, b.Name) })

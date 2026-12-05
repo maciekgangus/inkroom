@@ -49,6 +49,7 @@ import { BoardMenuButton, boardMenuItems, type MenuAt } from "./board-menu";
 import { BoardOwnersDialog } from "./board-owners-dialog";
 import { BoardTitle } from "./board-title";
 import { BrandLink } from "./brand-link";
+import { CalculatorEntry } from "./calculator/calculator-entry";
 import { captureRegion, captureSelection } from "./chat/capture";
 import { ChatEntry, chatBus } from "./chat/chat-entry";
 import { ContextMenu, type MenuItem } from "./context-menu";
@@ -341,6 +342,7 @@ export function BoardView({
 			// private mode: the choice is just not remembered
 		}
 	};
+	const [calcOpen, setCalcOpen] = useState(false);
 	/**
 	 * Adds a picked, pasted or dropped image to the board, centred on `at` or in the view (set up
 	 * by the effect below).
@@ -1046,7 +1048,10 @@ export function BoardView({
 		// A tablet that slept or changed its Wi-Fi may hold a dead connection: when the page is
 		// looked at again it is checked (and replaced when silent) instead of showing a stale board.
 		const alive = () => {
-			if (document.visibilityState === "hidden") return;
+			if (document.visibilityState === "hidden") {
+				sync.cursorHide(); // nobody is pointing from a page that was put away
+				return;
+			}
 			sync.checkAlive();
 			void versionWatch.check();
 		};
@@ -1180,7 +1185,8 @@ export function BoardView({
 			trackPen(e, false);
 			if (e.pointerType !== "touch") {
 				pointer = null;
-				sync.cursorHide();
+				// A pen also "leaves" every time it is lifted, so only a mouse takes its cursor along.
+				if (e.pointerType === "mouse") sync.cursorHide();
 				controller.clearHover(); // the cursor left the board: no hover left hanging (R-112)
 			}
 		};
@@ -2393,7 +2399,8 @@ export function BoardView({
 					))}
 				</div>
 			)}
-			{mapOpen && mapReady && ctl.current && (
+			{/* The calculator opens over the map's corner, so the map steps aside (R-159). */}
+			{mapOpen && !calcOpen && mapReady && ctl.current && (
 				<Minimap
 					strokes={boardRef.current?.strokes ?? []}
 					version={`${boardRef.current?.version}|${theme}`}
@@ -2403,9 +2410,16 @@ export function BoardView({
 					onNavigate={() => viewChanged.current()}
 				/>
 			)}
+			<CalculatorEntry open={calcOpen} onClose={() => setCalcOpen(false)} />
 			<ZoomControls
-				mapOpen={mapOpen}
-				onToggleMap={() => setMapOpen(!mapOpen)}
+				mapOpen={mapOpen && !calcOpen}
+				onToggleMap={() => {
+					// Under the calculator the map is not seen: asking for it closes the calculator.
+					setMapOpen(calcOpen || !mapOpen);
+					setCalcOpen(false);
+				}}
+				calcOpen={calcOpen}
+				onToggleCalc={() => setCalcOpen(!calcOpen)}
 				onFit={() => {
 					const all = contentBounds(boardRef.current?.strokes ?? []);
 					if (!all) return;

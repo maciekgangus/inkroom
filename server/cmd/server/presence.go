@@ -2,7 +2,7 @@ package main
 
 import "net/http"
 
-// boardPresence says who is on the boards of the caller's panel right now (R-159). The panel
+// boardPresence says who is on the boards of the caller's panel right now (R-160). The panel
 // asks every few seconds, so it reads only the board ids and the rooms in memory.
 func (a *app) boardPresence(w http.ResponseWriter, r *http.Request) {
 	u, ok := a.auth.User(r)

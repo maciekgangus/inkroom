@@ -626,7 +626,7 @@ func (s *Store) BoardsVisitedBy(userID int64) ([]Board, error) {
 }
 
 // PanelBoardIDs lists the ids of the boards on userID's panel: the ones they own and the ones
-// they were invited to (R-159).
+// they were invited to (R-160).
 func (s *Store) PanelBoardIDs(userID int64) ([]string, error) {
 	rows, err := s.db.Query(`SELECT board_id FROM board_owners WHERE user_id = ?
 		UNION SELECT board_id FROM visits WHERE user_id = ?`, userID, userID)

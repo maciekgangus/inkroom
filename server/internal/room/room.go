@@ -168,6 +168,7 @@ type Room struct {
 	size    int64
 	seq     int
 	clients map[*Client]*presence
+	joins   int // how many connections have joined, ever
 	// background is shared by everyone; only the server changes it (ADR 0010).
 	background string
 	// revoked holds the people who may not draw (R-016); OnRevoke, if set, is told about every
@@ -188,6 +189,7 @@ type Room struct {
 
 // presence is what a connected client has shown to the others and must be taken back on leaving.
 type presence struct {
+	joined  int                 // order of joining: of two connections of a person the newer is listed
 	live    map[string]struct{} // ids of its unfinished "live" strokes
 	cursors map[string]struct{} // ids under which it published a cursor
 	follows string              // id of the person whose view it follows (R-093), or ""
@@ -303,7 +305,10 @@ func (r *Room) canDraw(c *Client) bool {
 func (r *Room) Join(c *Client) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.clients[c] = newPresence()
+	p := newPresence()
+	r.joins++
+	p.joined = r.joins
+	r.clients[c] = p
 	if !c.queue(outgoing{snap: r.snapshotLocked()}) {
 		r.leaveLocked(c)
 		return
@@ -701,7 +706,7 @@ func (r *Room) tellFollowersLocked(id string) {
 }
 
 // peersLocked is the message that lists who is on the board: the identified clients, once
-// per id, ordered by name.
+// per id (the newest connection of each), ordered by name.
 func (r *Room) peersLocked() []byte {
 	type peer struct {
 		ID    string `json:"id"`
@@ -721,13 +726,16 @@ func (r *Room) peersLocked() []byte {
 			recording[c.ID] = true
 		}
 	}
-	seen := map[string]bool{}
-	peers := []peer{}
-	for c := range r.clients {
-		if c.ID == "" || seen[c.ID] {
-			continue
+	// Connections of one id may differ (one of them from before a log in): picking whichever comes
+	// first out of the map would make the list flip between them.
+	newest := map[string]*Client{}
+	for c, p := range r.clients {
+		if o := newest[c.ID]; c.ID != "" && (o == nil || p.joined > r.clients[o].joined) {
+			newest[c.ID] = c
 		}
-		seen[c.ID] = true
+	}
+	peers := []peer{}
+	for _, c := range newest {
 		peers = append(peers, peer{
 			ID:        c.ID,
 			Name:      c.Name,

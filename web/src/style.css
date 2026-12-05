@@ -1381,7 +1381,7 @@ input::placeholder {
 .board-menu-open {
 	z-index: 12;
 }
-/* Who is on the board right now (R-159). */
+/* Who is on the board right now (R-160). */
 .board:has(.presence.open),
 .board:has(.presence:hover) {
 	z-index: 12;
