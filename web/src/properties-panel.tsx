@@ -320,10 +320,12 @@ export function PropertiesPanel({
 			</div>
 			<div class="panel-body">
 				{onMarks && (
-					<button type="button" class="panel-marks" onClick={onMarks}>
-						<Icon name="con-ang" />
-						Punkty i kąty
-					</button>
+					<div class="prop-group">
+						<button type="button" class="space-turn" onClick={onMarks}>
+							<Icon name="con-ang" />
+							Punkty i kąty
+						</button>
+					</div>
 				)}
 				{can.space && (
 					<SpaceControls

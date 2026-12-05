@@ -694,7 +694,10 @@ export function BoardView({
 				controller.refreshSelection();
 				canvas.redraw(board.strokes);
 			},
-			accent: () => css("--accent") || "#5b5bf0",
+			accent: spaceHost.accent,
+			paper: spaceHost.paper,
+			ink: spaceHost.ink,
+			font: TEXT_FONT_FAMILY,
 		});
 		figureRef.current = figure;
 		drawOnFigure.current = (id) => {
@@ -1790,6 +1793,24 @@ export function BoardView({
 			},
 		};
 	})();
+	/** The bar of a figure being drawn on: where the figure is, and the mode (R-158). */
+	const figureBar = (() => {
+		const f = figureRef.current;
+		const el = f?.id ? boardRef.current?.get(f.id) : undefined;
+		if (!f || !el) return null;
+		const pts = elementCorners(el).map(([x, y]) => viewport.toScreen(x, y));
+		const ys = pts.map((p) => p[1]);
+		// The letters stand outside the figure.
+		const room = 30 * viewport.scale;
+		return {
+			f,
+			at: {
+				x: pts.reduce((s, p) => s + p[0], 0) / pts.length,
+				top: Math.min(...ys) - room,
+				bottom: Math.max(...ys) + room,
+			},
+		};
+	})();
 	/** A change in the panel: to the text being typed, or to the selection. */
 	const changeStyle = (patch: StylePatch, preview: boolean) => {
 		if (typing) {
@@ -1930,11 +1951,17 @@ export function BoardView({
 						: undefined
 				}
 			/>
-			{figureRef.current?.active &&
-				((f: FigureMode) => (
+			{figureBar &&
+				(({ f, at }: NonNullable<typeof figureBar>) => (
 					<FigureStrip
+						at={at}
 						tool={f.tool}
 						color={f.color}
+						tools={f.tools}
+						hint={f.hint}
+						measures={f.measures}
+						onMeasures={() => f.toggleMeasures()}
+						onDouble={() => f.toggleDouble()}
 						selected={f.selected}
 						finger={
 							hasFinePointer()
@@ -1955,7 +1982,7 @@ export function BoardView({
 						onRemove={() => f.remove()}
 						onDone={() => f.exit()}
 					/>
-				))(figureRef.current)}
+				))(figureBar)}
 			{strip && (
 				<SpaceStrip
 					at={strip.at}

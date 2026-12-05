@@ -1,68 +1,165 @@
-/* The bar of points and segments on a figure (R-158): the look of the strip of a 3D sheet, at
-   the top of the window. */
+/* The bar of points and segments on a figure (R-158): the strip of a 3D sheet (`space-strip.css`)
+   made compact, as it holds more tools. Every control of a line has the one height, the tools are
+   small tiles with an icon over a name. */
 .space-strip.figure-strip {
-	top: 76px;
-	left: 50%;
-	z-index: 20;
-	max-width: calc(100vw - 32px);
-}
-.space-strip .figure-tile {
-	flex-direction: column;
+	--fig-h: 28px;
+	--fig-swatch: 24px;
+	/* Over the buttons at the bottom of the window, the task bar included (30), when it stands among
+	   them. */
+	z-index: 31;
 	gap: 3px;
-	min-width: 64px;
-	height: 54px;
-	padding: 0 8px;
-	font-size: 12px;
-	line-height: 1;
+	padding: 4px;
 }
-.figure-tile svg {
-	width: 22px;
-	height: 22px;
+@media (pointer: coarse) {
+	.space-strip.figure-strip {
+		--fig-h: 34px;
+		--fig-swatch: 30px;
+	}
 }
-.space-strip .figure-strip-selected {
-	align-self: stretch;
-	gap: 4px;
-	padding-top: 6px;
-	border-top: 1px solid var(--border);
+/* The hand tools and the ready constructions: side by side where there is room, else one over
+   the other (a column, so the bar is not as wide as both on one line). */
+.figure-strip-tiles {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	align-items: stretch;
+	max-width: 100%;
 }
-.figure-strip-selected button {
-	gap: 6px;
+.space-strip.figure-strip .space-strip-tools {
+	gap: 1px;
+	padding-top: 0;
+	border-top: 0;
 }
-.figure-strip-selected svg {
+.space-strip.figure-strip .space-strip-tools button {
+	gap: 3px;
+	min-width: 44px;
+	height: 40px;
+	padding: 0 4px;
+	font-size: 10px;
+	font-weight: 500;
+}
+.figure-strip .space-strip-tools svg {
 	width: 18px;
 	height: 18px;
 }
+.figure-strip .space-strip-sep {
+	margin: 5px 3px;
+}
+.figure-strip .space-strip-line {
+	gap: 1px;
+}
+.space-strip.figure-strip .space-strip-line button:not(.swatch) {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	height: var(--fig-h);
+	padding: 0 8px;
+	font-size: 12px;
+	font-weight: 500;
+}
+.figure-strip .space-strip-line button svg {
+	width: 14px;
+	height: 14px;
+}
+.space-strip.figure-strip button.done {
+	margin-left: 4px;
+	font-weight: 600;
+}
+/* The colours: smaller dots than on a solid, the same ring around the one in use. */
+.space-strip.figure-strip button.swatch {
+	width: var(--fig-swatch);
+	min-width: var(--fig-swatch);
+	height: var(--fig-h);
+}
+.figure-strip .swatch::before {
+	width: 16px;
+	height: 16px;
+}
+.figure-strip .swatch.active::before {
+	box-shadow:
+		inset 0 0 0 1px color-mix(in srgb, var(--text) 18%, transparent),
+		0 0 0 2px var(--surface),
+		0 0 0 3.5px var(--accent);
+}
+.figure-strip .swatch[aria-expanded="true"]::before {
+	box-shadow:
+		0 0 0 2px var(--surface),
+		0 0 0 3.5px var(--accent);
+}
+.figure-strip .swatch > svg {
+	width: 11px;
+	height: 11px;
+}
+/* Where there is no room beside the bar the colour picker opens inside it: on a line of its own,
+   not squeezed after the swatches. */
+.figure-strip .space-strip-colors {
+	flex-wrap: wrap;
+	justify-content: center;
+}
+.figure-strip .space-strip-colors:has(.color-picker) {
+	flex-basis: 100%;
+}
+.figure-strip .space-strip-colors .color-picker {
+	flex-basis: 100%;
+}
+.figure-strip-selected {
+	align-self: stretch;
+	padding-top: 3px;
+	border-top: 1px solid var(--border);
+}
 .figure-strip input {
 	box-sizing: border-box;
-	width: 160px;
-	height: 40px;
-	padding: 0 12px;
+	width: 104px;
+	height: var(--fig-h);
+	margin-right: 3px;
+	padding: 0 6px;
 	border: 1px solid var(--border);
 	border-radius: var(--radius);
 	background: var(--surface);
-	font-size: 16px;
+	font-size: 12px;
 	text-align: center;
 }
+/* Under 16 px a tablet zooms the page when the field is pressed. */
 @media (pointer: coarse) {
 	.figure-strip input {
-		height: 44px;
+		width: 120px;
+		font-size: 16px;
 	}
 }
-/* A phone: under its toolbar, which is at the top too, and without the rules that would dangle
-   at the end of a wrapped line. */
-@media (max-width: 600px) {
-	.space-strip.figure-strip {
-		top: 144px;
-		max-width: calc(100vw - 16px);
+.figure-strip .space-strip-hint {
+	max-width: 420px;
+	padding: 0 6px 1px;
+	font-size: 11px;
+	line-height: 1.3;
+}
+/* A tablet held upright and a phone: the ready constructions under the hand tools. */
+@media (max-width: 900px) {
+	.figure-strip-tiles {
+		flex-direction: column;
+		align-items: center;
+		gap: 2px;
 	}
-	.figure-strip .space-strip-sep {
+	.figure-strip-tiles > .space-strip-sep {
 		display: none;
 	}
-	.figure-strip-selected button {
-		padding: 0 8px;
+}
+/* A phone: without the rules that would dangle at the end of a wrapped line. */
+@media (max-width: 600px) {
+	.figure-strip .space-strip-line > .space-strip-sep {
+		display: none;
 	}
-	.figure-strip input {
-		width: 144px;
-		padding: 0 4px;
+	/* All the tiles in one flow, two lines of narrower tiles instead of three. */
+	.figure-strip-tiles {
+		flex-direction: row;
+	}
+	.figure-strip-tiles .space-strip-tools {
+		display: contents;
+	}
+	.figure-strip-tiles .space-strip-sep {
+		display: none;
+	}
+	.space-strip.figure-strip .space-strip-tools button {
+		min-width: 40px;
+		padding: 0 3px;
 	}
 }
