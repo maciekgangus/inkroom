@@ -625,6 +625,26 @@ func (s *Store) BoardsVisitedBy(userID int64) ([]Board, error) {
 		ORDER BY v.last_opened DESC, b.id`, userID, userID)
 }
 
+// PanelBoardIDs lists the ids of the boards on userID's panel: the ones they own and the ones
+// they were invited to (R-159).
+func (s *Store) PanelBoardIDs(userID int64) ([]string, error) {
+	rows, err := s.db.Query(`SELECT board_id FROM board_owners WHERE user_id = ?
+		UNION SELECT board_id FROM visits WHERE user_id = ?`, userID, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
 // listBoards runs a query of boardCols, the size and the owner's name for a list of boards.
 func (s *Store) listBoards(query string, args ...any) ([]Board, error) {
 	rows, err := s.db.Query(query, args...)

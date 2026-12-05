@@ -158,6 +158,7 @@ func (a *app) Handler() http.Handler {
 	mux.HandleFunc("GET /cal/{file}", a.getCalendarFeed)
 	mux.HandleFunc("POST /api/boards", a.createBoard)
 	mux.HandleFunc("GET /api/boards", a.listBoards)
+	mux.HandleFunc("GET /api/boards/presence", a.boardPresence)
 	mux.HandleFunc("POST /api/boards/organize", a.bulkOrganizeBoards)
 	mux.HandleFunc("POST /api/boards/transfer", a.bulkTransferBoards)
 	mux.HandleFunc("PUT /api/boards/order", a.setBoardOrder)
