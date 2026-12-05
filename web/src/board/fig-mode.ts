@@ -609,7 +609,7 @@ export class FigureMode {
 			ctx.fillText(text, x, y);
 		};
 		if (this.measures) {
-			ctx.font = `600 ${12 * unit}px ${this.host.font}`;
+			ctx.font = `600 ${11 * unit}px ${this.host.font}`;
 			ctx.textAlign = "center";
 			ctx.textBaseline = "middle";
 			for (const m of measuresOf(el)) word(m.text, m.pos, accent);

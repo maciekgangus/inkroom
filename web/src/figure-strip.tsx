@@ -187,34 +187,38 @@ export function FigureStrip(p: Props) {
 			aria-label="Punkty i kąty"
 			style={{ left: `${left}px`, top: `${top}px` }}
 		>
-			<div class="space-strip-tools">
-				<Tile
-					icon="tag"
-					label="Litery"
-					tip="Opisuje wierzchołki literami"
-					onClick={p.onLabels}
-				/>
+			<div class="figure-strip-tiles">
+				<div class="space-strip-tools">
+					<Tile
+						icon="tag"
+						label="Litery"
+						tip="Opisuje wierzchołki literami"
+						onClick={p.onLabels}
+					/>
+					<span class="space-strip-sep" />
+					{TOOLS.map((t) => (
+						<Tile
+							key={t.t}
+							icon={t.icon}
+							label={t.label}
+							tip={t.tip}
+							on={p.tool === t.t}
+							onClick={() => p.onTool(t.t)}
+						/>
+					))}
+				</div>
 				<span class="space-strip-sep" />
-				{TOOLS.map((t) => (
-					<Tile
-						key={t.t}
-						icon={t.icon}
-						label={t.label}
-						tip={t.tip}
-						on={p.tool === t.t}
-						onClick={() => p.onTool(t.t)}
-					/>
-				))}
-				<span class="space-strip-sep figure-strip-break" />
-				{p.tools.map((t) => (
-					<Tile
-						key={t}
-						icon={`con-${t}`}
-						label={CONSTRUCTIONS[t].label}
-						on={p.tool === t}
-						onClick={() => p.onTool(p.tool === t ? "draw" : t)}
-					/>
-				))}
+				<div class="space-strip-tools">
+					{p.tools.map((t) => (
+						<Tile
+							key={t}
+							icon={`con-${t}`}
+							label={CONSTRUCTIONS[t].label}
+							on={p.tool === t}
+							onClick={() => p.onTool(p.tool === t ? "draw" : t)}
+						/>
+					))}
+				</div>
 			</div>
 			<div class="space-strip-line">
 				<div class="space-strip-colors">

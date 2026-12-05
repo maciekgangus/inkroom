@@ -58,13 +58,13 @@ const MAX_NAME = 6;
 const MAX_ID = 40;
 const MAX_COLOR = 32;
 /** The size of a letter and how far it stands from its place, in board units. */
-export const MARK_PX = 16;
-const LABEL_GAP = 14;
+export const MARK_PX = 14;
+const LABEL_GAP = 12;
 /** Ids that would be read as a vertex, the centre or a side. */
 const RESERVED = /^(o|[ve]\d+)$/;
 /** How far a tangent reaches on each side of its place: within the room of the letters. */
 const TANGENT_HALF = 60;
-const ARC = 22;
+const ARC = 18;
 const ARC_STEP = 8;
 
 const POLYGONS: ElementKind[] = [
