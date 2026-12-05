@@ -517,6 +517,13 @@ func (a *app) ask(boardID, threadID string, messageID, callID int64, m chatModel
 	note := ""
 	for {
 		round.Reset()
+		// A model may calculate before it says a word, so each round is read for the tag anew
+		// until one has named the style.
+		if tag.style == "" {
+			tag = styleTag{}
+		} else {
+			tag = styleTag{style: tag.style}
+		}
 		var usage llm.Usage
 		usage, err = m.Stream(ctx, req, func(d string) {
 			if text.Len() >= maxAnswerBytes {

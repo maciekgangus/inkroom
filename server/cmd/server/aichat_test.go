@@ -31,6 +31,8 @@ type stubModel struct {
 	// rounds are the tool calls of the next answers that offer tools, one list per round
 	// (R-154); a request that forbids tools gets none.
 	rounds [][]llm.ToolCall
+	// says, when set, is what each next answer says instead of out, one list per call.
+	says [][]string
 }
 
 func (m *stubModel) Stream(_ context.Context, req llm.Request, on func(string)) (llm.Usage, error) {
@@ -40,10 +42,14 @@ func (m *stubModel) Stream(_ context.Context, req llm.Request, on func(string)) 
 	if m.fail != nil {
 		return llm.Usage{Known: true}, m.fail
 	}
-	if m.out == nil {
+	if m.out == nil && m.says == nil {
 		on("odpowiedź $x$")
 	}
-	for _, d := range m.out {
+	out := m.out
+	if len(m.says) > 0 {
+		out, m.says = m.says[0], m.says[1:]
+	}
+	for _, d := range out {
 		on(d)
 	}
 	u := llm.Usage{In: 1000, Out: 100, CostUSD: -1, Known: true}
@@ -462,6 +468,34 @@ func TestChatPicksAStyleForAFreeQuestion(t *testing.T) {
 	a := answered(t, srv, id, &owner, 1)
 	if a["text"] != "Delta to wyróżnik." || a["mode"] != "note" {
 		t.Fatalf("the style tag is taken off and kept as the style: %v", a)
+	}
+}
+
+// A model may call for calculations without a word first, or say something before it: the style
+// tag of the round after is still cut off and kept (R-151, R-154).
+func TestChatStyleTagAfterACalculation(t *testing.T) {
+	for _, c := range []struct {
+		says [][]string
+		text string
+	}{
+		{[][]string{{}, {"[styl: ocena]\n\nBłąd w linii 2."}}, "Błąd w linii 2."},
+		{[][]string{{"Policzę."}, {"[styl: ocena]\nBłąd."}}, "Policzę.\n\nBłąd."},
+		{[][]string{{"[styl: ocena]\nPoliczę."}, {"[styl: ocena] Błąd."}}, "Policzę.\n\nBłąd."},
+	} {
+		srv, a, m, owner, id := chatBoard(t)
+		a.configureCalc(&stubCalc{out: calc.Result{Output: "1\n"}})
+		msgs := confirmedThread(t, srv, &owner, id)
+		m.mu.Lock()
+		m.says = c.says
+		m.rounds = [][]llm.ToolCall{{calcCall("c1", "print(1)")}}
+		m.mu.Unlock()
+		if got := status(call(t, srv, "POST", msgs, `{"mode":"ask","text":"Oceń"}`, &owner)); got != http.StatusAccepted {
+			t.Fatalf("ask: %d", got)
+		}
+		ans := answered(t, srv, id, &owner, 1)
+		if ans["text"] != c.text || ans["mode"] != "check" {
+			t.Errorf("%q: got %q in %v", c.says, ans["text"], ans["mode"])
+		}
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -41,6 +42,30 @@ func TestOpenAIStreamsAndReportsUsage(t *testing.T) {
 	}
 	if got["provider"] != nil {
 		t.Fatal("a price cap is an OpenRouter field, not for other endpoints")
+	}
+}
+
+// With the user's own provider key (BYOK) OpenRouter's cost is only its fee; what the provider
+// bills comes beside it. Without that figure the caller counts the cost from the tokens.
+func TestOpenAIByokCostIncludesTheProvidersBill(t *testing.T) {
+	for _, c := range []struct {
+		usage string
+		want  float64
+	}{
+		{`"cost":0,"is_byok":true,"cost_details":{"upstream_inference_cost":0.0719}`, 0.0719},
+		{`"cost":0.001,"is_byok":true,"cost_details":{"upstream_inference_cost":0.02}`, 0.021},
+		{`"cost":0,"is_byok":true,"cost_details":{"upstream_inference_cost":null}`, -1},
+		{`"cost":0,"is_byok":true`, -1},
+		{`"cost":0.0004,"is_byok":false,"cost_details":{"upstream_inference_cost":0.0004}`, 0.0004},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			io.WriteString(w, "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":1,"+c.usage+"}}\n\ndata: [DONE]\n\n")
+		}))
+		u, err := (&OpenAI{BaseURL: srv.URL}).Stream(context.Background(), Request{}, func(string) {})
+		srv.Close()
+		if err != nil || math.Abs(u.CostUSD-c.want) > 1e-12 {
+			t.Errorf("%s: cost %v, want %v (%v)", c.usage, u.CostUSD, c.want, err)
+		}
 	}
 }
 

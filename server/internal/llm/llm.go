@@ -213,6 +213,12 @@ func (o *OpenAI) Stream(ctx context.Context, req Request, onDelta func(string)) 
 				In   int      `json:"prompt_tokens"`
 				Out  int      `json:"completion_tokens"`
 				Cost *float64 `json:"cost"`
+				// With the user's own provider key cost is only OpenRouter's fee, and the
+				// provider's bill comes in the details.
+				Byok    bool `json:"is_byok"`
+				Details struct {
+					Upstream *float64 `json:"upstream_inference_cost"`
+				} `json:"cost_details"`
 			} `json:"usage"`
 			Error *struct {
 				Message string `json:"message"`
@@ -246,8 +252,12 @@ func (o *OpenAI) Stream(ctx context.Context, req Request, onDelta func(string)) 
 		}
 		if u := chunk.Usage; u != nil {
 			usage.In, usage.Out, usage.Known = u.In, u.Out, true
-			if u.Cost != nil {
+			switch {
+			case u.Cost == nil:
+			case !u.Byok:
 				usage.CostUSD = *u.Cost
+			case u.Details.Upstream != nil:
+				usage.CostUSD = *u.Cost + *u.Details.Upstream
 			}
 		}
 	}
