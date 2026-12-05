@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { fingers, openBoard, pen } from "./helpers";
 
-test("points are put on a graph by a tap and keep to its places (R-161)", async ({
+test("points are put on a graph by a tap and keep to its places (R-162)", async ({
 	page,
 }) => {
 	await openBoard(page);

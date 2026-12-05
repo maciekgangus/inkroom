@@ -1088,7 +1088,7 @@ export function BoardView({
 			if (graphTouches.size > 0)
 				controller.graphPoints([...graphTouches.values()], "touch");
 			else {
-				// A finger lifted where it pressed is a tap: it puts a point on a graph (R-161).
+				// A finger lifted where it pressed is a tap: it puts a point on a graph (R-162).
 				controller.graphRelease(lifted);
 				bump();
 			}

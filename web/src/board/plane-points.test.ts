@@ -21,7 +21,7 @@ const of = (fns: PlaneFn[], kind: string, lo = -6, hi = 6) =>
 		.filter((s) => s.kind === kind)
 		.map((s) => [+s.x.toFixed(4), +s.y.toFixed(4)]);
 
-describe("the places a point snaps to (R-161)", () => {
+describe("the places a point snaps to (R-162)", () => {
 	test("a parabola: two zeros, its vertex and the y intercept", () => {
 		const f = [fn("quad", [1, 0, -4])];
 		expect(of(f, "zero")).toEqual([
@@ -99,7 +99,7 @@ describe("the places a point snaps to (R-161)", () => {
 	});
 });
 
-describe("a point on a graph keeps its place (R-161)", () => {
+describe("a point on a graph keeps its place (R-162)", () => {
 	const quad = (c: number[]) => [fn("quad", c)];
 	const zeroPoint = (n: number): PlanePoint => {
 		const s = spotsOf(quad([1, 0, -4]), -6, 6).filter((q) => q.kind === "zero");
@@ -149,7 +149,7 @@ describe("a point on a graph keeps its place (R-161)", () => {
 	});
 });
 
-describe("snapping a press (R-161)", () => {
+describe("snapping a press (R-162)", () => {
 	const fns = [fn("quad", [1, 0, -4])];
 	const snap = (x: number, y: number, extra = {}) =>
 		snapOnGraph({ fns, x, y, reach: 0.3, lo: -6, hi: 6, step: 0.5, ...extra });
@@ -195,7 +195,7 @@ describe("snapping a press (R-161)", () => {
 	});
 });
 
-describe("how a point is written (R-161)", () => {
+describe("how a point is written (R-162)", () => {
 	test("exact values plainly, others rounded and marked", () => {
 		expect(pointText(-2, 0, false)).toBe("(−2, 0)");
 		expect(pointText(1.5, 2.25, false)).toBe("(1,5; 2,25)");

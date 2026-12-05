@@ -247,7 +247,7 @@ interface Extras {
 	plane: PlaneLook | null;
 	/** The function graphs of a coordinate plane, each as one path with its look (R-092). */
 	curves: { path: Path2D; color: string; w: number }[];
-	/** The points on those graphs (R-161), where they are now, with what is written beside them. */
+	/** The points on those graphs (R-162), where they are now, with what is written beside them. */
 	fnPoints: { text: string; color: string; x: number; y: number }[];
 	labels: { text: string; x: number; y: number }[];
 }
@@ -268,7 +268,7 @@ function curvesOf(s: Stroke, look: PlaneLook): Extras["curves"] {
 		return { path, color: f.color, w: f.w };
 	});
 }
-/** The points on a plane's graphs that are on its sheet now (R-161), in board units. */
+/** The points on a plane's graphs that are on its sheet now (R-162), in board units. */
 export function fnPointsOf(s: Stroke, look: PlaneLook): Extras["fnPoints"] {
 	if (!s.fnPoints?.length) return [];
 	const frame = planeFrame(look, s.cell ?? PLANE_CELL, s.view);
@@ -577,7 +577,7 @@ function drawNumbers(
 	ctx.textBaseline = "alphabetic";
 }
 
-/** The points of a plane (R-161): a dot in its graph's colour, a letter and the coordinates. */
+/** The points of a plane (R-162): a dot in its graph's colour, a letter and the coordinates. */
 function drawFnPoints(
 	ctx: CanvasRenderingContext2D,
 	e: Extras,

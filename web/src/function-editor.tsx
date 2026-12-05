@@ -126,7 +126,7 @@ export function FunctionEditor({
 	onPoints,
 }: {
 	fns: PlaneFn[];
-	/** The points on the graphs (R-161). */
+	/** The points on the graphs (R-162). */
 	fnPoints?: PlanePoint[];
 	/** The x axis is numbered in π. */
 	pi?: boolean;
@@ -309,7 +309,7 @@ export function FunctionEditor({
 	);
 }
 
-/** The points on the graphs (R-161): a letter to change, where each is, its coordinates on or off. */
+/** The points on the graphs (R-162): a letter to change, where each is, its coordinates on or off. */
 function PointList({
 	fns,
 	fnPoints,

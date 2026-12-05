@@ -43,7 +43,7 @@ export interface StylePatch {
 	numbering?: "numbers" | "pi" | "none";
 	/** For a coordinate plane (R-092): the whole list of its function graphs, replacing the old one. */
 	fns?: PlaneFn[];
-	/** For a coordinate plane (R-161): the whole list of the points on its graphs. */
+	/** For a coordinate plane (R-162): the whole list of the points on its graphs. */
 	fnPoints?: PlanePoint[];
 	/** For a coordinate plane (R-126): the point of the plane in the middle of its sheet. */
 	view?: PlaneView;
@@ -150,7 +150,7 @@ export function applyStyle(el: Stroke, patch: StylePatch): Stroke {
 			else if (fnPoints) out.fnPoints = fnPoints;
 		}
 		if (patch.fns !== undefined && out.fnPoints) {
-			// A point goes with the graph it was put on (R-161).
+			// A point goes with the graph it was put on (R-162).
 			const ids = new Set(out.fns?.map((f) => f.id));
 			const kept = out.fnPoints.filter(
 				(m) => ids.has(m.f) && (!m.g || ids.has(m.g)),
