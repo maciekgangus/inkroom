@@ -125,7 +125,14 @@ describe("points on a function graph (R-161)", () => {
 		drag(at(2, 0), at(1, -3));
 		expect(el().view).toBeUndefined();
 		expect(el().fnPoints).toMatchObject([{ name: "A", kind: "x", x: 1 }]);
-		expect(sent).toHaveLength(1);
+		// The others see the point move, and the last they get is where it was let go of.
+		expect(sent.at(-1)).toMatchObject({
+			t: "update",
+			stroke: { fnPoints: [{ kind: "x", x: 1 }] },
+		});
+		c.undo(); // the whole slide is one step
+		expect(el().fnPoints).toMatchObject([{ kind: "zero", x: 2 }]);
+		c.redo();
 		drag(at(1, -3), at(0.05, -4));
 		expect(el().fnPoints).toMatchObject([{ name: "A", kind: "min" }]);
 	});

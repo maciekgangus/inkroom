@@ -184,6 +184,8 @@ const HOVER_MAX_SELECTION = 50;
 const MIN_SELECTION_PX = 24;
 /** The least side a coordinate plane is scaled down to, in board units: four cells (R-084). */
 const PLANE_MIN_SCALE_SIDE = 160;
+/** How often (ms) a graph being moved goes to the others: as often as a turned 3D view (R-126). */
+const GRAPH_SEND_MS = 80;
 /** How long (ms) the wheel must rest before its zoom of a graph is recorded and sent (R-126). */
 const GRAPH_WHEEL_MS = 400;
 const SNAP_STEP = Math.PI / 12; // 15 degrees, with Shift
@@ -353,6 +355,13 @@ export class Controller {
 		draft: Stroke;
 		timer: ReturnType<typeof setTimeout>;
 	} | null = null;
+	/** What of the graph in hand has yet to go to the others, and what has gone (R-126). */
+	private graphShare: {
+		next: Stroke | null;
+		sent: boolean;
+		last: number;
+		timer: ReturnType<typeof setTimeout> | null;
+	} = { next: null, sent: false, last: Number.NEGATIVE_INFINITY, timer: null };
 	/** Called with a task when a new element has joined it by itself (R-150). */
 	onTaskJoin: ((id: string) => void) | null = null;
 	private taskCache: { version: number; list: Task[] } | null = null;
@@ -1483,7 +1492,7 @@ export class Controller {
 	/**
 	 * Moves the graph with one or two pointers on the sheet (screen px): the point of the plane
 	 * under them stays under them, and two of them spread apart zoom it. When their number changes
-	 * the gesture goes on from where the graph is. Only this window sees it until `graphRelease`.
+	 * the gesture goes on from where the graph is. The others see it move; `graphRelease` ends it.
 	 * A single press that stays put is a tap, which puts a point on a graph, and one that began on
 	 * a point slides that point instead (R-161).
 	 */
@@ -1699,19 +1708,56 @@ export class Controller {
 		this.commitGraph(w.base, w.draft);
 	}
 
-	/** Shows a moved graph here only: nothing is sent and no history is written. */
+	/** Shows a moved graph, here at once and to the others in turn; no history is written. */
 	private previewGraph(draft: Stroke): void {
 		this.board.applyRemote({ t: "update", stroke: draft });
 		this.renderer.setHighlight?.([draft]);
 		this.renderer.redraw(this.board.strokes);
+		const share = this.graphShare;
+		share.next = draft;
+		const wait = share.last + GRAPH_SEND_MS - Date.now();
+		if (wait <= 0) this.shareGraph();
+		else share.timer ??= setTimeout(() => this.shareGraph(), wait);
 	}
 
-	/** Puts the plane back as it was, then records the moved graph once: one step, one update. */
+	/** Sends the newest view of the graph in hand. */
+	private shareGraph(): void {
+		const share = this.graphShare;
+		if (share.timer) clearTimeout(share.timer);
+		share.timer = null;
+		if (!share.next) return;
+		share.sent = this.board.sendLive(share.next) || share.sent;
+		share.next = null;
+		share.last = Date.now();
+	}
+
+	/**
+	 * A change of a graph came from the server (another person's, or the echo of an older view of
+	 * ours): while this person moves that graph, theirs waits and ours is put back (true).
+	 */
+	keepGraph(el: Stroke): boolean {
+		const mine = (this.graphMove ?? this.graphWheel)?.draft;
+		if (mine?.id !== el.id) return false;
+		this.board.applyRemote({ t: "update", stroke: mine });
+		return true;
+	}
+
+	/** Puts the plane back as it was, then records the moved graph once: one undo step. */
 	private commitGraph(base: Stroke, draft: Stroke): void {
 		if (draft === base) return;
+		const share = this.graphShare;
+		if (share.timer) clearTimeout(share.timer);
+		const { sent } = share;
+		this.graphShare = {
+			next: null,
+			sent: false,
+			last: Number.NEGATIVE_INFINITY,
+			timer: null,
+		};
 		this.board.applyRemote({ t: "update", stroke: base });
 		if (JSON.stringify(draft) !== JSON.stringify(base))
-			this.board.updateMany(this.authorId, [draft]);
+			this.board.endLive(this.authorId, base, draft);
+		else if (sent) this.board.sendLive(base); // the others saw it move: put it back there
 		this.showFrame();
 		this.renderer.redraw(this.board.strokes);
 		this.onSelectionChange?.(); // the panel shows the new cell

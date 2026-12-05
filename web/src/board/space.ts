@@ -1409,7 +1409,7 @@ export function lerpCam(a: SpaceCam, b: SpaceCam, t: number): SpaceCam {
 }
 
 /** How fast a view shown glides to the one received: the time constant, in ms (ADR 0036). */
-const GLIDE_MS = 45;
+export const GLIDE_MS = 45;
 
 /**
  * One step of the view shown towards the view received from another person, `dt` ms later: twelve
@@ -1432,13 +1432,16 @@ export function sameView(a: SpaceCam, b: SpaceCam): boolean {
 }
 
 /**
- * Whether two versions of an element differ only in how a 3D sheet is looked at: such a change is
- * shown by gliding the sheet on the live layer instead of painting the board again (ADR 0036).
+ * Whether two versions of an element differ only in how it is looked into: the view of a 3D sheet
+ * (ADR 0036), or the view and cell of a coordinate plane (R-126). Such a change is shown by gliding
+ * the sheet on the live layer instead of painting the board again.
  */
 export function onlyViewChanged(
-	a: { kind?: string; cam?: unknown },
-	b: { kind?: string; cam?: unknown },
+	a: { kind?: string; cam?: unknown; view?: unknown; cell?: unknown },
+	b: { kind?: string; cam?: unknown; view?: unknown; cell?: unknown },
 ): boolean {
-	if (a.kind !== "space" || b.kind !== "space") return false;
-	return JSON.stringify({ ...a, cam: 0 }) === JSON.stringify({ ...b, cam: 0 });
+	if (a.kind !== b.kind || (a.kind !== "space" && a.kind !== "plane"))
+		return false;
+	const rest = ({ cam, view, cell, ...r }: typeof a) => JSON.stringify(r);
+	return rest(a) === rest(b);
 }
