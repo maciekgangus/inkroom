@@ -922,6 +922,40 @@ describe("a 3D sheet on the canvas (R-132)", () => {
 		vi.useRealTimers();
 		vi.unstubAllGlobals();
 	});
+
+	test("another person's graph is moved on the live layer, and on the board once still", () => {
+		stub();
+		vi.useFakeTimers();
+		const r = record();
+		const canvas = () =>
+			({
+				getContext: () => r.ctx,
+				style: {},
+				width: 100,
+				height: 100,
+			}) as unknown as HTMLCanvasElement;
+		const renderer = new CanvasRenderer(canvas(), canvas(), new Viewport());
+		const plane = {
+			...sheet,
+			id: "pl",
+			kind: "plane",
+			numbered: true,
+		} as Stroke;
+		const strokes = [plane];
+		renderer.redraw(strokes);
+		const clears = () => r.calls.filter((c) => c === "clearRect").length;
+		const at = clears();
+		const moved = { ...plane, view: [100, 0] as [number, number] };
+		strokes[0] = moved; // the board changes its list in place
+		r.texts.length = 0;
+		renderer.showGraph("pl", false);
+		expect(clears()).toBe(at + 1); // the live layer only
+		expect(r.texts).toContain("100"); // drawn there around the new middle
+		vi.advanceTimersByTime(400);
+		expect(clears()).toBe(at + 3); // still: both layers once
+		vi.useRealTimers();
+		vi.unstubAllGlobals();
+	});
 });
 
 describe("the black theme on the canvas (R-160)", () => {

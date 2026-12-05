@@ -25,12 +25,14 @@ import {
 	layerMargin,
 } from "./overdraw";
 import { PathBudget } from "./path-budget";
+import { type GraphLook, lerpLook, lookOf, sameLook } from "./plane-view";
 import { pointCount } from "./points";
 import { type Frame, HANDLE_PX, ROT_OFFSET_PX } from "./selection-frame";
 import { LABEL_PX, PLANE_CELL, type PlaneLook, partsOf } from "./shape-parts";
 import { isBlockKind, isPolygonKind, isSheetKind } from "./shapes";
 import {
 	camOf,
+	GLIDE_MS,
 	glide,
 	optionsOf,
 	type Scene,
@@ -912,6 +914,13 @@ export class CanvasRenderer implements Renderer {
 	private painted = new Map<string, SpaceCam>();
 	private spaceTimer: ReturnType<typeof setTimeout> | null = null;
 	private spaceFrameAt = 0;
+	/** Graphs another person is looking around (R-126): on the live layer like the turned sheets. */
+	private graphs = new Map<
+		string,
+		{ shown: GraphLook; smooth: boolean; last: number }
+	>();
+	/** The look each graph was last painted with on the board layer. */
+	private paintedGraphs = new Map<string, GraphLook>();
 	/**
 	 * Repaints asked for since the last frame; they are merged into one per frame. `liveFull`
 	 * says the live layer needs a full repaint (something else on it changed); a growing local
@@ -1183,7 +1192,26 @@ export class CanvasRenderer implements Renderer {
 			smooth,
 			last: Date.now(),
 		});
-		if (!was) this.spaceFrameAt = performance.now();
+		if (!was && !this.graphs.size) this.spaceFrameAt = performance.now();
+		this.schedule(false, true);
+		this.armSpaceSettle();
+	}
+
+	/**
+	 * Shows a graph whose view or cell changed (R-126) on the live layer, gliding to what the board
+	 * now holds with `smooth`; the board layer takes it once it has stood still.
+	 */
+	showGraph(id: string, smooth: boolean): void {
+		const el = this.strokes.find((s) => s.id === id);
+		if (el?.kind !== "plane") return;
+		const was = this.graphs.get(id);
+		const from = was?.shown ?? this.paintedGraphs.get(id) ?? lookOf(el);
+		if (!was && !this.spaces.size) this.spaceFrameAt = performance.now();
+		this.graphs.set(id, {
+			shown: smooth ? from : lookOf(el),
+			smooth,
+			last: Date.now(),
+		});
 		this.schedule(false, true);
 		this.armSpaceSettle();
 	}
@@ -1232,16 +1260,23 @@ export class CanvasRenderer implements Renderer {
 				this.spaces.delete(id);
 				done = true;
 			}
+			for (const [id, m] of this.graphs) {
+				const el = this.strokes.find((s) => s.id === id);
+				if (
+					now - m.last < SPACE_SETTLE_MS ||
+					(el && !sameLook(m.shown, lookOf(el)))
+				)
+					continue;
+				this.graphs.delete(id);
+				done = true;
+			}
 			if (done) this.schedule(true, true);
-			if (this.spaces.size) this.armSpaceSettle();
+			if (this.spaces.size || this.graphs.size) this.armSpaceSettle();
 		}, SPACE_SETTLE_MS + 10);
 	}
 
 	/** Draws the sheets being turned, each with what lies on it, clipped to the sheet. */
-	private paintSpaces(ctx: CanvasRenderingContext2D): void {
-		const now = performance.now();
-		const dt = Math.min(64, now - this.spaceFrameAt);
-		this.spaceFrameAt = now;
+	private paintSpaces(ctx: CanvasRenderingContext2D, dt: number): boolean {
 		let moving = false;
 		const animate = typeof requestAnimationFrame === "function";
 		for (const [id, m] of this.spaces) {
@@ -1259,39 +1294,84 @@ export class CanvasRenderer implements Renderer {
 				else moving = true;
 			} else m.shown = m.target;
 			if (this.drag?.ids.has(id)) continue; // drawn where it is dragged
-			const paper = extraPaths(el)?.paper;
-			if (!paper) continue;
-			ctx.save();
-			// Only the sheet's area is drawn again: what is beside it stays on the board layer.
-			const m0 = ctx.getTransform();
-			if (el.rot) {
-				const [cx, cy] = centerOf(el);
-				ctx.translate(cx, cy);
-				ctx.rotate(el.rot);
-				ctx.translate(-cx, -cy);
-			}
-			ctx.clip(paper);
-			ctx.setTransform(m0);
-			drawElement(
-				ctx,
-				el,
-				elementPath(el),
-				this.ink(el.color),
-				this.fill(el),
-				0,
-				m.shown,
-			);
-			// What lies on the sheet (drawn after it) goes on top again.
-			const b = strokeBounds(el);
-			const list = this.query ? this.query(b, this.strokes) : this.strokes;
-			let above = false;
-			for (const s of list) {
-				if (s.id === id) above = true;
-				else if (above && !this.drag?.ids.has(s.id)) this.drawStroke(ctx, s, b);
-			}
-			ctx.restore();
+			this.paintSheet(ctx, el, m.shown);
 		}
-		if (moving) this.schedule(false, true);
+		return moving;
+	}
+
+	/** Moves the sheets shown on the live layer a frame further and draws them. */
+	private paintMoving(ctx: CanvasRenderingContext2D): void {
+		const now = performance.now();
+		const dt = Math.min(64, now - this.spaceFrameAt);
+		this.spaceFrameAt = now;
+		const turning = this.paintSpaces(ctx, dt);
+		const looking = this.paintGraphs(ctx, dt);
+		if (turning || looking) this.schedule(false, true);
+	}
+
+	/** Draws the graphs being looked around; true while one is still on its way. */
+	private paintGraphs(ctx: CanvasRenderingContext2D, dt: number): boolean {
+		let moving = false;
+		const animate = typeof requestAnimationFrame === "function";
+		for (const [id, m] of this.graphs) {
+			const el = this.strokes.find((s) => s.id === id);
+			if (el?.kind !== "plane") {
+				this.graphs.delete(id);
+				continue;
+			}
+			const target = lookOf(el);
+			if (m.smooth && animate && !sameLook(m.shown, target)) {
+				m.shown = lerpLook(m.shown, target, 1 - Math.exp(-dt / GLIDE_MS));
+				if (sameLook(m.shown, target)) m.shown = target;
+				else moving = true;
+			} else m.shown = target;
+			if (this.drag?.ids.has(id)) continue; // drawn where it is dragged
+			this.paintSheet(
+				ctx,
+				sameLook(m.shown, target) ? el : { ...el, ...m.shown },
+			);
+		}
+		return moving;
+	}
+
+	/** Draws a sheet again, with what lies on it, clipped to the sheet. */
+	private paintSheet(
+		ctx: CanvasRenderingContext2D,
+		el: Stroke,
+		cam?: SpaceCam,
+	): void {
+		const { id } = el;
+		const paper = extraPaths(el)?.paper;
+		if (!paper) return;
+		ctx.save();
+		// Only the sheet's area is drawn again: what is beside it stays on the board layer.
+		const m0 = ctx.getTransform();
+		if (el.rot) {
+			const [cx, cy] = centerOf(el);
+			ctx.translate(cx, cy);
+			ctx.rotate(el.rot);
+			ctx.translate(-cx, -cy);
+		}
+		ctx.clip(paper);
+		ctx.setTransform(m0);
+		drawElement(
+			ctx,
+			el,
+			elementPath(el),
+			this.ink(el.color),
+			this.fill(el),
+			0,
+			cam,
+		);
+		// What lies on the sheet (drawn after it) goes on top again.
+		const b = strokeBounds(el);
+		const list = this.query ? this.query(b, this.strokes) : this.strokes;
+		let above = false;
+		for (const s of list) {
+			if (s.id === id) above = true;
+			else if (above && !this.drag?.ids.has(s.id)) this.drawStroke(ctx, s, b);
+		}
+		ctx.restore();
 	}
 
 	/** Asks for a repaint of the layers; all the asks of one frame are served together. */
@@ -1741,6 +1821,8 @@ export class CanvasRenderer implements Renderer {
 		}
 		if (s.kind === "space" && ctx === this.committed)
 			this.painted.set(s.id, camOf(s.cam));
+		if (s.kind === "plane" && ctx === this.committed)
+			this.paintedGraphs.set(s.id, lookOf(s));
 		if (this.ensurePath(s, c) === "poly") {
 			this.drawPoly(ctx, s, c.poly, this.ink(s.color));
 			return;
@@ -2066,7 +2148,7 @@ export class CanvasRenderer implements Renderer {
 		const nextOpacity = layerOpacity ? String(this.local?.opacity) : "";
 		if ((this.liveCanvas.style.opacity ?? "") !== nextOpacity)
 			this.liveCanvas.style.opacity = nextOpacity;
-		if (this.spaces.size) this.paintSpaces(ctx);
+		if (this.spaces.size || this.graphs.size) this.paintMoving(ctx);
 		// Unfinished elements keep changing, so their paths are not cached.
 		for (const s of [...this.remote, ...(this.local ? [this.local] : [])]) {
 			const drawn =
@@ -2103,6 +2185,7 @@ export class CanvasRenderer implements Renderer {
 			this.local &&
 			this.remote.length === 0 &&
 			this.spaces.size === 0 &&
+			this.graphs.size === 0 &&
 			!this.spaceOverlay &&
 			!this.drag &&
 			!this.hover &&
