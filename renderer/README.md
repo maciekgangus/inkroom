@@ -4,6 +4,11 @@ Renders a recorded lesson to an MP4 in the background: a headless Chromium opens
 page (`/b/<board>/r/<recording>?render=1`), which draws the frames with the replay engine and
 encodes them as H.264 (WebCodecs, in the page); the chunks go to ffmpeg together with the sound.
 
+The worker also **cleans the sound** of a recording before its videos (R-164, ADR 0060, `sound.mjs`):
+DeepFilterNet (`$DEEP_FILTER`, default `deep-filter`, in the image), voice filters and one loudness
+with ffmpeg. The job has `quality: "audio"` and sends back an M4A. Its test runs in the image:
+`docker run --rm -v "$PWD/renderer:/t:ro" --entrypoint node <image> --test /t/sound.test.mjs`.
+
 It runs in two ways: on one recording from the command line (below), or as the **worker** of the
 app, which takes recordings from the app's queue one at a time, renders each and sends the video to
 the store (stage 2 of ADR 0029). The container and the rendering during the recording come later.

@@ -1,6 +1,7 @@
 // Renders recorded lessons to MP4 (R-115, ADR 0029): a headless Chromium opens the app's render
 // page, which draws the frames with the replay engine and encodes them as H.264 (WebCodecs); the
-// chunks go to ffmpeg together with the lesson's sound.
+// chunks go to ffmpeg together with the lesson's sound. The worker also cleans that sound (R-164,
+// sound.mjs) before the videos are made, so they carry the clean one.
 //
 // One recording, by hand:
 //   node render.mjs --base http://localhost:8099 --board <id> --rec <id> --out out.mp4
@@ -19,6 +20,7 @@ import https from "node:https";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { chromium } from "playwright";
+import { cleanSound } from "./sound.mjs";
 
 const arg = (name, fallback) => {
 	const i = process.argv.indexOf(`--${name}`);
@@ -138,13 +140,25 @@ const settings = (job = {}) => {
 
 // --- the worker ---------------------------------------------------------------------------------
 
+/** Cleans the sound of one recording (R-164) into `out`, an M4A file. */
+async function cleanRecording({ base, board, rec, out, tmp, onProgress }) {
+	const res = await fetch(`${base}/api/boards/${board}/recordings/${rec}/play`);
+	if (!res.ok) throw new Error(`the player index: ${res.status}`);
+	const index = await res.json();
+	const audioRes = await fetch(new URL(index.audio, base));
+	if (!audioRes.ok) throw new Error(`the sound: ${audioRes.status}`);
+	writeFileSync(path.join(tmp, "audio"), Buffer.from(await audioRes.arrayBuffer()));
+	await cleanSound({ dir: tmp, input: "audio", output: "clean.m4a", log, onProgress });
+	copyFileSync(path.join(tmp, "clean.m4a"), out);
+}
+
 /** PUTs a file as it is, with its length (S3 takes no chunked uploads); returns the status. */
-function putFile(url, file, headers) {
+function putFile(url, file, type, headers) {
 	return new Promise((resolve, reject) => {
 		const u = new URL(url);
 		const req = (u.protocol === "https:" ? https : http).request(
 			u,
-			{ method: "PUT", headers: { ...headers, "Content-Type": "video/mp4", "Content-Length": statSync(file).size } },
+			{ method: "PUT", headers: { ...headers, "Content-Type": type, "Content-Length": statSync(file).size } },
 			(res) => {
 				res.resume();
 				res.on("end", () => resolve(res.statusCode));
@@ -188,27 +202,27 @@ async function worker() {
 		const ref = `${String(job.rec).slice(0, 8)}${job.quality ? ` (${job.quality})` : ""}`;
 		const tmp = mkdtempSync(path.join(process.env.RENDER_TMP ?? tmpdir(), "render-"));
 		try {
-			const set = settings(job);
-			log(`rendering ${ref} at ${set.width}x${set.height}, ${set.bitrate} b/s`);
+			const sound = job.quality === "audio";
+			const file = path.join(tmp, sound ? "sound.m4a" : "video.mp4");
 			let last = 0;
-			await renderRecording({
-				...set,
-				base,
-				board: job.board,
-				rec: job.rec,
-				out: path.join(tmp, "video.mp4"),
-				tmp,
-				onProgress: (percent) => {
-					if (Date.now() - last < 5000) return;
-					last = Date.now();
-					api("POST", `${where}/progress${q}`, { percent }).catch(() => {});
-				},
-			});
-			const file = path.join(tmp, "video.mp4");
+			const onProgress = (percent) => {
+				if (Date.now() - last < 5000) return;
+				last = Date.now();
+				api("POST", `${where}/progress${q}`, { percent }).catch(() => {});
+			};
+			const what = { base, board: job.board, rec: job.rec, out: file, tmp, onProgress };
+			if (sound) {
+				log(`cleaning the sound of ${ref}`);
+				await cleanRecording(what);
+			} else {
+				const set = settings(job);
+				log(`rendering ${ref} at ${set.width}x${set.height}, ${set.bitrate} b/s`);
+				await renderRecording({ ...set, ...what });
+			}
 			const upload = new URL(job.upload, jobs);
 			// Our token goes only to our own port; a signed address of the bucket takes nothing else.
-			const status = await putFile(upload, file, upload.origin === new URL(jobs).origin ? auth : {});
-			if (status < 200 || status >= 300) throw new Error(`the store refused the video: ${status}`);
+			const status = await putFile(upload, file, sound ? "audio/mp4" : "video/mp4", upload.origin === new URL(jobs).origin ? auth : {});
+			if (status < 200 || status >= 300) throw new Error(`the store refused the file: ${status}`);
 			const done = await api("POST", `${where}/done${q}`, { bytes: statSync(file).size });
 			if (!done.ok) log(`done: ${done.status} (the recording is gone?)`);
 			else log(`${ref} is ready`);
