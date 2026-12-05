@@ -23,4 +23,6 @@ R-158: litery, punkty, odcinki (potem kąty) na zwykłych figurach, jak konstruk
 - Serwer bez zmian.
 - Zmiana rodzaju figury lub liczby wierzchołków może unieważnić odwołania: takie wpisy się nie rysują.
 - Punkt we wnętrzu trzyma się ułamków ramki, więc po przesunięciu wierzchołka, które zmienia ramkę, może się przesunąć.
-- Kąty i gotowe konstrukcje (etap 2) to nowe rodzaje wpisów w tym samym polu.
+- Etap 2 dodał w tym samym polu wpisy `ang` (kąt na trzech odwołaniach) i kreski na odcinkach (`ticks`), a w odwołaniach miejsca wyliczane: spodek wysokości, koniec dwusiecznej i symetralnej, drugi koniec średnicy, końce stycznej i przecięcie dwóch linii (`board/fig-cons.ts`). Usunięcie wpisu zabiera wszystko, co na nim wisi.
+- Miary są lokalne i niezapisywane; jednostką długości jest kratka tła (40 jednostek tablicy).
+- Starszy klient odrzuca nieznane wpisy: po jego zmianie na figurze z elementami etapu 2 mogą zniknąć.

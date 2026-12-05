@@ -118,4 +118,67 @@ describe("the mode of points and segments on a figure (R-158)", () => {
 		expect(mode.enterAt(700, 700)).toBe(false);
 		expect(mode.enterAt(200, 200)).toBe(true);
 	});
+
+	test("Kąt: three places make an angle, one step to undo", () => {
+		mode.setTool("angle");
+		tap([340, 280]);
+		expect(mode.hint).toContain("2/3");
+		tap([100, 280]);
+		tap([340, 100]);
+		expect(layout().angles).toHaveLength(1);
+		expect(mode.selected?.kind).toBe("ang");
+		board.undo("me");
+		expect(layout().angles).toHaveLength(0);
+	});
+
+	test("Kąt: two sides give the angle between them, which takes two arcs", () => {
+		mode.setTool("angle");
+		tap([200, 280]);
+		tap([100, 190]);
+		expect(layout().angles[0].right).toBe(true);
+		mode.toggleDouble();
+		expect(layout().angles[0].double).toBe(true);
+	});
+
+	test("Kreski mark a side", () => {
+		mode.setTool("tick");
+		tap([200, 280]);
+		tap([200, 280]);
+		expect(layout().segments[0].ticks).toBe(2);
+	});
+
+	test("a ready construction asks for its places and says what is wrong", () => {
+		mode.setTool("alt");
+		expect(mode.hint).toContain("wierzchołka");
+		tap([100, 280]);
+		tap([200, 280]);
+		expect(mode.hint).toContain("leży na tym boku");
+		tap([340, 190]);
+		expect(layout().segments).toHaveLength(1);
+		expect(layout().angles[0].right).toBe(true);
+	});
+
+	test("the measures are a private look: nothing is stored", () => {
+		const before = board.get("s");
+		expect(mode.measures).toBe(false);
+		mode.toggleMeasures();
+		expect(mode.measures).toBe(true);
+		expect(board.get("s")).toBe(before);
+	});
+
+	test("Przesuń does not move a point a construction worked out", () => {
+		mode.setTool("med");
+		tap([100, 100]);
+		tap([220, 280]);
+		mode.setTool("diag");
+		tap([100, 280]);
+		tap([340, 100]);
+		mode.setTool("draw");
+		// Where the median and the diagonal cross.
+		tap([180, 227]);
+		const crossed = layout().points.at(-1)?.pos;
+		mode.setTool("move");
+		drag([180, 227], [300, 280]);
+		expect(layout().points.at(-1)?.pos).toEqual(crossed);
+	});
 });

@@ -5,6 +5,19 @@
  */
 import type { Board, Stroke } from "./board";
 import {
+	angleFromLines,
+	angleFromPlaces,
+	CONSTRUCTIONS,
+	type ConName,
+	construct,
+	type Done,
+	type Line,
+	lineAt,
+	measuresOf,
+	tickAt,
+	toolsFor,
+} from "./fig-cons";
+import {
 	addSegment,
 	figureOf,
 	labelVertices,
@@ -41,6 +54,8 @@ export interface FigureHost {
 	accent(): string;
 }
 
+export type FigureTool = "draw" | "move" | "angle" | "tick" | ConName;
+
 export const MARK_COLORS = [
 	"#d6455d",
 	"#1f9d6b",
@@ -67,7 +82,14 @@ interface Gesture {
 export class FigureMode {
 	/** The figure being drawn on, or null outside the mode. */
 	id: string | null = null;
-	tool: "draw" | "move" = "draw";
+	tool: FigureTool = "draw";
+	/** Lengths and angles shown on the figure, to this person only. */
+	measures = false;
+	/** What was touched so far for an angle or a construction. */
+	private places: Target[] = [];
+	private lines: Line[] = [];
+	private ats: Vec[] = [];
+	private wrong = "";
 	color = MARK_COLORS[0];
 	fingerDraws = false;
 	private selectedId: string | null = null;
@@ -109,6 +131,8 @@ export class FigureMode {
 		if (!el || !figureOf(el)) return false;
 		this.id = id;
 		this.tool = "draw";
+		this.measures = false;
+		this.forget();
 		this.selectedId = null;
 		this.gesture = null;
 		this.hover = null;
@@ -137,10 +161,51 @@ export class FigureMode {
 		this.host.changed();
 	}
 
-	setTool(tool: "draw" | "move"): void {
+	setTool(tool: FigureTool): void {
 		this.tool = tool;
 		this.gesture = null;
+		this.forget();
+		if (tool !== "draw" && tool !== "move") this.selectedId = null;
 		this.refresh();
+	}
+
+	toggleMeasures(): void {
+		this.measures = !this.measures;
+		this.refresh();
+	}
+
+	private forget(): void {
+		this.places = [];
+		this.lines = [];
+		this.ats = [];
+		this.wrong = "";
+	}
+
+	/** The ready constructions the figure offers. */
+	get tools(): ConName[] {
+		const el = this.element();
+		return el ? toolsFor(el) : [];
+	}
+
+	/** A line of what to do with the tool in hand. */
+	get hint(): string {
+		if (this.wrong) return this.wrong;
+		switch (this.tool) {
+			case "draw":
+				return "Dotknij, aby postawić punkt. Przeciągnij, aby połączyć.";
+			case "move":
+				return "Przeciągnij punkt, aby go przesunąć";
+			case "angle":
+				return this.lines.length
+					? "Kąt: dotknij drugiego boku lub odcinka"
+					: `Kąt: dotknij ramienia, wierzchołka i drugiego ramienia (${this.places.length + 1}/3) albo dwóch boków`;
+			case "tick":
+				return "Dotknij boku lub odcinka: jedna, dwie, trzy kreski";
+			default: {
+				const c = CONSTRUCTIONS[this.tool];
+				return `${c.label}: ${c.picks[this.ats.length]?.[1] ?? ""}`;
+			}
+		}
 	}
 
 	private refresh(): void {
@@ -229,8 +294,16 @@ export class FigureMode {
 		if (point) {
 			const others = marksOf(el).filter((m) => m.id !== point);
 			const to = snapAt({ ...el, marks: others }, p, r);
-			// A moved point stays a point: it does not turn into a letter of a corner.
-			if (to && !("v" in to.on) && !("o" in to.on)) g.to = to;
+			// A moved point stays a point on a side, an arc or inside; one that holds a diameter
+			// or a tangent stays on the arc.
+			const arc = this.holdsArc(el, point);
+			if (
+				to &&
+				("e" in to.on || (!arc && "in" in to.on)) &&
+				(!arc ||
+					figureOf(el)?.edges[(to.on as { e: number }).e]?.straight === false)
+			)
+				g.to = to;
 		} else g.to = snapAt(el, p, r);
 		this.hover = g.to;
 		this.host.overlay((ctx) => this.paint(ctx));
@@ -241,7 +314,67 @@ export class FigureMode {
 	private movable(el: Stroke, g: Gesture): string | null {
 		if (this.tool !== "move") return null;
 		const m = marksOf(el).find((x) => x.id === g.hit);
-		return m?.kind === "pt" && !("v" in m.on) && !("o" in m.on) ? m.id : null;
+		return m?.kind === "pt" && ("e" in m.on || "in" in m.on) ? m.id : null;
+	}
+
+	/** Whether other places are worked out from this one as from a place of an arc. */
+	private holdsArc(el: Stroke, id: string): boolean {
+		return marksOf(el).some(
+			(m) =>
+				m.kind === "pt" &&
+				(("opp" in m.on && m.on.opp === id) ||
+					("tan" in m.on && m.on.tan[0] === id)),
+		);
+	}
+
+	/** A tap with the tool of angles, of equal marks or of a ready construction. */
+	private picked(el: Stroke, e: FigureInput): void {
+		const { p, r } = this.at(e);
+		this.wrong = "";
+		if (this.tool === "tick") this.finish(tickAt(el, p, r, this.newId));
+		else if (this.tool === "angle") this.pickAngle(el, p, r);
+		else if (this.tool !== "draw" && this.tool !== "move") {
+			const ats = [...this.ats, p];
+			const built = construct(el, this.tool, ats, r, this.newId, this.color);
+			if ("error" in built) this.wrong = built.error;
+			else if ("more" in built) this.ats = ats;
+			else this.finish(built);
+		}
+	}
+
+	/** Three places, or two sides or segments with a shared end. */
+	private pickAngle(el: Stroke, p: Vec, r: number): void {
+		const t = snapAt(el, p, r);
+		const point = t && (t.ref !== undefined || "x" in t.on);
+		const line = point ? null : lineAt(el, p, r);
+		if (line && !this.places.length) {
+			const first = this.lines[0];
+			if (!first) {
+				this.lines = [line];
+				return;
+			}
+			const done = angleFromLines(el, first, line, this.newId, this.color);
+			if (done) this.finish(done);
+			else this.wrong = "Te linie nie mają wspólnego końca: dotknij innej";
+			return;
+		}
+		if (!t) return;
+		this.lines = [];
+		this.places = [...this.places, t];
+		if (this.places.length < 3) return;
+		const done = angleFromPlaces(el, this.places, this.newId, this.color);
+		if (done) this.finish(done);
+		else {
+			this.places = [];
+			this.wrong = "Taki kąt już jest albo punkty się pokrywają";
+		}
+	}
+
+	private finish(done: Done | null): void {
+		this.forget();
+		if (!done) return;
+		this.selectedId = done.id || null;
+		this.commit(done.marks);
 	}
 
 	up(e: FigureInput): boolean {
@@ -250,7 +383,8 @@ export class FigureMode {
 		if (!g || !el || e.pointerId !== g.pointerId) return false;
 		this.gesture = null;
 		if (g.type === "touch") this.hover = null;
-		if (!g.moved) this.tapped(el, g);
+		if (this.tool !== "draw" && this.tool !== "move") this.picked(el, e);
+		else if (!g.moved) this.tapped(el, g);
 		else if (this.tool === "move") {
 			const point = this.movable(el, g);
 			const to = g.to;
@@ -338,6 +472,10 @@ export class FigureMode {
 		this.change((m) => ({ ...m, color }));
 	}
 
+	toggleDouble(): void {
+		this.change((m) => (m.kind === "ang" ? { ...m, double: !m.double } : m));
+	}
+
 	toggleDash(): void {
 		this.change((m) => (m.kind === "seg" ? { ...m, dashed: !m.dashed } : m));
 	}
@@ -407,11 +545,18 @@ export class FigureMode {
 			ring(q.pos, 4.5, 2);
 		}
 		ctx.fillStyle = accent;
-		const { points, segments } = layoutOf(el);
+		const { points, segments, angles } = layoutOf(el);
 		const sel = this.selectedId;
 		ctx.globalAlpha = 0.25;
 		for (const s of segments) if (s.id === sel) line(s.a, s.b, 10 * unit);
 		for (const q of points) if (q.id === sel) disc(q.pos, 12);
+		for (const a of angles)
+			if (a.id === sel) {
+				ctx.beginPath();
+				ctx.arc(a.at[0], a.at[1], a.r, a.from, a.from + a.sweep, a.sweep < 0);
+				ctx.lineWidth = 10 * unit;
+				ctx.stroke();
+			}
 		ctx.globalAlpha = 1;
 		const g = this.gesture;
 		if (g?.moved && g.to && g.from && this.tool === "draw") {
@@ -419,10 +564,33 @@ export class FigureMode {
 			line(g.from.pos, g.to.pos, Math.max(2, el.size * 0.75));
 			ctx.strokeStyle = accent;
 		}
-		const h = this.hover;
+		// What was touched so far for an angle or a construction.
+		for (const t of this.places) ring(t.pos, 9, 2.5);
+		for (const at of this.ats) ring(at, 9, 2.5);
+		for (const l of this.lines) {
+			const probe = layoutOf({
+				...el,
+				marks: [...marksOf(el), { id: "picked", kind: "seg", ...l }],
+			});
+			const s = probe.segments.at(-1);
+			if (s) {
+				ctx.globalAlpha = 0.35;
+				line(s.a, s.b, 8 * unit);
+				ctx.globalAlpha = 1;
+			}
+		}
+		if (this.measures) {
+			ctx.font = `600 ${14 * unit}px sans-serif`;
+			ctx.textAlign = "center";
+			ctx.textBaseline = "middle";
+			ctx.fillStyle = accent;
+			for (const m of measuresOf(el)) ctx.fillText(m.text, m.pos[0], m.pos[1]);
+		}
+		// Equal marks go to the middle of a line: a ring where it is aimed at would hide them.
+		const h = this.tool === "tick" ? null : this.hover;
 		if (h) {
 			ring(h.pos, 7, 2);
-			if (h.ratio) {
+			if (h.ratio && (this.tool === "draw" || this.tool === "move")) {
 				ctx.font = `${13 * unit}px sans-serif`;
 				ctx.textAlign = "left";
 				ctx.textBaseline = "bottom";

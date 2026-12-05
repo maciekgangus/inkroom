@@ -20,6 +20,10 @@ const ICONS = {
 	/** The tools that draw on a solid (R-133): a segment between two points. */
 	"con-seg":
 		"M7.2 16.8 16.8 7.2M4 18.5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0ZM17 5.5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0Z",
+	/** The strokes that mark equal lengths across a segment. */
+	"con-tick": "M3 12h18M10 7.5v9M14 7.5v9",
+	/** The ready constructions: the altitude of a triangle with its right angle. */
+	"con-build": "M3 19h18L9 5ZM9 5v14M9 15.5h3.5V19",
 	/** Grabbing a point and moving it. */
 	"con-move":
 		"M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3",

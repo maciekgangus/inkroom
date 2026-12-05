@@ -9,9 +9,9 @@
 .space-strip .figure-tile {
 	flex-direction: column;
 	gap: 3px;
-	min-width: 64px;
+	min-width: 56px;
 	height: 54px;
-	padding: 0 8px;
+	padding: 0 4px;
 	font-size: 12px;
 	line-height: 1;
 }
@@ -19,7 +19,7 @@
 	width: 22px;
 	height: 22px;
 }
-.space-strip .figure-strip-selected {
+.space-strip .figure-strip-row {
 	align-self: stretch;
 	gap: 4px;
 	padding-top: 6px;
@@ -46,6 +46,14 @@
 @media (pointer: coarse) {
 	.figure-strip input {
 		height: 44px;
+	}
+}
+/* A tablet held upright or a phone: the bar reaches the buttons of the others' view at the top
+   right, which step down under it meanwhile. */
+@media (max-width: 1000px) {
+	body:has(.figure-strip) .follow-bar {
+		top: auto;
+		bottom: 45%;
 	}
 }
 /* A phone: under its toolbar, which is at the top too, and without the rules that would dangle

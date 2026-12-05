@@ -84,3 +84,44 @@ test("the menu of a figure offers the mode, round figures too (R-158)", async ({
 	await fingers(page, [[150, 700]], [[150, 700]]);
 	await expect(strip(page)).toHaveCount(0);
 });
+
+test("angles, ready constructions, equal marks and a look at the measures (R-158)", async ({
+	page,
+	context,
+}) => {
+	await openBoard(page);
+	await rectangle(page);
+	const other = await context.newPage();
+	await other.goto(page.url());
+	await expect.poll(() => ink(other)).toBeGreaterThan(0);
+	await page.mouse.dblclick(400, 420);
+	const tap = (x: number, y: number) => pen(page, [x, y], [x, y]);
+	await page.getByRole("button", { name: "Litery" }).tap();
+	// The altitude from A onto the diagonal's other side is a side already: the bisector at A.
+	await page.getByRole("button", { name: "Konstrukcje" }).tap();
+	await page.getByRole("button", { name: "Dwusieczna" }).tap();
+	const before = await ink(other);
+	await tap(260, 520);
+	await expect.poll(() => ink(other)).toBeGreaterThan(before);
+	// The angle at B between its two sides.
+	await page.getByRole("button", { name: "Kąt", exact: true }).tap();
+	await tap(410, 520);
+	await tap(560, 420);
+	await expect(page.getByLabel("Opis kąta")).toBeVisible();
+	await page.getByRole("button", { name: "Kreski" }).tap();
+	await tap(560, 420);
+	await tap(260, 420);
+	await page.getByRole("button", { name: "Kąt", exact: true }).tap();
+	await tap(560, 320);
+	await tap(260, 520);
+	await tap(560, 520);
+	await page.getByRole("button", { name: "β" }).tap();
+	await expect(page.getByLabel("Opis kąta")).toHaveValue("β");
+	const stored = await ink(other);
+	await page.getByRole("button", { name: "Miary" }).tap();
+	await page.screenshot({
+		path: `test-results/figure-angles-${test.info().project.name}.png`,
+	});
+	// The measures are not the other person's.
+	expect(await ink(other)).toBe(stored);
+});

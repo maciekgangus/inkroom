@@ -1935,6 +1935,11 @@ export function BoardView({
 					<FigureStrip
 						tool={f.tool}
 						color={f.color}
+						tools={f.tools}
+						hint={f.hint}
+						measures={f.measures}
+						onMeasures={() => f.toggleMeasures()}
+						onDouble={() => f.toggleDouble()}
 						selected={f.selected}
 						finger={
 							hasFinePointer()

@@ -1,4 +1,5 @@
 import type { Stroke } from "./board";
+import { layoutOf } from "./fig-marks";
 import { fontSizeOf, textBox } from "./text";
 import { centerOf, pointsBox, rotatePoint } from "./transform";
 import type { Rect } from "./viewport";
@@ -17,7 +18,7 @@ export function strokeBounds(stroke: Stroke): Rect {
 		maxX: plain.maxX + room,
 		maxY: plain.maxY + room,
 	};
-	if (!stroke.rot) return r;
+	if (!stroke.rot) return withMarks(stroke, r);
 	const c = centerOf(stroke);
 	const corners = [
 		[r.minX, r.minY],
@@ -27,12 +28,33 @@ export function strokeBounds(stroke: Stroke): Rect {
 	].map((p) => rotatePoint(p as [number, number], c, stroke.rot as number));
 	const xs = corners.map((p) => p[0]);
 	const ys = corners.map((p) => p[1]);
-	return {
+	return withMarks(stroke, {
 		minX: Math.min(...xs),
 		minY: Math.min(...ys),
 		maxX: Math.max(...xs),
 		maxY: Math.max(...ys),
-	};
+	});
+}
+
+/** The box widened to the places of a figure's marks that lie far outside it (a foot, R-158). */
+function withMarks(stroke: Stroke, r: Rect): Rect {
+	if (!stroke.marks?.length) return r;
+	const out = { ...r };
+	// A point inside the box adds nothing; one outside it brings room for its letter.
+	for (const { pos } of layoutOf(stroke).points) {
+		const [x, y] = pos;
+		const inside =
+			x >= r.minX + MARKS_ROOM / 2 &&
+			x <= r.maxX - MARKS_ROOM / 2 &&
+			y >= r.minY + MARKS_ROOM / 2 &&
+			y <= r.maxY - MARKS_ROOM / 2;
+		if (inside) continue;
+		out.minX = Math.min(out.minX, x - MARKS_ROOM / 2);
+		out.minY = Math.min(out.minY, y - MARKS_ROOM / 2);
+		out.maxX = Math.max(out.maxX, x + MARKS_ROOM / 2);
+		out.maxY = Math.max(out.maxY, y + MARKS_ROOM / 2);
+	}
+	return out;
 }
 
 /** Box around an element before rotation, including its line width. */

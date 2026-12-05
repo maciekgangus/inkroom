@@ -715,7 +715,7 @@ function drawMarks(
 	color: string,
 ): void {
 	if (!s.marks?.length) return;
-	const { points, segments } = marksLayout(s);
+	const { points, segments, angles, extensions } = marksLayout(s);
 	const width = Math.max(1.5, s.size * 0.75);
 	ctx.save();
 	if (s.opacity !== undefined) ctx.globalAlpha = s.opacity;
@@ -724,13 +724,54 @@ function drawMarks(
 	ctx.font = textFont(MARK_PX);
 	ctx.textAlign = "center";
 	ctx.textBaseline = "middle";
+	const stroke = (a: [number, number], b: [number, number]) => {
+		ctx.beginPath();
+		ctx.moveTo(a[0], a[1]);
+		ctx.lineTo(b[0], b[1]);
+		ctx.stroke();
+	};
+	ctx.strokeStyle = color;
+	ctx.setLineDash([width * 3, width * 2.5]);
+	for (const [a, b] of extensions) stroke(a, b);
+	for (const g of angles) {
+		ctx.strokeStyle = ctx.fillStyle = g.color ?? color;
+		ctx.setLineDash([]);
+		const [x, y] = g.at;
+		const end = g.from + g.sweep;
+		if (g.right) {
+			// The sign of a right angle: a small square in it.
+			const k = g.r * 0.7;
+			const at = (u: number, v: number): [number, number] => [
+				x + k * (u * Math.cos(g.from) + v * Math.cos(end)),
+				y + k * (u * Math.sin(g.from) + v * Math.sin(end)),
+			];
+			stroke(at(1, 0), at(1, 1));
+			stroke(at(1, 1), at(0, 1));
+		} else
+			for (const r of g.double ? [g.r - 3, g.r + 2] : [g.r]) {
+				ctx.beginPath();
+				ctx.arc(x, y, r, g.from, end, g.sweep < 0);
+				ctx.stroke();
+			}
+		if (g.name) ctx.fillText(g.name, g.labelAt[0], g.labelAt[1]);
+	}
 	for (const g of segments) {
 		ctx.strokeStyle = g.color ?? color;
 		ctx.setLineDash(g.dashed ? [width * 3, width * 2.5] : []);
-		ctx.beginPath();
-		ctx.moveTo(g.a[0], g.a[1]);
-		ctx.lineTo(g.b[0], g.b[1]);
-		ctx.stroke();
+		stroke(g.a, g.b);
+		if (g.ticks) {
+			// Short strokes across the middle: lengths marked alike are equal.
+			ctx.setLineDash([]);
+			const len = Math.hypot(g.b[0] - g.a[0], g.b[1] - g.a[1]) || 1;
+			const ux = (g.b[0] - g.a[0]) / len;
+			const uy = (g.b[1] - g.a[1]) / len;
+			for (let i = 0; i < g.ticks; i++) {
+				const d = (i - (g.ticks - 1) / 2) * 6;
+				const x = (g.a[0] + g.b[0]) / 2 + ux * d;
+				const y = (g.a[1] + g.b[1]) / 2 + uy * d;
+				stroke([x - uy * 7, y + ux * 7], [x + uy * 7, y - ux * 7]);
+			}
+		}
 		if (g.label) {
 			ctx.fillStyle = g.color ?? color;
 			ctx.fillText(g.label, g.labelAt[0], g.labelAt[1]);
