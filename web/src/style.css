@@ -1399,6 +1399,11 @@ input::placeholder {
 .board-menu-open {
 	z-index: 12;
 }
+/* The controls are a layer of their own, as high as the buttons in the foot of a tile (the names
+   of owners): while the menu is open they go above, or those names would show through it. */
+.board-menu-open .board-controls {
+	z-index: 3;
+}
 /* Who is on the board right now (R-161). */
 .board:has(.presence.open),
 .board:has(.presence:hover) {
