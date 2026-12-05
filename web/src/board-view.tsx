@@ -49,6 +49,7 @@ import { BoardMenuButton, boardMenuItems, type MenuAt } from "./board-menu";
 import { BoardOwnersDialog } from "./board-owners-dialog";
 import { BoardTitle } from "./board-title";
 import { BrandLink } from "./brand-link";
+import { CalculatorEntry } from "./calculator/calculator-entry";
 import { captureRegion, captureSelection } from "./chat/capture";
 import { ChatEntry, chatBus } from "./chat/chat-entry";
 import { ContextMenu, type MenuItem } from "./context-menu";
@@ -341,6 +342,7 @@ export function BoardView({
 			// private mode: the choice is just not remembered
 		}
 	};
+	const [calcOpen, setCalcOpen] = useState(false);
 	/**
 	 * Adds a picked, pasted or dropped image to the board, centred on `at` or in the view (set up
 	 * by the effect below).
@@ -2393,7 +2395,8 @@ export function BoardView({
 					))}
 				</div>
 			)}
-			{mapOpen && mapReady && ctl.current && (
+			{/* The calculator opens over the map's corner, so the map steps aside (R-159). */}
+			{mapOpen && !calcOpen && mapReady && ctl.current && (
 				<Minimap
 					strokes={boardRef.current?.strokes ?? []}
 					version={`${boardRef.current?.version}|${theme}`}
@@ -2403,9 +2406,16 @@ export function BoardView({
 					onNavigate={() => viewChanged.current()}
 				/>
 			)}
+			<CalculatorEntry open={calcOpen} onClose={() => setCalcOpen(false)} />
 			<ZoomControls
-				mapOpen={mapOpen}
-				onToggleMap={() => setMapOpen(!mapOpen)}
+				mapOpen={mapOpen && !calcOpen}
+				onToggleMap={() => {
+					// Under the calculator the map is not seen: asking for it closes the calculator.
+					setMapOpen(calcOpen || !mapOpen);
+					setCalcOpen(false);
+				}}
+				calcOpen={calcOpen}
+				onToggleCalc={() => setCalcOpen(!calcOpen)}
 				onFit={() => {
 					const all = contentBounds(boardRef.current?.strokes ?? []);
 					if (!all) return;
