@@ -7,6 +7,7 @@ const ANGLE_STEP = Math.PI / 12;
  * The end point of a shape being dragged from `start`, with the drawing aids of R-024 applied
  * when Shift is held: a line snaps to 15 degree steps (length kept), a rectangle becomes a
  * square and an ellipse a circle (side = the larger of the two distances, direction kept).
+ * `aspect` (height per width) is for the shapes whose true proportions are not square.
  * Without Shift the end is returned as it is.
  */
 export function constrainEnd(
@@ -14,6 +15,7 @@ export function constrainEnd(
 	start: Vec,
 	end: Vec,
 	shift: boolean,
+	aspect = 1,
 ): Vec {
 	if (!shift) return end;
 	const dx = end[0] - start[0];
@@ -27,9 +29,10 @@ export function constrainEnd(
 			start[1] + length * Math.sin(angle),
 		];
 	}
-	const side = Math.max(Math.abs(dx), Math.abs(dy));
+	const width = Math.max(Math.abs(dx), Math.abs(dy) / aspect);
+	const height = width * aspect;
 	return [
-		start[0] + (dx < 0 ? -side : side),
-		start[1] + (dy < 0 ? -side : side),
+		start[0] + (dx < 0 ? -width : width),
+		start[1] + (dy < 0 ? -height : height),
 	];
 }

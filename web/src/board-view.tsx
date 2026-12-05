@@ -1731,7 +1731,7 @@ export function BoardView({
 			? []
 			: ctl.current?.busy || Date.now() < viewMovingUntil.current
 				? []
-				: (ctl.current?.selection ?? []);
+				: (ctl.current?.styled ?? []); // not the writing taken along (R-163)
 	const panelAnchor =
 		typing || editingText
 			? (editorRect ?? draftBox)
@@ -2014,6 +2014,11 @@ export function BoardView({
 					onRelease={() => ctl.current?.leaveTask()}
 					onPrompt={(on) => ctl.current?.setPrompt(on)}
 					onCard={(card) => ctl.current?.setCard(card)}
+					onOnlyObject={
+						ctl.current.hasAnnotations
+							? () => ctl.current?.onlyObject()
+							: undefined
+					}
 				/>
 			)}
 			<img
@@ -2076,7 +2081,12 @@ export function BoardView({
 						colors={colors}
 						onSelect={
 							owner || account
-								? (peer, at) => setPeerMenu({ peer, x: at.x, y: at.y })
+								? (peer, at) =>
+										setPeerMenu((open) =>
+											open?.peer.id === peer.id
+												? null
+												: { peer, x: at.x, y: at.y },
+										)
 								: undefined
 						}
 						onFollow={(peer) => act((f) => f.toggle(peer.id))}
@@ -2134,7 +2144,9 @@ export function BoardView({
 						canDelete={owner}
 						onRecording={(on) => syncRef.current?.setRecording(on)}
 					/>
-					<BoardMenuButton onOpen={setBoardMenu} />
+					<BoardMenuButton
+						onOpen={(at) => setBoardMenu((open) => (open ? null : at))}
+					/>
 				</div>
 				<FollowBar
 					following={peerName(followRef.current?.following)}
@@ -2302,6 +2314,7 @@ export function BoardView({
 							}
 							actions={actions}
 							onClose={() => setPeerMenu(null)}
+							trigger="button.participant"
 						/>
 					);
 				})()}
@@ -2326,6 +2339,7 @@ export function BoardView({
 							: undefined,
 					)}
 					onClose={() => setBoardMenu(null)}
+					trigger=".board-menu"
 				/>
 			)}
 			{ownersOpen && owner && account && (

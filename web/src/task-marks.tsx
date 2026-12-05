@@ -183,6 +183,8 @@ interface BarProps {
 	onRelease: () => void;
 	onPrompt: (on: boolean) => void;
 	onCard: (card: CardLook | null) => void;
+	/** Given when the selection took writing along: lets go of it (R-163). */
+	onOnlyObject?: () => void;
 }
 
 /** What can be done with the tasks of the selection, at the bottom of the screen (R-150). */
@@ -193,6 +195,7 @@ export function TaskBar({
 	onRelease,
 	onPrompt,
 	onCard,
+	onOnlyObject,
 }: BarProps) {
 	const { create, addTo, release, prompt, card } = actions;
 	const [choosing, setChoosing] = useState(false);
@@ -200,9 +203,14 @@ export function TaskBar({
 	useEffect(() => {
 		if (!whole) setChoosing(false);
 	}, [whole]);
-	if (!create && !addTo && !release) return null;
+	if (!create && !addTo && !release && !onOnlyObject) return null;
 	return (
-		<div class="task-bar" role="toolbar" aria-label="Zadanie">
+		<div class="task-bar" role="toolbar" aria-label="Zaznaczenie">
+			{onOnlyObject && (
+				<button type="button" onClick={onOnlyObject}>
+					Tylko obiekt
+				</button>
+			)}
 			{create && (
 				<button type="button" onClick={onCreate}>
 					Nowe zadanie
