@@ -1048,6 +1048,40 @@ describe("SyncClient", () => {
 			]);
 		});
 
+		/** Time passing with a server that keeps answering, so the connection stays up. */
+		const pass = (seconds: number) => {
+			for (let i = 0; i < seconds; i++) {
+				clock += 1000;
+				sock().receive({ t: "pong" });
+				vi.advanceTimersByTime(1000);
+			}
+		};
+
+		test("a cursor at rest is sent again, so the others do not drop it", () => {
+			connectAndJoin();
+			client.cursorMove(7, 8);
+			flush();
+			pass(30);
+			const sent = cursorsSent();
+			expect(sent.length).toBeGreaterThanOrEqual(4); // well within the 15 s limit
+			expect(sent.at(-1)).toEqual({
+				t: "cursor",
+				id: "me",
+				name: "Ola",
+				x: 7,
+				y: 8,
+			});
+		});
+
+		test("a hidden cursor is not sent again", () => {
+			connectAndJoin();
+			client.cursorMove(7, 8);
+			flush();
+			client.cursorHide();
+			pass(30);
+			expect(cursorsSent()).toHaveLength(2); // the position and the hide
+		});
+
 		test("nothing is sent while disconnected", () => {
 			client.cursorMove(1, 1);
 			flush();

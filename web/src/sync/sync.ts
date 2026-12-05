@@ -253,6 +253,8 @@ export class SyncClient {
 		this.stopBeat();
 		this.beat = setInterval(() => {
 			if (!this.isOpen) return;
+			// A pointer at rest is shown again, or the others would take it for a dead one.
+			if (this.cursorSent) this.sendCursor(this.cursorSent);
 			const now = this.now();
 			const quiet = now - this.lastIn;
 			if (quiet >= DEAD_AFTER_MS) this.lost();
@@ -390,6 +392,14 @@ export class SyncClient {
 			return;
 		}
 		if (!this.isOpen || !this.opts.self) return;
+		this.sendCursor(pos);
+		this.cursorSent = pos;
+		this.cursorOut = null;
+		this.cursorLastSent = this.now();
+	}
+
+	private sendCursor(pos: { x: number; y: number }): void {
+		if (!this.opts.self) return;
 		this.send({
 			t: "cursor",
 			id: this.opts.self.authorId,
@@ -397,9 +407,6 @@ export class SyncClient {
 			x: pos.x,
 			y: pos.y,
 		});
-		this.cursorSent = pos;
-		this.cursorOut = null;
-		this.cursorLastSent = this.now();
 	}
 
 	/** Reports a point of our laser pointer; the points of a frame go out together. */
