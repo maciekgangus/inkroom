@@ -41,6 +41,7 @@ import {
 	MarkersDialog,
 } from "./board-organize-dialog";
 import { BoardOwnersDialog, BulkTransferDialog } from "./board-owners-dialog";
+import { BoardPresence, useBoardPresence } from "./board-presence";
 import { BoardPreview } from "./board-preview";
 import { CONTACT_SOURCE_LABEL, ContactsDialog } from "./contacts-dialog";
 import { FeedbackButton } from "./feedback-button";
@@ -254,6 +255,8 @@ export function Panel({
 			// The choice is just not remembered.
 		}
 	};
+
+	const presence = useBoardPresence();
 
 	const loading = useRef(false);
 	const load = (quiet: boolean) => {
@@ -1039,6 +1042,7 @@ export function Panel({
 			<BoardRow
 				key={b.id}
 				board={b}
+				present={presence[b.id]}
 				mine={mine}
 				tiles={view === "tiles"}
 				folder={folder}
@@ -2231,6 +2235,8 @@ export function Panel({
 
 interface RowProps {
 	board: BoardSummary;
+	/** Who is on the board right now (R-159). */
+	present?: api.PresentPerson[];
 	mine: boolean;
 	/** Draw the row as a tile with a picture of the board (R-052). */
 	tiles?: boolean;
@@ -2265,6 +2271,7 @@ interface RowProps {
 
 function BoardRow({
 	board,
+	present,
 	mine,
 	tiles,
 	folder,
@@ -2568,6 +2575,9 @@ function BoardRow({
 				})}
 			</span>
 		);
+	const presenceNode = present && present.length > 0 && (
+		<BoardPresence boardId={board.id} people={present} />
+	);
 	const movePrevIcon: IconName = tiles ? "arrow-left" : "arrow-up";
 	const moveNextIcon: IconName = tiles ? "arrow-right" : "arrow-down";
 	const movePrevLabel = tiles ? "Przesuń w lewo" : "Przesuń wyżej";
@@ -2939,6 +2949,7 @@ function BoardRow({
 									<span class="size muted">{sizeText}</span>
 								</>
 							)}
+							{presenceNode}
 						</div>
 					</div>
 				</>
@@ -2946,6 +2957,7 @@ function BoardRow({
 				<>
 					<div class="board-list-main">
 						{renaming ? renameForm : titleNode}
+						{!renaming && presenceNode}
 						{!renaming && hasTags && (
 							<div class="board-tags">
 								{folder && (
