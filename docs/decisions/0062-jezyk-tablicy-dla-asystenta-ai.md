@@ -1,6 +1,6 @@
 # 0062. Język tablicy dla asystenta AI: obiekty natywne w obie strony
 
-- Status: proposed
+- Status: accepted
 - Data: 2026-12-05
 
 ## Kontekst
