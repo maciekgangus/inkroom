@@ -168,6 +168,7 @@ type Room struct {
 	size    int64
 	seq     int
 	clients map[*Client]*presence
+	joins   int // how many connections have joined, ever
 	// background is shared by everyone; only the server changes it (ADR 0010).
 	background string
 	// revoked holds the people who may not draw (R-016); OnRevoke, if set, is told about every
@@ -188,13 +189,16 @@ type Room struct {
 
 // presence is what a connected client has shown to the others and must be taken back on leaving.
 type presence struct {
+	joined  int                 // order of joining: of two connections of a person the newer is listed
 	live    map[string]struct{} // ids of its unfinished "live" strokes
 	cursors map[string]struct{} // ids under which it published a cursor
 	follows string              // id of the person whose view it follows (R-093), or ""
 	// recording is set while the owner records the lesson (R-094): kept in memory only and shown
 	// to everyone in the list of people; it goes with the connection.
 	recording bool
-	lastView  time.Time // when it last showed its view, to keep floods out
+	// voice is set while this person's microphone goes into the recording (R-116).
+	voice    bool
+	lastView time.Time // when it last showed its view, to keep floods out
 }
 
 // minViewGap is the shortest time between two views of one client that are passed on. The
@@ -303,7 +307,10 @@ func (r *Room) canDraw(c *Client) bool {
 func (r *Room) Join(c *Client) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.clients[c] = newPresence()
+	p := newPresence()
+	r.joins++
+	p.joined = r.joins
+	r.clients[c] = p
 	if !c.queue(outgoing{snap: r.snapshotLocked()}) {
 		r.leaveLocked(c)
 		return
@@ -598,6 +605,17 @@ func (r *Room) Handle(c *Client, raw []byte) error {
 		if c.ID != "" {
 			r.broadcastLocked(r.peersLocked(), nil)
 		}
+	case "voice":
+		// This person's microphone goes into the recording (R-116): everyone sees a mark on them.
+		// Anyone may join, so anyone may say it, of themselves only.
+		p := r.clients[c]
+		if p == nil || p.voice == m.On {
+			return nil
+		}
+		p.voice = m.On
+		if c.ID != "" {
+			r.broadcastLocked(r.peersLocked(), nil)
+		}
 	case "view":
 		// The visible rectangle of a presenter: relayed to their followers only, never stored. It
 		// is not drawing, so it needs no right to draw. Nobody following means nothing is sent.
@@ -701,7 +719,7 @@ func (r *Room) tellFollowersLocked(id string) {
 }
 
 // peersLocked is the message that lists who is on the board: the identified clients, once
-// per id, ordered by name.
+// per id (the newest connection of each), ordered by name.
 func (r *Room) peersLocked() []byte {
 	type peer struct {
 		ID    string `json:"id"`
@@ -711,23 +729,32 @@ func (r *Room) peersLocked() []byte {
 		Follows string `json:"follows,omitempty"`
 		Avatar  string `json:"avatar,omitempty"` // R-111
 		// Recording is true while this person records the lesson (R-094).
-		Recording bool  `json:"recording,omitempty"`
-		UserID    int64 `json:"userId,omitempty"` // R-123
-		Owner     bool  `json:"owner,omitempty"`  // R-122, R-123
+		Recording bool `json:"recording,omitempty"`
+		// Voice is true while this person's microphone goes into the recording (R-116).
+		Voice  bool  `json:"voice,omitempty"`
+		UserID int64 `json:"userId,omitempty"` // R-123
+		Owner  bool  `json:"owner,omitempty"`  // R-122, R-123
 	}
 	recording := map[string]bool{} // a person with two tabs records in either
+	voice := map[string]bool{}
 	for c, p := range r.clients {
 		if p.recording {
 			recording[c.ID] = true
 		}
-	}
-	seen := map[string]bool{}
-	peers := []peer{}
-	for c := range r.clients {
-		if c.ID == "" || seen[c.ID] {
-			continue
+		if p.voice {
+			voice[c.ID] = true
 		}
-		seen[c.ID] = true
+	}
+	// Connections of one id may differ (one of them from before a log in): picking whichever comes
+	// first out of the map would make the list flip between them.
+	newest := map[string]*Client{}
+	for c, p := range r.clients {
+		if o := newest[c.ID]; c.ID != "" && (o == nil || p.joined > r.clients[o].joined) {
+			newest[c.ID] = c
+		}
+	}
+	peers := []peer{}
+	for _, c := range newest {
 		peers = append(peers, peer{
 			ID:        c.ID,
 			Name:      c.Name,
@@ -735,6 +762,7 @@ func (r *Room) peersLocked() []byte {
 			Follows:   r.followsOfLocked(c.ID),
 			Avatar:    c.Avatar,
 			Recording: recording[c.ID],
+			Voice:     voice[c.ID],
 			UserID:    c.UserID,
 			Owner:     c.Owner,
 		})

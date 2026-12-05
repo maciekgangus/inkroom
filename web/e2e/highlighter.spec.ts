@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { darkInk, E2E_LOGIN, openBoard, pen } from "./helpers";
+import { darkInk, E2E_LOGIN, openBoard, pen, pickTheme } from "./helpers";
 
 /** Asserts that an element is fully inside the viewport. */
 async function onScreen(page: Page, sel: string) {
@@ -126,13 +126,13 @@ test("highlighter draws translucent yellow over black ink in light and dark mode
 	expect(crossing.opaqueDark).toBeGreaterThan(0);
 
 	// Dark mode keeps yellow highlighter visible on canvas#board
-	await page.locator("[aria-label='toggle theme']").click();
+	await pickTheme(page, "Ciemny");
 	await expect
 		.poll(
 			async () => (await sampleRect(page, 330, 345, 40, 35)).translucentYellow,
 		)
 		.toBeGreaterThan(20);
-	await page.locator("[aria-label='toggle theme']").click();
+	await pickTheme(page, "Jasny");
 
 	// Switching back to Pióro restores opaque black ink
 	await page.locator("[aria-label='highlighter']").tap();

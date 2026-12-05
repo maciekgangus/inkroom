@@ -15,13 +15,15 @@ interface Props {
 	y: number;
 	items: MenuItem[];
 	onClose: () => void;
+	/** Selector of the button that toggles the menu: a press on it is left to that button. */
+	trigger?: string;
 }
 
 const WIDTH = 220;
 const ROW = 40;
 
 /** The right-click menu: a list of actions that closes after one, on Escape or outside click. */
-export function ContextMenu({ x, y, items, onClose }: Props) {
+export function ContextMenu({ x, y, items, onClose, trigger }: Props) {
 	const menuRef = useRef<HTMLDivElement>(null);
 
 	useEffect(() => {
@@ -31,14 +33,17 @@ export function ContextMenu({ x, y, items, onClose }: Props) {
 				'button[role="menuitem"]:not(:disabled)',
 			)
 			?.focus();
-		const stop = closeOnDismiss(".context-menu", onClose);
+		const stop = closeOnDismiss(
+			trigger ? `.context-menu, ${trigger}` : ".context-menu",
+			onClose,
+		);
 		addEventListener("wheel", onClose, { passive: true });
 		return () => {
 			stop();
 			removeEventListener("wheel", onClose);
 			before?.focus?.();
 		};
-	}, [onClose]);
+	}, [onClose, trigger]);
 
 	// Keep it on screen when opened near the right or bottom edge.
 	const left = Math.max(8, Math.min(x, innerWidth - WIDTH - 8));

@@ -51,6 +51,7 @@ import { BoardMenuButton, boardMenuItems, type MenuAt } from "./board-menu";
 import { BoardOwnersDialog } from "./board-owners-dialog";
 import { BoardTitle } from "./board-title";
 import { BrandLink } from "./brand-link";
+import { CalculatorEntry } from "./calculator/calculator-entry";
 import { captureRegion, captureSelection } from "./chat/capture";
 import { ChatEntry, chatBus } from "./chat/chat-entry";
 import { ContextMenu, type MenuItem } from "./context-menu";
@@ -87,7 +88,14 @@ import { SpaceStrip } from "./space-strip";
 import { type Peer, type SocketLike, SyncClient } from "./sync/sync";
 import { TaskBar, TaskMarks } from "./task-marks";
 import type { TextFormat } from "./text-toolbar";
-import { BLACK, currentTheme, displayColor, useTheme } from "./theme";
+import {
+	BLACK,
+	currentLook,
+	currentTheme,
+	displayColor,
+	useLook,
+	useTheme,
+} from "./theme";
 import { type CursorImage, penCursor, toolCursor } from "./tool-cursor";
 import {
 	HIGHLIGHTER_QUICK_COLORS,
@@ -98,6 +106,7 @@ import {
 import { COLORS, QUICK_COLORS, SIZES, Toolbar } from "./toolbar";
 import { usePhone, useTablet, useToolbarLayout } from "./toolbar-layout";
 import { versionWatch } from "./version";
+import { VoiceControl } from "./voice-control";
 import { ZoomControls } from "./zoom-controls";
 
 /** How long after the last change of the view it still counts as moving. */
@@ -286,6 +295,7 @@ export function BoardView({
 	const syncRef = useRef<SyncClient | null>(null);
 	const rendererRef = useRef<CanvasRenderer | null>(null);
 	const theme = useTheme();
+	const look = useLook();
 	/** Repaints after the view changed (set up by the effect below). */
 	const viewChanged = useRef<(programmatic?: boolean) => void>(() => {});
 	/** Following someone's view, or being followed (R-093), and a repaint of what shows it. */
@@ -346,6 +356,7 @@ export function BoardView({
 			// private mode: the choice is just not remembered
 		}
 	};
+	const [calcOpen, setCalcOpen] = useState(false);
 	/**
 	 * Adds a picked, pasted or dropped image to the board, centred on `at` or in the view (set up
 	 * by the effect below).
@@ -673,7 +684,10 @@ export function BoardView({
 			draft: (el) => canvas.setSpaceDraft(el, orbit.cam),
 			authorId,
 			accent: () => css("--accent") || "#5b5bf0",
-			paper: () => (darkTheme() ? "#1c1e26" : "#ffffff"),
+			paper: () => {
+				if (currentLook() === "black") return "#0b0c10";
+				return darkTheme() ? "#1c1e26" : "#ffffff";
+			},
 			ink: () => (darkTheme() ? "#e6e8ef" : "#1d2230"),
 			font: TEXT_FONT_FAMILY,
 		};
@@ -719,6 +733,14 @@ export function BoardView({
 			orbit.enter(id);
 		};
 		viewBridge.current = (sheet) => {
+			if (sheet.kind === "plane") {
+				// While our own hand moves this graph, theirs waits: ours is sent last and wins.
+				if (controller.keepGraph(sheet)) return;
+				canvas.showGraph(sheet.id, true);
+				if (controller.selection.some((s) => s.id === sheet.id))
+					controller.refreshSelection();
+				return;
+			}
 			const cam = camOf(sheet.cam);
 			// While our own hand turns it, theirs waits: ours is sent last and wins.
 			if (!orbit.remote(sheet.id, cam)) canvas.showSpace(sheet.id, cam, true);
@@ -1082,7 +1104,10 @@ export function BoardView({
 		// A tablet that slept or changed its Wi-Fi may hold a dead connection: when the page is
 		// looked at again it is checked (and replaced when silent) instead of showing a stale board.
 		const alive = () => {
-			if (document.visibilityState === "hidden") return;
+			if (document.visibilityState === "hidden") {
+				sync.cursorHide(); // nobody is pointing from a page that was put away
+				return;
+			}
 			sync.checkAlive();
 			void versionWatch.check();
 		};
@@ -1226,7 +1251,8 @@ export function BoardView({
 			trackPen(e, false);
 			if (e.pointerType !== "touch") {
 				pointer = null;
-				sync.cursorHide();
+				// A pen also "leaves" every time it is lifted, so only a mouse takes its cursor along.
+				if (e.pointerType === "mouse") sync.cursorHide();
 				controller.clearHover(); // the cursor left the board: no hover left hanging (R-112)
 			}
 		};
@@ -1550,6 +1576,7 @@ export function BoardView({
 		if (!canvas) return;
 		canvas.background = background;
 		canvas.theme = theme;
+		canvas.black = look === "black";
 		canvas.gridColor =
 			getComputedStyle(document.documentElement)
 				.getPropertyValue("--grid")
@@ -1564,7 +1591,7 @@ export function BoardView({
 				.getPropertyValue("--accent")
 				.trim() || canvas.hoverColor;
 		canvas.refresh();
-	}, [background, theme]);
+	}, [background, theme, look]);
 
 	// Whatever changed the tool (a key, the toolbar, adding an image), the cursor follows.
 	useEffect(() => applyCursor.current());
@@ -1582,10 +1609,10 @@ export function BoardView({
 		}
 	});
 
-	// The ink colours depend on the theme (black and white swap in dark mode).
+	// The ink colours depend on the theme (black and white swap in dark mode), pictures on the look.
 	useEffect(() => {
-		if (theme) viewChanged.current(true);
-	}, [theme]);
+		if (look) viewChanged.current(true);
+	}, [look]);
 
 	// Expired cursors vanish even if nothing else happens on the board.
 	useEffect(() => {
@@ -1755,7 +1782,7 @@ export function BoardView({
 			? []
 			: ctl.current?.busy || Date.now() < viewMovingUntil.current
 				? []
-				: (ctl.current?.selection ?? []);
+				: (ctl.current?.styled ?? []); // not the writing taken along (R-163)
 	const panelAnchor =
 		typing || editingText
 			? (editorRect ?? draftBox)
@@ -2084,6 +2111,11 @@ export function BoardView({
 					onRelease={() => ctl.current?.leaveTask()}
 					onPrompt={(on) => ctl.current?.setPrompt(on)}
 					onCard={(card) => ctl.current?.setCard(card)}
+					onOnlyObject={
+						ctl.current.hasAnnotations
+							? () => ctl.current?.onlyObject()
+							: undefined
+					}
 				/>
 			)}
 			<img
@@ -2147,7 +2179,12 @@ export function BoardView({
 						colors={colors}
 						onSelect={
 							owner || account
-								? (peer, at) => setPeerMenu({ peer, x: at.x, y: at.y })
+								? (peer, at) =>
+										setPeerMenu((open) =>
+											open?.peer.id === peer.id
+												? null
+												: { peer, x: at.x, y: at.y },
+										)
 								: undefined
 						}
 						onFollow={(peer) => act((f) => f.toggle(peer.id))}
@@ -2205,7 +2242,9 @@ export function BoardView({
 						canDelete={owner}
 						onRecording={(on) => syncRef.current?.setRecording(on)}
 					/>
-					<BoardMenuButton onOpen={setBoardMenu} />
+					<BoardMenuButton
+						onOpen={(at) => setBoardMenu((open) => (open ? null : at))}
+					/>
 				</div>
 				<FollowBar
 					following={peerName(followRef.current?.following)}
@@ -2222,7 +2261,15 @@ export function BoardView({
 							? () => act((f) => f.showMyView())
 							: undefined
 					}
-				/>
+				>
+					<VoiceControl
+						boardId={boardId}
+						name={name}
+						peers={peers}
+						selfId={authorId}
+						onVoice={(on) => syncRef.current?.setVoice(on)}
+					/>
+				</FollowBar>
 			</div>
 			{menu && (
 				<ContextMenu
@@ -2365,6 +2412,7 @@ export function BoardView({
 							}
 							actions={actions}
 							onClose={() => setPeerMenu(null)}
+							trigger="button.participant"
 						/>
 					);
 				})()}
@@ -2389,6 +2437,7 @@ export function BoardView({
 							: undefined,
 					)}
 					onClose={() => setBoardMenu(null)}
+					trigger=".board-menu"
 				/>
 			)}
 			{ownersOpen && owner && account && (
@@ -2504,7 +2553,8 @@ export function BoardView({
 					))}
 				</div>
 			)}
-			{mapOpen && mapReady && ctl.current && (
+			{/* The calculator opens over the map's corner, so the map steps aside (R-159). */}
+			{mapOpen && !calcOpen && mapReady && ctl.current && (
 				<Minimap
 					strokes={boardRef.current?.strokes ?? []}
 					version={`${boardRef.current?.version}|${theme}`}
@@ -2514,9 +2564,16 @@ export function BoardView({
 					onNavigate={() => viewChanged.current()}
 				/>
 			)}
+			<CalculatorEntry open={calcOpen} onClose={() => setCalcOpen(false)} />
 			<ZoomControls
-				mapOpen={mapOpen}
-				onToggleMap={() => setMapOpen(!mapOpen)}
+				mapOpen={mapOpen && !calcOpen}
+				onToggleMap={() => {
+					// Under the calculator the map is not seen: asking for it closes the calculator.
+					setMapOpen(calcOpen || !mapOpen);
+					setCalcOpen(false);
+				}}
+				calcOpen={calcOpen}
+				onToggleCalc={() => setCalcOpen(!calcOpen)}
 				onFit={() => {
 					const all = contentBounds(boardRef.current?.strokes ?? []);
 					if (!all) return;

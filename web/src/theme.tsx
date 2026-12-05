@@ -1,33 +1,42 @@
 import { useEffect, useState } from "preact/hooks";
+import { closeOnDismiss } from "./dismiss";
 import { Icon } from "./icon";
 
 export type Theme = "light" | "dark";
+/** What the user can pick: black is the dark theme on true black, for OLED screens (R-160). */
+export type Look = Theme | "black";
 
 const KEY = "inkroom.theme";
 const DARK_QUERY = "(prefers-color-scheme: dark)";
 const listeners = new Set<() => void>();
 
-function stored(): Theme | null {
+function stored(): Look | null {
 	try {
 		const v = localStorage.getItem(KEY);
-		return v === "light" || v === "dark" ? v : null;
+		return v === "light" || v === "dark" || v === "black" ? v : null;
 	} catch {
 		return null; // storage can be unavailable (private mode)
 	}
 }
 
-/** The theme in use: the user's choice on this device, otherwise the system setting (ADR 0010). */
-export function currentTheme(): Theme {
+/** The look in use: the user's choice on this device, otherwise the system setting (ADR 0010). */
+export function currentLook(): Look {
 	const system = globalThis.matchMedia?.(DARK_QUERY).matches ? "dark" : "light";
 	return stored() ?? system;
 }
 
-const THEME_COLORS: Record<Theme, string> = {
+/** Light or dark: what ink, logos and sheets go by. Black counts as dark. */
+export function currentTheme(): Theme {
+	return currentLook() === "light" ? "light" : "dark";
+}
+
+const THEME_COLORS: Record<Look, string> = {
 	light: "#f7f7f9",
 	dark: "#0e0f13",
+	black: "#000000",
 };
 
-function syncThemeColorMeta(theme: Theme): void {
+function syncThemeColorMeta(look: Look): void {
 	const metas = [...document.querySelectorAll('meta[name="theme-color"]')];
 	let primary = metas[0] as HTMLMetaElement | undefined;
 	if (!primary) {
@@ -37,13 +46,16 @@ function syncThemeColorMeta(theme: Theme): void {
 	}
 	for (const extra of metas.slice(1)) extra.remove();
 	primary.removeAttribute("media");
-	primary.setAttribute("content", THEME_COLORS[theme]);
+	primary.setAttribute("content", THEME_COLORS[look]);
 }
 
 function apply(): void {
-	const theme = currentTheme();
-	document.documentElement.dataset.theme = theme;
-	syncThemeColorMeta(theme);
+	const look = currentLook();
+	const root = document.documentElement;
+	root.dataset.theme = currentTheme();
+	if (look === "black") root.dataset.black = "";
+	else delete root.dataset.black;
+	syncThemeColorMeta(look);
 	for (const fn of listeners) fn();
 }
 
@@ -54,9 +66,9 @@ export function initTheme(): void {
 }
 
 /** Switches the theme and remembers the choice on this device. */
-export function setTheme(theme: Theme): void {
+export function setTheme(look: Look): void {
 	try {
-		localStorage.setItem(KEY, theme);
+		localStorage.setItem(KEY, look);
 	} catch {
 		// Not remembering is fine.
 	}
@@ -65,6 +77,12 @@ export function setTheme(theme: Theme): void {
 
 /** The current theme; the component re-renders when it changes. */
 export function useTheme(): Theme {
+	useLook();
+	return currentTheme();
+}
+
+/** Like `useTheme`, telling black apart from dark. */
+export function useLook(): Look {
 	const [, rerender] = useState(0);
 	useEffect(() => {
 		const fn = () => rerender((n) => n + 1);
@@ -73,7 +91,7 @@ export function useTheme(): Theme {
 			listeners.delete(fn);
 		};
 	}, []);
-	return currentTheme();
+	return currentLook();
 }
 
 export const BLACK = "#111111";
@@ -106,31 +124,62 @@ type WithTransition = Document & {
  * animation frames: rendering is paused while it runs, so they never come and the browser
  * aborts the transition only after its 4 s timeout, with the page frozen until then.
  */
-function switchTheme(theme: Theme): void {
+function switchTheme(look: Look): void {
 	const doc = document as WithTransition;
 	const calm = globalThis.matchMedia?.(
 		"(prefers-reduced-motion: reduce)",
 	).matches;
 	const board = !!document.querySelector("canvas#board");
 	if (!doc.startViewTransition || calm || board) {
-		setTheme(theme);
+		setTheme(look);
 		return;
 	}
-	doc.startViewTransition(() => setTheme(theme));
+	doc.startViewTransition(() => setTheme(look));
 }
 
-/** A button that switches between the light and the dark theme. */
+const LOOKS: [Look, string][] = [
+	["light", "Jasny"],
+	["dark", "Ciemny"],
+	["black", "Czarny (OLED)"],
+];
+
+/** A button that offers the light, the dark and the black theme. */
 export function ThemeToggle() {
-	const dark = useTheme() === "dark";
+	const look = useLook();
+	const [open, setOpen] = useState(false);
+	useEffect(() => {
+		if (open) return closeOnDismiss(".theme-choice", () => setOpen(false));
+	}, [open]);
 	return (
-		<button
-			type="button"
-			aria-label="toggle theme"
-			aria-pressed={dark}
-			title={dark ? "Tryb jasny" : "Tryb ciemny"}
-			onClick={() => switchTheme(dark ? "light" : "dark")}
-		>
-			<Icon name={dark ? "sun" : "moon"} />
-		</button>
+		<span class="theme-choice">
+			<button
+				type="button"
+				aria-label="toggle theme"
+				aria-haspopup="menu"
+				aria-expanded={open}
+				title="Motyw"
+				onClick={() => setOpen(!open)}
+			>
+				<Icon name={look === "light" ? "moon" : "sun"} />
+			</button>
+			{open && (
+				<div class="theme-menu" role="menu" aria-label="Motyw">
+					{LOOKS.map(([id, name]) => (
+						<button
+							key={id}
+							type="button"
+							role="menuitemradio"
+							aria-checked={look === id}
+							onClick={() => {
+								setOpen(false);
+								if (id !== look) switchTheme(id);
+							}}
+						>
+							{name}
+						</button>
+					))}
+				</div>
+			)}
+		</span>
 	);
 }
