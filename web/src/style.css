@@ -4915,18 +4915,50 @@ dialog.shortcuts-dialog::backdrop {
 	transform: translateX(14px);
 }
 
-/* Following someone's view (R-093): a quiet strip under the people at the top right. */
+/* Following someone's view (R-093): a quiet strip hanging right under the menu button. */
+.menu-anchor {
+	position: relative;
+	display: flex;
+	flex: none;
+}
 .follow-bar {
-	position: fixed;
-	top: 64px;
-	right: 12px;
-	z-index: 1;
+	position: absolute;
+	top: calc(100% + 8px);
+	right: 0;
+	/* Under whatever opens from the bar (tool settings, lists), still over the board. */
+	z-index: -1;
 	display: flex;
 	flex-direction: column;
 	align-items: flex-end;
 	gap: 6px;
+	width: max-content;
 	max-width: calc(100vw - 24px);
 	pointer-events: none;
+}
+/* Where the bar breaks into two rows the tools are the lower one: the strip goes under them. */
+@media (max-width: 860px) {
+	.topbar:not(.rail, .l-column) .follow-bar {
+		top: calc(100% + 56px);
+	}
+}
+/* A narrow screen has no room to the left of the button: the strip keeps to the bar's end. */
+.topbar.rail:not(.l-row) .menu-anchor {
+	position: static;
+}
+.topbar.rail:not(.l-row) .follow-bar {
+	right: 12px;
+}
+/* On a tablet the menu button is near the left edge (R-110): the strip grows to the right of it,
+   under it in the row and beside the column when the buttons are one. */
+.topbar.l-row .follow-bar,
+.topbar.l-column .follow-bar {
+	right: auto;
+	left: 0;
+	align-items: flex-start;
+}
+/* The people stand right under the menu button there: the strip starts level with them. */
+.topbar.l-column .follow-bar {
+	left: calc(100% + 8px);
 }
 .follow-chip {
 	pointer-events: auto;
@@ -4992,8 +5024,9 @@ dialog.shortcuts-dialog::backdrop {
 	height: 28px;
 	border-radius: 999px;
 }
-/* A chip that is one button: the hover fills the whole pill evenly, icon and text inside it. */
-.follow-chip:has(> .chip-text:only-child) {
+/* A chip that begins with a button: its hover fills the pill evenly, icon and text inside it. */
+.follow-chip:has(> .chip-text:first-child) {
+	gap: 2px;
 	padding: 4px;
 }
 .follow-chip .chip-text {

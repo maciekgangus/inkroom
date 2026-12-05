@@ -34,6 +34,14 @@ describe("board menu", () => {
 		expect(onOwners).toHaveBeenCalledOnce();
 	});
 
+	test("the owner can invite to their view from the menu (R-093)", () => {
+		const onShowMyView = vi.fn();
+		const items = boardMenuItems(undefined, undefined, undefined, onShowMyView);
+		expect(items.map((i) => i.label)).toEqual(["Pokaż mój widok"]);
+		items[0].onSelect();
+		expect(onShowMyView).toHaveBeenCalledOnce();
+	});
+
 	test("offers no download of the board (R-014 dropped)", () => {
 		const labels = boardMenuItems(vi.fn(), vi.fn(), vi.fn()).map(
 			(i) => i.label,

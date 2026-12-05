@@ -7,13 +7,26 @@ export interface MenuAt {
 	y: number;
 }
 
-/** The entries of the board menu: for the owner, a copy of the board (R-020) and its owners. */
+/**
+ * The entries of the board menu: for the owner, the invitation to their view (R-093), a copy of
+ * the board (R-020) and its owners.
+ */
 export function boardMenuItems(
 	onCopy?: () => void,
 	onShortcuts?: () => void,
 	onOwners?: () => void,
+	onShowMyView?: () => void,
 ): MenuItem[] {
 	return [
+		...(onShowMyView
+			? [
+					{
+						label: "Pokaż mój widok",
+						icon: "eye" as const,
+						onSelect: onShowMyView,
+					},
+				]
+			: []),
 		...(onCopy
 			? [{ label: "Utwórz kopię", icon: "copy" as const, onSelect: onCopy }]
 			: []),

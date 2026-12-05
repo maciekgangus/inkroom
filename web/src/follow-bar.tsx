@@ -18,12 +18,16 @@ interface Props {
 	/** Name of the person we followed until we moved the view ourselves. */
 	lost?: string;
 	onBack: () => void;
+	/** The cross next to the way back: put it away without going back. */
+	onForget: () => void;
 	/** A short word shown for a moment, e.g. that following was not allowed. */
 	notice?: string;
 	/** How many people follow our view. */
 	watchers: number;
 	/** Given to the board's owner: invites everybody to look where they look. */
 	onShowMyView?: () => void;
+	/** The cross next to that button: put it away, the board menu keeps the entry. */
+	onHideShowMyView?: () => void;
 	/** Other chips of this strip, first in it: joining one's voice to the recording (R-116). */
 	children?: ComponentChildren;
 }
@@ -41,9 +45,11 @@ export function FollowBar({
 	onDismiss,
 	lost,
 	onBack,
+	onForget,
 	notice,
 	watchers,
 	onShowMyView,
+	onHideShowMyView,
 	children,
 }: Props) {
 	return (
@@ -59,6 +65,15 @@ export function FollowBar({
 					>
 						<Icon name="eye" />
 						<span>Pokaż mój widok</span>
+					</button>
+					<button
+						type="button"
+						class="chip-button"
+						aria-label="Schowaj przycisk"
+						title="Schowaj (zostaje w menu tablicy)"
+						onClick={onHideShowMyView}
+					>
+						<Icon name="close" />
 					</button>
 				</div>
 			)}
@@ -95,6 +110,15 @@ export function FollowBar({
 					>
 						<Icon name="eye" />
 						<span>Wróć do widoku: {lost}</span>
+					</button>
+					<button
+						type="button"
+						class="chip-button"
+						aria-label="Zamknij"
+						title="Zamknij"
+						onClick={onForget}
+					>
+						<Icon name="close" />
 					</button>
 				</div>
 			)}
