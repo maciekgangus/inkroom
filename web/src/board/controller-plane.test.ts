@@ -253,19 +253,57 @@ describe("the graph mode of a coordinate plane (R-126)", () => {
 		expect(el().view).toBeUndefined();
 	});
 
-	test("while the graph is dragged only this window sees it; the others get it on release", () => {
+	/** The views of the graph that went to the others. */
+	const views = () =>
+		(sent as { stroke: Stroke }[]).map((op) => op.stroke.view?.[0] ?? 0);
+
+	test("while the graph is dragged the others see it move, a few times a second", () => {
+		vi.useFakeTimers();
+		try {
+			c.enterGraphAt(240, 240);
+			c.pointerDown(ev(240, 240));
+			c.pointerMove(ev(280, 240));
+			expect(views()).toHaveLength(1); // the first move goes at once
+			expect(views()[0]).toBeCloseTo(-1, 9);
+			c.pointerMove(ev(300, 240));
+			c.pointerMove(ev(320, 240));
+			expect(views()).toHaveLength(1); // the next ones wait their turn
+			vi.advanceTimersByTime(100);
+			expect(views()).toHaveLength(2); // only the newest of them
+			expect(views()[1]).toBeCloseTo(-2, 9);
+			c.pointerMove(ev(360, 240));
+			c.pointerUp(ev(360, 240));
+			expect(views().at(-1)).toBeCloseTo(-3, 9);
+			const n = sent.length;
+			vi.advanceTimersByTime(1000);
+			expect(sent).toHaveLength(n); // nothing is left to go after the release
+			c.undo(); // the whole drag is one step, back to where it began
+			expect(el().view).toBeUndefined();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	test("a graph dragged back to where it was is put back at the others, with no undo step", () => {
 		c.enterGraphAt(240, 240);
 		c.pointerDown(ev(240, 240));
-		c.pointerMove(ev(260, 220));
-		c.pointerMove(ev(280, 200));
+		c.pointerMove(ev(280, 240));
+		c.pointerMove(ev(240, 240));
+		board.applyRemote({ t: "update", stroke: plane({ view: [0, 0] }) });
+		c.pointerUp(ev(240, 240));
+		expect(views().at(-1)).toBeCloseTo(0, 9);
+	});
+
+	test("an echo of an older view does not pull back the graph in the hand", () => {
+		c.enterGraphAt(240, 240);
+		c.pointerDown(ev(240, 240));
+		c.pointerMove(ev(280, 240));
+		const old = plane({ view: [5, 5] });
+		board.applyRemote({ t: "update", stroke: old });
+		expect(c.keepGraph(old)).toBe(true);
 		expect(el().view?.[0]).toBeCloseTo(-1, 9);
-		expect(sent).toEqual([]);
-		c.pointerUp(ev(280, 200));
-		expect(sent).toHaveLength(1);
-		expect(sent[0]).toMatchObject({ t: "update", stroke: { id: "pl" } });
-		const v = (sent[0] as { stroke: Stroke }).stroke.view;
-		expect(v?.[0]).toBeCloseTo(-1, 9);
-		expect(v?.[1]).toBeCloseTo(-1, 9);
+		c.pointerUp(ev(280, 240));
+		expect(c.keepGraph(old)).toBe(false);
 	});
 
 	test("a press beside the plane leaves graph mode and is a usual click", () => {
@@ -314,9 +352,12 @@ describe("the graph mode of a coordinate plane (R-126)", () => {
 			expect(c.zoomGraph(320, 240, Math.SQRT2)).toBe(true);
 			expect(el().cell).toBeCloseTo(80, 6);
 			expect((el().view?.[0] ?? 0) + 80 / (el().cell ?? 0)).toBeCloseTo(2, 6);
-			expect(sent).toEqual([]);
+			expect(sent).toHaveLength(1); // the others see the zoom while it is on
 			vi.advanceTimersByTime(1000);
-			expect(sent).toHaveLength(1);
+			expect((sent.at(-1) as { stroke: Stroke }).stroke.cell).toBeCloseTo(
+				80,
+				6,
+			);
 			c.undo(); // the ticks of one turn of the wheel are one step
 			expect(el().cell).toBeUndefined();
 			expect(el().view).toBeUndefined();
@@ -348,7 +389,8 @@ describe("the graph mode of a coordinate plane (R-126)", () => {
 		expect(el().cell).toBeCloseTo(80, 6);
 		expect(el().view?.[0] ?? 0).toBeCloseTo(0, 6);
 		expect(el().view?.[1] ?? 0).toBeCloseTo(0, 6);
-		expect(sent).toHaveLength(1);
+		c.undo(); // the whole pinch is one step
+		expect(el().cell).toBeUndefined();
 	});
 
 	test("one finger lifted mid-gesture lets the other go on panning from where it is", () => {

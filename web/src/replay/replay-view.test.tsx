@@ -162,6 +162,27 @@ describe("ReplayView (R-114)", () => {
 		expect(root.querySelector("audio")).not.toBeNull();
 	};
 
+	test("each participant's voice is played along with the lesson (R-116)", async () => {
+		const inner = globalThis.fetch;
+		vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+			const res = await inner(input);
+			if (!String(input).endsWith("/play")) return res;
+			return new Response(
+				JSON.stringify({
+					...(await res.json()),
+					voices: [{ name: "Ola", offsetMs: 0, url: "/api/voice/1" }],
+				}),
+			);
+		});
+		await mount();
+		const voice = root.querySelector<HTMLAudioElement>("audio.replay-voice");
+		expect(voice?.getAttribute("src")).toBe("/api/voice/1");
+		playSpy.mockClear();
+		act(() => root.querySelector<HTMLButtonElement>(".replay-play")?.click());
+		await flush();
+		expect(playSpy.mock.calls.length).toBeGreaterThanOrEqual(2); // the lesson and the voice
+	});
+
 	test("draws the board's grid background and repaints strokes in the new theme even while paused", async () => {
 		await mount();
 		const draws = canvasFake.boardDraws();

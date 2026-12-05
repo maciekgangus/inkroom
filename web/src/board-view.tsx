@@ -49,6 +49,7 @@ import { BoardMenuButton, boardMenuItems, type MenuAt } from "./board-menu";
 import { BoardOwnersDialog } from "./board-owners-dialog";
 import { BoardTitle } from "./board-title";
 import { BrandLink } from "./brand-link";
+import { CalculatorEntry } from "./calculator/calculator-entry";
 import { captureRegion, captureSelection } from "./chat/capture";
 import { ChatEntry, chatBus } from "./chat/chat-entry";
 import { ContextMenu, type MenuItem } from "./context-menu";
@@ -84,7 +85,14 @@ import { SpaceStrip } from "./space-strip";
 import { type Peer, type SocketLike, SyncClient } from "./sync/sync";
 import { TaskBar, TaskMarks } from "./task-marks";
 import type { TextFormat } from "./text-toolbar";
-import { BLACK, currentTheme, displayColor, useTheme } from "./theme";
+import {
+	BLACK,
+	currentLook,
+	currentTheme,
+	displayColor,
+	useLook,
+	useTheme,
+} from "./theme";
 import { type CursorImage, penCursor, toolCursor } from "./tool-cursor";
 import {
 	HIGHLIGHTER_QUICK_COLORS,
@@ -95,6 +103,7 @@ import {
 import { COLORS, QUICK_COLORS, SIZES, Toolbar } from "./toolbar";
 import { usePhone, useTablet, useToolbarLayout } from "./toolbar-layout";
 import { versionWatch } from "./version";
+import { VoiceControl } from "./voice-control";
 import { ZoomControls } from "./zoom-controls";
 
 /** How long after the last change of the view it still counts as moving. */
@@ -281,6 +290,7 @@ export function BoardView({
 	const syncRef = useRef<SyncClient | null>(null);
 	const rendererRef = useRef<CanvasRenderer | null>(null);
 	const theme = useTheme();
+	const look = useLook();
 	/** Repaints after the view changed (set up by the effect below). */
 	const viewChanged = useRef<(programmatic?: boolean) => void>(() => {});
 	/** Following someone's view, or being followed (R-093), and a repaint of what shows it. */
@@ -341,6 +351,7 @@ export function BoardView({
 			// private mode: the choice is just not remembered
 		}
 	};
+	const [calcOpen, setCalcOpen] = useState(false);
 	/**
 	 * Adds a picked, pasted or dropped image to the board, centred on `at` or in the view (set up
 	 * by the effect below).
@@ -668,7 +679,10 @@ export function BoardView({
 			draft: (el) => canvas.setSpaceDraft(el, orbit.cam),
 			authorId,
 			accent: () => css("--accent") || "#5b5bf0",
-			paper: () => (darkTheme() ? "#1c1e26" : "#ffffff"),
+			paper: () => {
+				if (currentLook() === "black") return "#0b0c10";
+				return darkTheme() ? "#1c1e26" : "#ffffff";
+			},
 			ink: () => (darkTheme() ? "#e6e8ef" : "#1d2230"),
 			font: TEXT_FONT_FAMILY,
 		};
@@ -683,6 +697,14 @@ export function BoardView({
 			orbit.enter(id);
 		};
 		viewBridge.current = (sheet) => {
+			if (sheet.kind === "plane") {
+				// While our own hand moves this graph, theirs waits: ours is sent last and wins.
+				if (controller.keepGraph(sheet)) return;
+				canvas.showGraph(sheet.id, true);
+				if (controller.selection.some((s) => s.id === sheet.id))
+					controller.refreshSelection();
+				return;
+			}
 			const cam = camOf(sheet.cam);
 			// While our own hand turns it, theirs waits: ours is sent last and wins.
 			if (!orbit.remote(sheet.id, cam)) canvas.showSpace(sheet.id, cam, true);
@@ -1501,6 +1523,7 @@ export function BoardView({
 		if (!canvas) return;
 		canvas.background = background;
 		canvas.theme = theme;
+		canvas.black = look === "black";
 		canvas.gridColor =
 			getComputedStyle(document.documentElement)
 				.getPropertyValue("--grid")
@@ -1515,7 +1538,7 @@ export function BoardView({
 				.getPropertyValue("--accent")
 				.trim() || canvas.hoverColor;
 		canvas.refresh();
-	}, [background, theme]);
+	}, [background, theme, look]);
 
 	// Whatever changed the tool (a key, the toolbar, adding an image), the cursor follows.
 	useEffect(() => applyCursor.current());
@@ -1532,10 +1555,10 @@ export function BoardView({
 		}
 	});
 
-	// The ink colours depend on the theme (black and white swap in dark mode).
+	// The ink colours depend on the theme (black and white swap in dark mode), pictures on the look.
 	useEffect(() => {
-		if (theme) viewChanged.current(true);
-	}, [theme]);
+		if (look) viewChanged.current(true);
+	}, [look]);
 
 	// Expired cursors vanish even if nothing else happens on the board.
 	useEffect(() => {
@@ -2120,7 +2143,15 @@ export function BoardView({
 							? () => act((f) => f.showMyView())
 							: undefined
 					}
-				/>
+				>
+					<VoiceControl
+						boardId={boardId}
+						name={name}
+						peers={peers}
+						selfId={authorId}
+						onVoice={(on) => syncRef.current?.setVoice(on)}
+					/>
+				</FollowBar>
 			</div>
 			{menu && (
 				<ContextMenu
@@ -2402,7 +2433,8 @@ export function BoardView({
 					))}
 				</div>
 			)}
-			{mapOpen && mapReady && ctl.current && (
+			{/* The calculator opens over the map's corner, so the map steps aside (R-159). */}
+			{mapOpen && !calcOpen && mapReady && ctl.current && (
 				<Minimap
 					strokes={boardRef.current?.strokes ?? []}
 					version={`${boardRef.current?.version}|${theme}`}
@@ -2412,9 +2444,16 @@ export function BoardView({
 					onNavigate={() => viewChanged.current()}
 				/>
 			)}
+			<CalculatorEntry open={calcOpen} onClose={() => setCalcOpen(false)} />
 			<ZoomControls
-				mapOpen={mapOpen}
-				onToggleMap={() => setMapOpen(!mapOpen)}
+				mapOpen={mapOpen && !calcOpen}
+				onToggleMap={() => {
+					// Under the calculator the map is not seen: asking for it closes the calculator.
+					setMapOpen(calcOpen || !mapOpen);
+					setCalcOpen(false);
+				}}
+				calcOpen={calcOpen}
+				onToggleCalc={() => setCalcOpen(!calcOpen)}
 				onFit={() => {
 					const all = contentBounds(boardRef.current?.strokes ?? []);
 					if (!all) return;

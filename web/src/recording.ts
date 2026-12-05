@@ -28,7 +28,14 @@ function audioMime(): string | undefined {
 }
 
 /** An error whose message is for the user and that no retry would cure. */
-class Refused extends Error {}
+class Refused extends Error {
+	constructor(
+		message: string,
+		public status?: number,
+	) {
+		super(message);
+	}
+}
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /**
@@ -82,11 +89,13 @@ export async function uploadPart(
 			const { url, method } = await address();
 			const res = await fetch(url, { method, body: part });
 			if (res.ok) return;
-			if (final(res.status)) throw new Refused(`Błąd ${res.status}`);
+			if (final(res.status))
+				throw new Refused(`Błąd ${res.status}`, res.status);
 		} catch (e) {
 			if (e instanceof Refused) throw e;
 			const status = (e as { status?: number }).status;
-			if (status !== undefined && final(status)) throw new Refused(errMsg(e));
+			if (status !== undefined && final(status))
+				throw new Refused(errMsg(e), status);
 		}
 		if (attempt >= tries) throw new Refused("Nie udało się wysłać nagrania");
 		await wait(Math.min(500 * 2 ** (attempt - 1), 8000));
@@ -266,14 +275,10 @@ export interface RecordingSource {
 }
 
 /**
- * Starts recording: the microphone and the event log of the board. `onEnd` is called when the
- * recording stops by itself: sending failed, or the microphone went away (then with the reason).
+ * The chosen microphone, ready to be recorded: the container the browser records, the sound made
+ * even (see `enhanceVoice`) and `release` to let go of it. Throws what to tell the person.
  */
-export async function startBoardRecording(
-	boardId: string,
-	source: RecordingSource,
-	onEnd: (error?: string) => void,
-): Promise<Session> {
+async function openMic() {
 	if (typeof navigator.mediaDevices?.getUserMedia !== "function") {
 		throw new Error(
 			isSecureContext
@@ -309,6 +314,19 @@ export async function startBoardRecording(
 		for (const t of mic.getTracks()) t.stop();
 		voice.close();
 	};
+	return { mime, mic, voice, release };
+}
+
+/**
+ * Starts recording: the microphone and the event log of the board. `onEnd` is called when the
+ * recording stops by itself: sending failed, or the microphone went away (then with the reason).
+ */
+export async function startBoardRecording(
+	boardId: string,
+	source: RecordingSource,
+	onEnd: (error?: string) => void,
+): Promise<Session> {
+	const { mime, mic, voice, release } = await openMic();
 
 	let id: string;
 	let partSize: number;
@@ -426,6 +444,107 @@ export async function startBoardRecording(
 	} catch (e) {
 		release(); // the microphone must not stay on for a recording that never began
 		throw e;
+	}
+	return { stop };
+}
+
+/**
+ * Adds our microphone to the lesson being recorded on the board, as a track of its own (R-116).
+ * `onEnd` is called when it stops by itself: sending failed, or the microphone went away.
+ */
+export async function startVoice(
+	boardId: string,
+	name: string,
+	onEnd: (error?: string) => void,
+): Promise<Session> {
+	const { mime, mic, voice, release } = await openMic();
+	let recorder: MediaRecorder;
+	let t0 = 0;
+	const early: Blob[] = []; // heard before the server answered
+	let take = (chunk: Blob) => void early.push(chunk);
+	let track: Awaited<ReturnType<typeof api.joinVoice>>;
+	let stopped: Promise<void>;
+	try {
+		recorder = new MediaRecorder(voice.stream, {
+			mimeType: mime,
+			audioBitsPerSecond: AUDIO_BITS_PER_SECOND,
+		});
+		const started = new Promise<void>((resolve) => {
+			recorder.onstart = () => {
+				t0 = performance.now();
+				resolve();
+			};
+		});
+		stopped = new Promise((resolve) => {
+			recorder.onstop = () => resolve();
+		});
+		recorder.ondataavailable = (e) => take(e.data);
+		recorder.start(CHUNK_MS);
+		await started;
+		// How long ago we began lets the server place the track without comparing clocks.
+		track = await api.joinVoice(boardId, {
+			name,
+			mime,
+			agoMs: Math.round(performance.now() - t0),
+		});
+	} catch (e) {
+		release(); // the microphone must not stay on for a track that never began
+		throw e;
+	}
+
+	const { recording, track: key } = track;
+	const cutter = new PartCutter(track.partSize);
+	let partNo = 0;
+	let failure: Error | undefined;
+	let sending: Promise<void> = Promise.resolve();
+	const sendPart = (part: Blob) => {
+		const n = ++partNo;
+		sending = sending.then(async () => {
+			if (failure) return;
+			try {
+				await uploadPart(() => api.voicePart(boardId, recording, key, n), part);
+			} catch (e) {
+				failure = e instanceof Error ? e : new Error("Błąd");
+				void endByItself();
+			}
+		});
+	};
+	take = (chunk) => {
+		for (const part of cutter.push(chunk)) sendPart(part);
+	};
+	for (const chunk of early) take(chunk);
+
+	let ending: Promise<undefined> | undefined;
+	const stop = () => {
+		ending ??= (async () => {
+			if (recorder.state !== "inactive") recorder.stop();
+			await stopped;
+			release();
+			const tail = cutter.rest();
+			if (tail) sendPart(tail);
+			await sending;
+			try {
+				// What did arrive is kept, also after a part that would not go.
+				await api.finishVoice(boardId, recording, key);
+				if (failure) throw failure;
+			} catch (e) {
+				// The recording is gone (too short to keep, or deleted): nothing to tell.
+				const gone = [e, failure].some(
+					(x) => (x as { status?: number } | undefined)?.status === 404,
+				);
+				if (!gone) throw e;
+			}
+			return undefined;
+		})();
+		return ending;
+	};
+	const endByItself = () =>
+		stop().then(
+			() => onEnd(),
+			(e) => onEnd(errMsg(e)),
+		);
+	for (const t of mic.getAudioTracks()) {
+		t.addEventListener("ended", () => void endByItself());
 	}
 	return { stop };
 }

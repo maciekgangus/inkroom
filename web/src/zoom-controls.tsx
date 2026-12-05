@@ -11,6 +11,9 @@ interface Props {
 	/** Whether the mini map is shown, and the switch for it; offered together. */
 	mapOpen?: boolean;
 	onToggleMap?: () => void;
+	/** Whether the calculator is open, and the switch for it (R-159). */
+	calcOpen?: boolean;
+	onToggleCalc?: () => void;
 }
 
 /** Zoom out, current zoom (click to reset to 100%), zoom in; sits in a corner of the screen. */
@@ -22,6 +25,8 @@ export function ZoomControls({
 	onFit,
 	mapOpen = false,
 	onToggleMap,
+	calcOpen = false,
+	onToggleCalc,
 }: Props) {
 	return (
 		<div class="zoom">
@@ -69,6 +74,18 @@ export function ZoomControls({
 					onClick={onToggleMap}
 				>
 					<Icon name="map" />
+				</button>
+			)}
+			{onToggleCalc && (
+				<button
+					type="button"
+					aria-label="Kalkulator"
+					aria-pressed={calcOpen}
+					class={calcOpen ? "active" : ""}
+					title="Kalkulator"
+					onClick={onToggleCalc}
+				>
+					<Icon name="calc" />
 				</button>
 			)}
 		</div>

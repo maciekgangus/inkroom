@@ -33,6 +33,14 @@ test("the theme switches on the panel without freezing the page", async ({
 				) as HTMLButtonElement;
 				const t0 = performance.now();
 				button.click();
+				// the list is drawn in the next microtasks
+				setTimeout(() =>
+					(
+						document.querySelectorAll(
+							'[role="menuitemradio"]',
+						)[1] as HTMLButtonElement
+					).click(),
+				);
 				requestAnimationFrame(() =>
 					requestAnimationFrame(() =>
 						setTimeout(
