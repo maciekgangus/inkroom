@@ -2036,7 +2036,12 @@ export function BoardView({
 						colors={colors}
 						onSelect={
 							owner || account
-								? (peer, at) => setPeerMenu({ peer, x: at.x, y: at.y })
+								? (peer, at) =>
+										setPeerMenu((open) =>
+											open?.peer.id === peer.id
+												? null
+												: { peer, x: at.x, y: at.y },
+										)
 								: undefined
 						}
 						onFollow={(peer) => act((f) => f.toggle(peer.id))}
@@ -2094,7 +2099,9 @@ export function BoardView({
 						canDelete={owner}
 						onRecording={(on) => syncRef.current?.setRecording(on)}
 					/>
-					<BoardMenuButton onOpen={setBoardMenu} />
+					<BoardMenuButton
+						onOpen={(at) => setBoardMenu((open) => (open ? null : at))}
+					/>
 				</div>
 				<FollowBar
 					following={peerName(followRef.current?.following)}
@@ -2254,6 +2261,7 @@ export function BoardView({
 							}
 							actions={actions}
 							onClose={() => setPeerMenu(null)}
+							trigger="button.participant"
 						/>
 					);
 				})()}
@@ -2278,6 +2286,7 @@ export function BoardView({
 							: undefined,
 					)}
 					onClose={() => setBoardMenu(null)}
+					trigger=".board-menu"
 				/>
 			)}
 			{ownersOpen && owner && account && (
