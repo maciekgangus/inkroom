@@ -1,5 +1,13 @@
 import { describe, expect, test } from "vitest";
-import { avcCodec, frameCount, frameTimeMs, keyframeEvery } from "./frames";
+import {
+	avcCodec,
+	frameCount,
+	framePicker,
+	frameTimeMs,
+	ivfFrame,
+	ivfHeader,
+	keyframeEvery,
+} from "./frames";
 
 describe("the frames of a rendered video (R-115)", () => {
 	test("one frame every 1/fps of the recording, from time 0", () => {
@@ -32,5 +40,62 @@ describe("avcCodec (R-115, R-142)", () => {
 		[3840, 2160, 30, "avc1.420033"], // 5.1
 	])("%ix%i at %i fps is %s", (w, h, fps, codec) => {
 		expect(avcCodec(w, h, fps)).toBe(codec);
+	});
+});
+
+describe("which frames are encoded (R-165)", () => {
+	// One frame a second here: a keyframe slot every 4 frames, 12 frames in all.
+	const picked = (looks: string[], changed: number[] = []) => {
+		const pick = framePicker(4, looks.length);
+		return looks.flatMap((look, i) =>
+			pick(i, changed.includes(i), look) ? [i] : [],
+		);
+	};
+	const still = Array<string>(12).fill("a");
+
+	test("a still picture: only the keyframe slots and the last two frames", () => {
+		expect(picked(still)).toEqual([0, 4, 8, 10, 11]);
+	});
+
+	test("a frame whose board changed is encoded", () => {
+		expect(picked(still, [2, 6])).toEqual([0, 2, 4, 6, 8, 10, 11]);
+	});
+
+	test("a frame that looks different (view, cursor, laser) is encoded, once", () => {
+		const looks = [..."aaaaabbbbbbb"];
+		expect(picked(looks)).toEqual([0, 4, 5, 8, 10, 11]);
+	});
+
+	test("a very short recording keeps all its frames", () => {
+		expect(picked(["a"])).toEqual([0]);
+		expect(picked(["a", "a"])).toEqual([0, 1]);
+	});
+});
+
+describe("the stream that carries each frame's time to ffmpeg (IVF, R-165)", () => {
+	const text = (b: Uint8Array, from: number, to: number) =>
+		String.fromCharCode(...b.subarray(from, to));
+
+	test("the header names H.264, the size and a time base of one frame", () => {
+		const h = ivfHeader(1920, 1080, 30);
+		const v = new DataView(h.buffer);
+		expect(h.length).toBe(32);
+		expect(text(h, 0, 4)).toBe("DKIF");
+		expect(v.getUint16(4, true)).toBe(0);
+		expect(v.getUint16(6, true)).toBe(32);
+		expect(text(h, 8, 12)).toBe("H264");
+		expect(v.getUint16(12, true)).toBe(1920);
+		expect(v.getUint16(14, true)).toBe(1080);
+		expect(v.getUint32(16, true)).toBe(30); // ticks a second
+		expect(v.getUint32(20, true)).toBe(1);
+	});
+
+	test("every frame goes with its length and its number", () => {
+		const f = ivfFrame(new Uint8Array([7, 8, 9]), 108_000);
+		const v = new DataView(f.buffer);
+		expect(f.length).toBe(15);
+		expect(v.getUint32(0, true)).toBe(3);
+		expect(v.getBigUint64(4, true)).toBe(108_000n);
+		expect([...f.subarray(12)]).toEqual([7, 8, 9]);
 	});
 });

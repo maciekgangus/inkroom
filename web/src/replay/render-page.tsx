@@ -3,7 +3,15 @@ import { ImageCache } from "../board/image-cache";
 import { loadMath } from "../board/math";
 import { fitCamera } from "./camera";
 import type { ReplayEngine } from "./engine";
-import { avcCodec, frameCount, frameTimeMs, keyframeEvery } from "./frames";
+import {
+	avcCodec,
+	frameCount,
+	framePicker,
+	frameTimeMs,
+	ivfFrame,
+	ivfHeader,
+	keyframeEvery,
+} from "./frames";
 import { load } from "./load";
 import { paintFrame } from "./paint";
 
@@ -28,7 +36,9 @@ declare global {
 		/** The renderer's way in: ready when the recording is loaded; `encode` renders the video. */
 		__replay?: {
 			ready: Promise<{ durationMs: number; name: string }>;
-			encode: (o: RenderOptions) => Promise<{ frames: number }>;
+			encode: (
+				o: RenderOptions,
+			) => Promise<{ frames: number; encoded: number }>;
 		};
 	}
 }
@@ -61,7 +71,8 @@ async function warmImages(engine: ReplayEngine, images: ImageCache) {
 /**
  * The page a headless browser opens to render a recording to video (R-115, ADR 0029): no controls,
  * only `window.__replay`. Frames are drawn with the replay engine and the board's own painting, and
- * encoded here, in the page (WebCodecs, H.264 in Annex B), so they never travel as pictures.
+ * encoded here, in the page (WebCodecs, H.264 in Annex B), so they never travel as pictures. Only
+ * frames whose picture changed are encoded (R-165); they leave as an IVF stream, with their times.
  */
 export function RenderPage({
 	boardId,
@@ -80,7 +91,8 @@ export function RenderPage({
 			})),
 			encode: async (o) => {
 				const { index, engine } = await loaded;
-				const images = new ImageCache(boardId, () => {});
+				let picturesLoaded = 0;
+				const images = new ImageCache(boardId, () => picturesLoaded++);
 				await warmImages(engine, images);
 				// Formulas (R-103) are set before the first frame, not shown as source in it.
 				await loadMath();
@@ -99,7 +111,8 @@ export function RenderPage({
 					output: (chunk) => {
 						const data = new Uint8Array(chunk.byteLength);
 						chunk.copyTo(data);
-						bridge.__emit?.(base64(data));
+						const frame = Math.round((chunk.timestamp * o.fps) / 1e6);
+						bridge.__emit?.(base64(ivfFrame(data, frame)));
 					},
 					error: (e) => {
 						failure = e instanceof Error ? e : new Error(String(e));
@@ -118,11 +131,20 @@ export function RenderPage({
 					avc: { format: "annexb" },
 				});
 				const keyEvery = keyframeEvery(o.fps);
+				const pick = framePicker(keyEvery, total);
+				let encoded = 0;
+				bridge.__emit?.(base64(ivfHeader(o.width, o.height, o.fps)));
 				for (let i = 0; i < total; i++) {
 					if (failure) throw failure;
+					if (i % 300 === 0) bridge.__progress?.(i, total);
 					const t = frameTimeMs(i, o.fps);
-					engine.seek(t);
+					const changed = engine.seek(t) !== 0;
 					const view = fitCamera(engine.camera(t), o.width, o.height);
+					const lasers = engine.lasers.visible(t);
+					const cursors = engine.cursors(t);
+					// What `seek` does not report: the view, the pointers and pictures that arrived.
+					const look = JSON.stringify([view, lasers, cursors, picturesLoaded]);
+					if (!pick(i, changed, look)) continue;
 					paintFrame(
 						ctx,
 						o.width,
@@ -131,8 +153,8 @@ export function RenderPage({
 							strokes: engine.board.strokes,
 							live: engine.live(),
 							background: engine.background,
-							lasers: engine.lasers.visible(t),
-							cursors: engine.cursors(t),
+							lasers,
+							cursors,
 							view,
 						},
 						images,
@@ -143,16 +165,16 @@ export function RenderPage({
 					});
 					encoder.encode(frame, { keyFrame: i % keyEvery === 0 });
 					frame.close();
+					encoded++;
 					// Do not run ahead of the encoder: frames waiting for it are memory.
 					while (encoder.encodeQueueSize > 8)
 						await new Promise((r) => setTimeout(r, 1));
-					if (i % 300 === 0) bridge.__progress?.(i, total);
 				}
 				await encoder.flush();
 				encoder.close();
 				if (failure) throw failure;
 				bridge.__progress?.(total, total);
-				return { frames: total };
+				return { frames: total, encoded };
 			},
 		};
 		return () => {

@@ -54,7 +54,8 @@ async function renderRecording({ base, board, rec, out, seconds, width, height, 
 		[
 			...ffmpeg.slice(1),
 			"-y", "-hide_banner", "-loglevel", "error",
-			"-r", String(fps), "-f", "h264", "-i", "pipe:0",
+			// IVF carries each frame's time: frames that did not change are not sent (R-165).
+			"-f", "ivf", "-i", "pipe:0",
 			"-i", inside("audio"),
 			"-map", "0:v", "-map", "1:a",
 			"-c:v", "copy", "-c:a", "aac", "-b:a", "96k",
@@ -95,7 +96,7 @@ async function renderRecording({ base, board, rec, out, seconds, width, height, 
 			},
 		);
 		page.on("pageerror", (e) => log(`page error: ${e.message}`));
-		const raw = process.env.KEEP_RAW ? createWriteStream(path.join(tmp, "raw.h264")) : null;
+		const raw = process.env.KEEP_RAW ? createWriteStream(path.join(tmp, "raw.ivf")) : null;
 		await page.exposeFunction("__emit", (b64) => {
 			const b = Buffer.from(b64, "base64");
 			raw?.write(b);
@@ -110,9 +111,10 @@ async function renderRecording({ base, board, rec, out, seconds, width, height, 
 		await page.evaluate(() => window.__replay.ready);
 		log("loaded, rendering");
 		const t1 = Date.now();
-		({ frames } = await page.evaluate((o) => window.__replay.encode(o), { width, height, fps, bitrate, seconds }));
+		let encoded;
+		({ frames, encoded } = await page.evaluate((o) => window.__replay.encode(o), { width, height, fps, bitrate, seconds }));
 		const took = (Date.now() - t1) / 1000;
-		log(`${frames} frames in ${took.toFixed(1)} s = ${(frames / took).toFixed(0)} frames/s (${(frames / fps / took).toFixed(1)}x real time)`);
+		log(`${frames} frames (${encoded} encoded) in ${took.toFixed(1)} s = ${(frames / took).toFixed(0)} frames/s (${(frames / fps / took).toFixed(1)}x real time)`);
 	} catch (e) {
 		ff.kill();
 		throw e;
