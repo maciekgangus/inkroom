@@ -194,6 +194,8 @@ var migrations = []migration{
 	stmt(aiSchema),
 	// The calculations behind an AI chat answer, as JSON (R-154, ADR 0053).
 	stmt("ALTER TABLE ai_messages ADD COLUMN calc TEXT NOT NULL DEFAULT ''"),
+	// The voices of participants in a recording, as separate tracks (R-116).
+	addRecordingVoices,
 }
 
 func addGoogleSub(tx *sql.Tx) error {
@@ -626,7 +628,7 @@ func (s *Store) BoardsVisitedBy(userID int64) ([]Board, error) {
 }
 
 // PanelBoardIDs lists the ids of the boards on userID's panel: the ones they own and the ones
-// they were invited to (R-160).
+// they were invited to (R-161).
 func (s *Store) PanelBoardIDs(userID int64) ([]string, error) {
 	rows, err := s.db.Query(`SELECT board_id FROM board_owners WHERE user_id = ?
 		UNION SELECT board_id FROM visits WHERE user_id = ?`, userID, userID)

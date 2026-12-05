@@ -57,6 +57,8 @@ type app struct {
 	// renderToken is the secret of the renderer, which renders videos of recordings (R-115,
 	// ADR 0029); "" when there is none, and then no video is queued.
 	renderToken string
+	// voiceIPLimit caps the voice tracks one address opens in an hour (R-116).
+	voiceIPLimit *rateLimiter
 	// minRecording is the shortest recording worth keeping; a shorter one is dropped when it ends.
 	minRecording time.Duration
 	// ai runs the AI analysis of boards through segmentsvc (R-124, ADR 0034).
@@ -94,6 +96,7 @@ func newApp(staticDir string, st *store.Store) *app {
 		clientLog:         logx.For("client"),
 		clientLimit:       newRateLimiter(time.Now, clientErrorsPerHour, time.Hour, clientLimiterKeys),
 		clientIPLimit:     newRateLimiter(time.Now, clientIPsPerHour, time.Hour, clientLimiterKeys),
+		voiceIPLimit:      newRateLimiter(time.Now, voiceStartsPerIP, time.Hour, clientLimiterKeys),
 		imageIPLimit:      newRateLimiter(time.Now, maxImageUploadsPerIP, imageUploadWindow, clientLimiterKeys),
 		feedbackIPLimit:   newRateLimiter(time.Now, feedbackPerIPHour, time.Hour, clientLimiterKeys),
 		wsConns:           newConnLimiter(),
@@ -205,6 +208,10 @@ func (a *app) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/boards/{id}/recordings/{rec}/parts/{n}", a.putRecordingPart)
 	mux.HandleFunc("POST /api/boards/{id}/recordings/{rec}/events/{n}", a.recordingEvents)
 	mux.HandleFunc("PUT /api/boards/{id}/recordings/{rec}/events/{n}", a.putRecordingEvents)
+	mux.HandleFunc("POST /api/boards/{id}/voice", a.joinVoice)
+	mux.HandleFunc("POST /api/boards/{id}/recordings/{rec}/tracks/{track}/parts/{n}", a.voicePart)
+	mux.HandleFunc("PUT /api/boards/{id}/recordings/{rec}/tracks/{track}/parts/{n}", a.putVoicePart)
+	mux.HandleFunc("POST /api/boards/{id}/recordings/{rec}/tracks/{track}/finish", a.finishVoice)
 	mux.HandleFunc("GET /api/boards/{id}/recordings/{rec}/play", a.playRecording)
 	mux.HandleFunc("GET /api/boards/{id}/recordings/{rec}/files/{name...}", a.recordingFile)
 	mux.HandleFunc("POST /api/boards/{id}/recordings/{rec}/finish", a.finishRecording)

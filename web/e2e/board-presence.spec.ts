@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { E2E_LOGIN } from "./helpers";
 
-// R-160: who is on a board shows on its entry in the panel, and pressing it opens no board.
+// R-161: who is on a board shows on its entry in the panel, and pressing it opens no board.
 test("the panel shows who is on a board and names them without opening it", async ({
 	page,
 	browser,

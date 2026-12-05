@@ -2235,7 +2235,7 @@ export function Panel({
 
 interface RowProps {
 	board: BoardSummary;
-	/** Who is on the board right now (R-160). */
+	/** Who is on the board right now (R-161). */
 	present?: api.PresentPerson[];
 	mine: boolean;
 	/** Draw the row as a tile with a picture of the board (R-052). */

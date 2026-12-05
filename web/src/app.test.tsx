@@ -683,7 +683,7 @@ describe("App", () => {
 			});
 		});
 
-		describe("who is on a board right now (R-160)", () => {
+		describe("who is on a board right now (R-161)", () => {
 			const people = (...names: string[]) => ({
 				body: { boards: { [ID]: names.map((name) => ({ name })) } },
 			});

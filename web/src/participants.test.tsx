@@ -5,7 +5,13 @@ import { cursorColor } from "./cursor-colors";
 import { Participants } from "./participants";
 
 const mount = (
-	peers: { id: string; name: string; avatar?: string; recording?: boolean }[],
+	peers: {
+		id: string;
+		name: string;
+		avatar?: string;
+		recording?: boolean;
+		voice?: boolean;
+	}[],
 	selfId = "me",
 ) => {
 	const root = document.createElement("div");
@@ -255,5 +261,17 @@ describe("Participants: colours and shape", () => {
 	test("no dot when nobody records", () => {
 		const root = mount([{ id: "a1", name: "Ann" }]);
 		expect(root.querySelector("[role='status']")).toBeNull();
+	});
+
+	test("marks whose voice goes into the recording (R-116)", () => {
+		const root = mount([
+			{ id: "a", name: "Anna" },
+			{ id: "b", name: "Bob", voice: true },
+		]);
+		const marked = root.querySelectorAll(".voice-mark");
+		expect(marked).toHaveLength(1);
+		expect(marked[0].closest("[aria-label]")?.getAttribute("title")).toContain(
+			"głos w nagraniu",
+		);
 	});
 });

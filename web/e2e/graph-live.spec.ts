@@ -135,3 +135,47 @@ test("a connection that went silent is replaced when the page is looked at again
 	expect(connections).toBeGreaterThan(1);
 	await ctx.close();
 });
+
+test("a graph being dragged moves at the other person before it is let go (R-126)", async ({
+	browser,
+}) => {
+	const ctx = await browser.newContext({
+		viewport: { width: 1200, height: 800 },
+		colorScheme: "light",
+	});
+	await ctx.request.post("/api/login", { data: E2E_LOGIN });
+	const board = await (
+		await ctx.request.post("/api/boards", { data: { name: "graph drag" } })
+	).json();
+	const a = await ctx.newPage();
+	const b = await ctx.newPage();
+	for (const p of [a, b]) {
+		await p.goto(`/b/${board.id}`);
+		await p.waitForSelector(".participants");
+	}
+	await a.locator("[aria-label='plane']").tap();
+	await a.mouse.click(420, 420);
+	await a.locator(".panel-tile").tap();
+	await a.locator("[aria-label='fn add']").tap();
+	await a.locator("[aria-label='fn add linear']").tap();
+	await expect.poll(() => redPixels(b), { timeout: 5000 }).toBeGreaterThan(100);
+	// what b sees of the sheet, both layers together
+	const seen = () =>
+		b.screenshot({ clip: { x: 300, y: 300, width: 240, height: 240 } });
+	await b.waitForTimeout(500);
+	const before = await seen();
+	await a.mouse.dblclick(420, 420);
+	await a.mouse.move(420, 420);
+	await a.mouse.down();
+	await a.mouse.move(500, 380, { steps: 5 });
+	// the button is still down
+	await expect
+		.poll(async () => (await seen()).equals(before), { timeout: 5000 })
+		.toBe(false);
+	await b.waitForTimeout(500);
+	const held = await seen();
+	await a.mouse.up();
+	await b.waitForTimeout(500);
+	expect((await seen()).equals(held)).toBe(true); // letting go changes nothing more
+	await ctx.close();
+});

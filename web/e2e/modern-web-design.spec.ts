@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { E2E_LOGIN, openBoard } from "./helpers";
+import { E2E_LOGIN, openBoard, pickTheme } from "./helpers";
 
 function intersects(
 	a: { x: number; y: number; width: number; height: number },
@@ -56,12 +56,19 @@ test("viewport allows zoom, color-scheme is declared, and theme-color tracks the
 	await expect(themeMeta).toHaveCount(1);
 	await expect(themeMeta).toHaveAttribute("content", "#f7f7f9");
 
-	await page.locator('button[aria-label="toggle theme"]').click();
+	await pickTheme(page, "Ciemny");
 	await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 	await expect(themeMeta).toHaveCount(1);
 	await expect(themeMeta).toHaveAttribute("content", "#0e0f13");
 
-	await page.locator('button[aria-label="toggle theme"]').click();
+	await pickTheme(page, "Czarny (OLED)");
+	await expect(themeMeta).toHaveAttribute("content", "#000000");
+	await expect(page.locator("body")).toHaveCSS(
+		"background-color",
+		"rgb(0, 0, 0)",
+	);
+
+	await pickTheme(page, "Jasny");
 	await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 	await expect(themeMeta).toHaveAttribute("content", "#f7f7f9");
 });

@@ -5,7 +5,7 @@ import (
 	"slices"
 )
 
-// Present is someone on a board as the panel shows them (R-160).
+// Present is someone on a board as the panel shows them (R-161).
 type Present struct {
 	Name   string `json:"name"`
 	Avatar string `json:"avatar,omitempty"`

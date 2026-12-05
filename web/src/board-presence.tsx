@@ -10,7 +10,7 @@ const ASK_EVERY_MS = 10_000;
 const MAX_SHOWN = 3;
 
 /**
- * Who is on each board of the panel right now (R-160). Asked again every few seconds while the
+ * Who is on each board of the panel right now (R-161). Asked again every few seconds while the
  * tab is visible and at once when it comes back. When asking fails nobody is shown: old chips
  * would claim somebody is there.
  */
@@ -48,7 +48,7 @@ const initial = (name: string): string =>
 	name.match(/[\p{L}\p{N}]/u)?.[0].toLocaleUpperCase() ?? "?";
 
 /**
- * The people on one board, on its entry in the panel (R-160): a green dot and a few chips.
+ * The people on one board, on its entry in the panel (R-161): a green dot and a few chips.
  * Pointing at them or pressing them names everybody; it never opens the board.
  */
 export function BoardPresence({

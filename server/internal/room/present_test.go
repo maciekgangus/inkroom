@@ -3,7 +3,7 @@ package room
 import "testing"
 
 // One browser may hold two tabs under different names: the panel must not flip between them,
-// so the newest connection speaks for the person (R-160), as in the list on the board (R-046).
+// so the newest connection speaks for the person (R-161), as in the list on the board (R-046).
 func TestPresentNamesAPersonByTheirNewestConnection(t *testing.T) {
 	r := New()
 	for _, name := range []string{"Ola", "Olka", "Aleksandra"} {
