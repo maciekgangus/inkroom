@@ -194,6 +194,8 @@ var migrations = []migration{
 	stmt(aiSchema),
 	// The calculations behind an AI chat answer, as JSON (R-154, ADR 0053).
 	stmt("ALTER TABLE ai_messages ADD COLUMN calc TEXT NOT NULL DEFAULT ''"),
+	// The voices of participants in a recording, as separate tracks (R-116).
+	addRecordingVoices,
 }
 
 func addGoogleSub(tx *sql.Tx) error {

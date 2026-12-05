@@ -75,6 +75,21 @@
 	--org-slate: #9093a3;
 	--swatch-edge: color-mix(in srgb, var(--text) 16%, transparent);
 }
+/* The black theme (R-160): the dark one on true black. Borders part the surfaces, since a shadow
+   cannot be seen on black; nothing is pure white. */
+:root[data-theme="dark"][data-black] {
+	--bg: #000;
+	--surface: #0d0e12;
+	--surface-hover: #1a1b22;
+	--border: #2a2b35;
+	--text: #dcdde4;
+	--muted: #8b8e9e;
+	--accent-soft: #1c1d40;
+	--icon: #b9bbc8;
+	--board: #000;
+	--grid: #1d1e26;
+	--grid-strong: #343642;
+}
 html,
 body {
 	margin: 0;
@@ -392,6 +407,7 @@ input::placeholder {
 	gap: 6px;
 }
 .panel-tools > button,
+.panel-tools > .theme-choice > button,
 .panel-icon-btn {
 	display: inline-flex;
 	align-items: center;
@@ -414,12 +430,14 @@ input::placeholder {
 @media (hover: hover) {
 	.panel-icon-btn:hover,
 	.panel-tools > button:hover:not(:disabled),
+	.panel-tools > .theme-choice > button:hover:not(:disabled),
 	.chip:hover:not(:disabled) {
 		background: var(--surface-hover);
 		border-color: var(--grid-strong);
 	}
 }
 .panel-tools > button svg,
+.panel-tools > .theme-choice > button svg,
 .panel-icon-btn svg {
 	width: 18px;
 	height: 18px;
@@ -1747,6 +1765,15 @@ a.open-link {
 	background-color: #f5f6fa;
 	filter: invert(0.91) hue-rotate(180deg);
 }
+/* Black theme (R-160): the page of a thumbnail turns truly black and its light is held at 85%. */
+:root[data-theme="dark"][data-black] .preview-box {
+	background-color: #fff;
+	filter: invert(1) hue-rotate(180deg) brightness(0.85);
+}
+/* The small map is a miniature of the board too: its pictures are held back like the rest. */
+:root[data-theme="dark"][data-black] .minimap canvas {
+	filter: brightness(0.85);
+}
 .preview-box.loading {
 	background:
 		linear-gradient(
@@ -2550,6 +2577,7 @@ a.open-link {
 	.workspace-actions > button.icon-btn,
 	.panel-search-end .icon-btn,
 	.panel-tools > button,
+	.panel-tools > .theme-choice > button,
 	.panel-icon-btn,
 	.card-quiet-btn,
 	.board-select-btn,
@@ -2593,6 +2621,7 @@ a.open-link {
 	.workspace-actions > button.icon-btn,
 	.panel-search-end .icon-btn,
 	.panel-tools > button,
+	.panel-tools > .theme-choice > button,
 	.panel-icon-btn,
 	.card-quiet-btn,
 	.board-select-btn,
@@ -3067,6 +3096,58 @@ canvas {
 .corner {
 	flex-direction: column;
 	gap: 2px;
+}
+.theme-choice {
+	position: relative;
+	display: inline-flex;
+}
+.theme-menu {
+	position: absolute;
+	top: calc(100% + 6px);
+	right: 0;
+	z-index: 20;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding: 6px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-lg);
+	background: var(--surface);
+	box-shadow: var(--shadow);
+}
+.theme-menu button {
+	height: 44px;
+	justify-content: flex-start;
+	text-align: left;
+	white-space: nowrap;
+	border-color: transparent;
+	background: transparent;
+}
+.theme-menu button[aria-checked="true"] {
+	background: var(--accent-soft);
+	color: var(--accent-text);
+}
+/* On a phone the header's buttons wrap to the left edge, so the list opens to the right. */
+@media (max-width: 560px) {
+	.panel-header .theme-menu {
+		right: auto;
+		left: 0;
+	}
+}
+/* In the corner of a page the button sits at the bottom left: the list opens beside it, upwards. */
+.corner .theme-menu {
+	top: auto;
+	bottom: -6px;
+	right: auto;
+	left: calc(100% + 12px);
+}
+.corner .theme-menu button {
+	width: auto;
+	padding: 0 14px;
+	color: var(--text);
+}
+.corner .theme-menu button[aria-checked="true"] {
+	color: var(--accent-text);
 }
 .feedback-form,
 .feedback-thanks {
@@ -4780,6 +4861,14 @@ dialog.shortcuts-dialog::backdrop {
 .follow-chip.following svg {
 	color: var(--accent);
 }
+/* Joining one's voice to the recording (R-116). */
+.follow-chip.voice-chip.on {
+	border-color: var(--danger);
+}
+.follow-chip.voice-chip.on,
+.follow-chip.voice-chip.on svg {
+	color: var(--danger);
+}
 .follow-chip.notice {
 	padding-right: 12px;
 	color: var(--muted);
@@ -5816,6 +5905,27 @@ dialog.shortcuts-dialog::backdrop {
 .rec-note {
 	white-space: normal;
 	width: 260px;
+}
+
+/* The mark of a person whose microphone goes into the recording. */
+.participant .voice-mark {
+	position: absolute;
+	left: -4px;
+	bottom: -4px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 16px;
+	height: 16px;
+	box-sizing: border-box;
+	border: 2px solid var(--surface);
+	border-radius: 50%;
+	background: var(--danger);
+	color: #fff;
+}
+.participant .voice-mark svg {
+	width: 9px;
+	height: 9px;
 }
 
 /* The player of a recorded lesson (R-114): a title and a way back at the top, the controls below. */

@@ -28,6 +28,8 @@ export interface Peer {
 	avatar?: string;
 	/** This person records the lesson (R-094). */
 	recording?: boolean;
+	/** This person's microphone goes into the recording (R-116). */
+	voice?: boolean;
 	/** Account id when the participant is logged into an Inkroom account (R-123). */
 	userId?: number;
 	/** True when this participant owns or co-owns this board (R-122, R-123). */
@@ -179,6 +181,7 @@ export class SyncClient {
 	private laserScheduled = false;
 	private following = ""; // id of the person whose view we follow (R-093)
 	private recording = false; // we record the lesson (R-094): told again after a reconnect
+	private voice = false; // our microphone goes into it (R-116): told again too
 	/** Sees every message in and out while a lesson is recorded (R-113); null the rest of the time. */
 	private tap:
 		| ((m: { t: string } & Record<string, unknown>, outgoing: boolean) => void)
@@ -250,6 +253,8 @@ export class SyncClient {
 		this.stopBeat();
 		this.beat = setInterval(() => {
 			if (!this.isOpen) return;
+			// A pointer at rest is shown again, or the others would take it for a dead one.
+			if (this.cursorSent) this.sendCursor(this.cursorSent);
 			const now = this.now();
 			const quiet = now - this.lastIn;
 			if (quiet >= DEAD_AFTER_MS) this.lost();
@@ -323,17 +328,27 @@ export class SyncClient {
 	private setPeers(raw: unknown[]): void {
 		this.peersIn = raw.flatMap((p) => {
 			if (typeof p !== "object" || p === null) return [];
-			const { id, name, muted, follows, avatar, recording, userId, owner } =
-				p as {
-					id?: unknown;
-					name?: unknown;
-					muted?: unknown;
-					follows?: unknown;
-					avatar?: unknown;
-					recording?: unknown;
-					userId?: unknown;
-					owner?: unknown;
-				};
+			const {
+				id,
+				name,
+				muted,
+				follows,
+				avatar,
+				recording,
+				voice,
+				userId,
+				owner,
+			} = p as {
+				id?: unknown;
+				name?: unknown;
+				muted?: unknown;
+				follows?: unknown;
+				avatar?: unknown;
+				recording?: unknown;
+				voice?: unknown;
+				userId?: unknown;
+				owner?: unknown;
+			};
 			if (typeof id !== "string" || typeof name !== "string") return [];
 			return [
 				{
@@ -343,6 +358,7 @@ export class SyncClient {
 					...(typeof follows === "string" && follows ? { follows } : {}),
 					...(typeof avatar === "string" && avatar ? { avatar } : {}),
 					...(recording === true ? { recording } : {}),
+					...(voice === true ? { voice } : {}),
 					...(typeof userId === "number" && userId > 0 ? { userId } : {}),
 					...(owner === true ? { owner } : {}),
 				},
@@ -376,6 +392,14 @@ export class SyncClient {
 			return;
 		}
 		if (!this.isOpen || !this.opts.self) return;
+		this.sendCursor(pos);
+		this.cursorSent = pos;
+		this.cursorOut = null;
+		this.cursorLastSent = this.now();
+	}
+
+	private sendCursor(pos: { x: number; y: number }): void {
+		if (!this.opts.self) return;
 		this.send({
 			t: "cursor",
 			id: this.opts.self.authorId,
@@ -383,9 +407,6 @@ export class SyncClient {
 			x: pos.x,
 			y: pos.y,
 		});
-		this.cursorSent = pos;
-		this.cursorOut = null;
-		this.cursorLastSent = this.now();
 	}
 
 	/** Reports a point of our laser pointer; the points of a frame go out together. */
@@ -432,6 +453,12 @@ export class SyncClient {
 	setRecording(on: boolean): void {
 		this.recording = on;
 		this.send({ t: "recording", on });
+	}
+
+	/** Tells everyone whether our microphone goes into the recording now (R-116). */
+	setVoice(on: boolean): void {
+		this.voice = on;
+		this.send({ t: "voice", on });
 	}
 
 	/** Starts following the view of the person with this id; an empty id stops (R-093). */
@@ -776,6 +803,7 @@ export class SyncClient {
 		}
 		if (this.following) this.send({ t: "follow", id: this.following });
 		if (this.recording) this.send({ t: "recording", on: true });
+		if (this.voice) this.send({ t: "voice", on: true });
 		for (const { op, merged } of this.pending.values()) {
 			this.board.applyRemote(op);
 			if (merged && op.t === "add")
