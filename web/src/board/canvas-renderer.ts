@@ -12,6 +12,7 @@ import { intersects, strokeBounds } from "./bounds";
 import { type Card, cardRect, paintCards } from "./card";
 import type { Renderer } from "./controller";
 import { planeFrame, sampleFn } from "./functions";
+import { type AidStyle, onWindow } from "./graph-aids";
 import type { ImageCache } from "./image-cache";
 import { imageRect } from "./image-geometry";
 import type { LaserLine } from "./laser";
@@ -25,6 +26,7 @@ import {
 	layerMargin,
 } from "./overdraw";
 import { PathBudget } from "./path-budget";
+import { pointAt, pointText } from "./plane-points";
 import { type GraphLook, lerpLook, lookOf, sameLook } from "./plane-view";
 import { pointCount } from "./points";
 import { type Frame, HANDLE_PX, ROT_OFFSET_PX } from "./selection-frame";
@@ -245,6 +247,8 @@ interface Extras {
 	plane: PlaneLook | null;
 	/** The function graphs of a coordinate plane, each as one path with its look (R-092). */
 	curves: { path: Path2D; color: string; w: number }[];
+	/** The points on those graphs (R-162), where they are now, with what is written beside them. */
+	fnPoints: { text: string; color: string; x: number; y: number }[];
 	labels: { text: string; x: number; y: number }[];
 }
 const extras = new WeakMap<Stroke, Extras>();
@@ -262,6 +266,25 @@ function curvesOf(s: Stroke, look: PlaneLook): Extras["curves"] {
 		const path = new Path2D();
 		for (const line of sampleFn(f, frame)) addPolyline(path, line);
 		return { path, color: f.color, w: f.w };
+	});
+}
+/** The points on a plane's graphs that are on its sheet now (R-162), in board units. */
+export function fnPointsOf(s: Stroke, look: PlaneLook): Extras["fnPoints"] {
+	if (!s.fnPoints?.length) return [];
+	const frame = planeFrame(look, s.cell ?? PLANE_CELL, s.view);
+	return s.fnPoints.flatMap((m) => {
+		const at = pointAt(m, s.fns ?? []);
+		const fn = s.fns?.find((f) => f.id === m.f);
+		if (!at || !fn || !onWindow(s, at.x, at.y)) return [];
+		const where = pointText(at.x, at.y, s.pi === true);
+		return [
+			{
+				text: m.hide ? m.name : `${m.name} ${where}`,
+				color: fn.color,
+				x: frame.cx + at.x * frame.ux,
+				y: frame.cy - at.y * frame.uy,
+			},
+		];
 	});
 }
 function extraPaths(s: Stroke): Extras | null {
@@ -298,6 +321,7 @@ function extraPaths(s: Stroke): Extras | null {
 			heads: lined(look?.heads),
 			plane: look,
 			curves: look ? curvesOf(s, look) : [],
+			fnPoints: look ? fnPointsOf(s, look) : [],
 			labels: parts?.labels ?? [],
 		};
 		extras.set(s, e);
@@ -514,6 +538,18 @@ function drawPlane(
 		}
 		ctx.restore();
 	}
+	drawNumbers(ctx, p, dev, color, L);
+	drawFnPoints(ctx, e, paper, p, dev, color, L.paper);
+}
+
+/** The numbers and the letters of the axes. */
+function drawNumbers(
+	ctx: CanvasRenderingContext2D,
+	p: PlaneLook,
+	dev: number,
+	color: string,
+	L: (typeof PLANE)["light"],
+): void {
 	if (!p.text.length || p.px * dev < 5) return;
 	// Each number sits on a halo of paper colour, so the grid does not cut through it.
 	ctx.lineJoin = "round";
@@ -537,6 +573,49 @@ function drawPlane(
 			ctx.fillText(t.t, t.x, t.y);
 		}
 	}
+	ctx.textAlign = "start";
+	ctx.textBaseline = "alphabetic";
+}
+
+/** The points of a plane (R-162): a dot in its graph's colour, a letter and the coordinates. */
+function drawFnPoints(
+	ctx: CanvasRenderingContext2D,
+	e: Extras,
+	sheet: Path2D,
+	p: PlaneLook,
+	dev: number,
+	ink: string,
+	halo: string,
+): void {
+	if (!e.fnPoints.length) return;
+	ctx.save();
+	ctx.clip(sheet);
+	ctx.lineJoin = "round";
+	ctx.textBaseline = "middle";
+	const size = 14;
+	ctx.font = `600 ${size}px ${TEXT_FONT_FAMILY}`;
+	for (const m of e.fnPoints) {
+		ctx.beginPath();
+		ctx.arc(m.x, m.y, 5, 0, Math.PI * 2);
+		ctx.fillStyle = m.color;
+		ctx.fill();
+		ctx.strokeStyle = halo;
+		ctx.lineWidth = 2;
+		ctx.stroke();
+		if (size * dev < 5) continue;
+		// Up and to the right, turned back where the sheet ends there.
+		const w = ctx.measureText(m.text).width;
+		const left = m.x + 10 + w > p.x0 + p.w;
+		const below = m.y - 22 < p.y0;
+		const x = left ? m.x - 9 : m.x + 9;
+		const y = m.y + (below ? 15 : -13);
+		ctx.textAlign = left ? "right" : "left";
+		ctx.lineWidth = size * 0.32;
+		ctx.strokeText(m.text, x, y);
+		ctx.fillStyle = ink;
+		ctx.fillText(m.text, x, y);
+	}
+	ctx.restore();
 	ctx.textAlign = "start";
 	ctx.textBaseline = "alphabetic";
 }
@@ -1236,6 +1315,17 @@ export class CanvasRenderer implements Renderer {
 	}
 
 	/** What a construction being drawn on a 3D sheet shows (R-133): drawn last on the live layer. */
+	private overlay:
+		| ((ctx: CanvasRenderingContext2D, style: AidStyle) => void)
+		| null = null;
+	setOverlay(
+		fn: ((ctx: CanvasRenderingContext2D, style: AidStyle) => void) | null,
+	): void {
+		if (!fn && !this.overlay) return;
+		this.overlay = fn;
+		this.schedule(false, true);
+	}
+
 	private spaceOverlay: ((ctx: CanvasRenderingContext2D) => void) | null = null;
 	setSpaceOverlay(fn: ((ctx: CanvasRenderingContext2D) => void) | null): void {
 		if (!fn && !this.spaceOverlay) return;
@@ -2164,6 +2254,15 @@ export class CanvasRenderer implements Renderer {
 			ctx.restore();
 		}
 		if (this.spaceOverlay) this.spaceOverlay(ctx);
+		if (this.overlay) {
+			const dark = this.ink("#ffffff").toLowerCase() === "#111111";
+			this.overlay(ctx, {
+				accent: this.hoverColor,
+				paper: dark ? PLANE.dark.paper : PLANE.light.paper,
+				ink: dark ? "#ececf1" : "#0f1117",
+				scale: this.viewport.scale,
+			});
+		}
 		if (this.hover) this.drawHover(ctx, this.hover);
 		// A glow is a blurred shadow, which is costly while dragging: not then. The bottleneck of a
 		// big selection is the network, not the drawing, so every selected element glows.
@@ -2187,6 +2286,7 @@ export class CanvasRenderer implements Renderer {
 			this.spaces.size === 0 &&
 			this.graphs.size === 0 &&
 			!this.spaceOverlay &&
+			!this.overlay &&
 			!this.drag &&
 			!this.hover &&
 			this.highlight.length === 0 &&

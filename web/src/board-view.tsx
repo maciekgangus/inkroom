@@ -640,6 +640,7 @@ export function BoardView({
 			setLasso: (path) => canvas.setLasso(path),
 			setHover: (el) => canvas.setHover(el),
 			setCards: (source) => canvas.setCards(source),
+			setOverlay: (fn) => canvas.setOverlay(fn),
 		};
 		const controller = new Controller(
 			board,
@@ -772,11 +773,13 @@ export function BoardView({
 			}
 			const want = penAt
 				? "none"
-				: controller.graphDragging
-					? "grabbing"
-					: overGraph
-						? "grab"
-						: toolCursor(settings.tool, controller.panning, turning);
+				: controller.graphSnapped
+					? "pointer"
+					: controller.graphDragging
+						? "grabbing"
+						: overGraph
+							? "grab"
+							: toolCursor(settings.tool, controller.panning, turning);
 			if (want === shownCursor) return;
 			shownCursor = want;
 			live.style.cursor = want;
@@ -1081,11 +1084,12 @@ export function BoardView({
 
 		/** Fingers that went down on the sheet in graph mode move its graph, not the board (R-126). */
 		const graphTouches = new Map<number, [number, number]>();
-		const moveGraph = () => {
+		const moveGraph = (lifted = false) => {
 			if (graphTouches.size > 0)
-				controller.graphPoints([...graphTouches.values()]);
+				controller.graphPoints([...graphTouches.values()], "touch");
 			else {
-				controller.graphRelease();
+				// A finger lifted where it pressed is a tap: it puts a point on a graph (R-162).
+				controller.graphRelease(lifted);
 				bump();
 			}
 		};
@@ -1225,7 +1229,7 @@ export function BoardView({
 			if (twice) turnSpace.current(twice);
 			if (e.pointerType === "touch") {
 				const graph = graphTouches.delete(e.pointerId);
-				if (graph) moveGraph();
+				if (graph) moveGraph(true);
 				else {
 					const wasPanning = gestures.active;
 					gestures.up(e);
@@ -1880,6 +1884,15 @@ export function BoardView({
 						? () => turnSpace.current(lone.id)
 						: undefined
 				}
+				onPoints={
+					lone?.kind === "plane"
+						? () => {
+								if (!ctl.current?.enterGraph(lone.id)) return;
+								setMenuOpenFor(null); // the menu would cover the graph
+								bump();
+							}
+						: undefined
+				}
 				onReshape={
 					lone?.kind === "space" && !reshapeRef.current?.on
 						? () => {
@@ -2362,7 +2375,11 @@ export function BoardView({
 			)}
 			{ctl.current?.graphId && settings.tool === "select" && (
 				<div class="toast notice graph-bar" role="status">
-					<span>Przeciągnij, aby przesunąć wykres</span>
+					<span>
+						{ctl.current.selection[0]?.fns?.length
+							? "Dotknij wykresu, aby dodać punkt. Przeciągnij, aby przesunąć."
+							: "Przeciągnij, aby przesunąć wykres"}
+					</span>
 					<button
 						type="button"
 						class="toast-undo"

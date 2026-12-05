@@ -5,7 +5,22 @@ import { type Card, type CardLook, cardValue } from "./card";
 import type { ClipElement } from "./clipboard";
 import { constrainEnd } from "./draw-aids";
 import { maxOf, minOf } from "./extent";
+import {
+	type AidStyle,
+	drawGraphAids,
+	onWindow,
+	sheetWindow,
+} from "./graph-aids";
 import { findHit, findObjectHit, loopTouches } from "./hit";
+import {
+	MAX_PLANE_POINTS,
+	nextPlaneName,
+	type PlanePoint,
+	pointAt,
+	pointFrom,
+	type Spot,
+	snapOnGraph,
+} from "./plane-points";
 import { onSheet, pinchView, sheetOffset } from "./plane-view";
 import {
 	type Frame,
@@ -92,6 +107,10 @@ export interface Renderer {
 	/** Where to ask for the cards of tasks (R-152) each time they are painted. */
 	setCards?(source: () => Card[]): void;
 	drawLive(stroke: Stroke | null): void;
+	/** Draws the aids of graph mode over the board (R-162), or takes them away. */
+	setOverlay?(
+		fn: ((ctx: CanvasRenderingContext2D, style: AidStyle) => void) | null,
+	): void;
 	redraw(strokes: Stroke[]): void;
 	/** The view moved: show it without painting every element (the picture is sharpened later). */
 	moveView?(): void;
@@ -163,6 +182,12 @@ const MIN_SHAPE_PX = 2;
 const HIT_PX = 8;
 /** How often (ms) the object under a resting cursor is looked for while the pointer moves (R-112). */
 const HOVER_MS = 50;
+/** How far a press on a graph reaches to snap, in screen px: a finger is the least exact (R-162). */
+const graphReach = (type: string) =>
+	type === "touch" ? 26 : type === "pen" ? 18 : 12;
+/** A press on the sheet that moved no further than this is a tap, not a drag (screen px). */
+const graphSlop = (type: string) =>
+	type === "touch" ? 10 : type === "pen" ? 8 : 4;
 /** Above this many selected elements the hover is skipped: repainting their glow is the cost (R-112). */
 const HOVER_MAX_SELECTION = 50;
 /** The smallest a selection can be scaled down to, in screen pixels. */
@@ -338,7 +363,13 @@ export class Controller {
 		from: Vec;
 		spread: number;
 		n: number;
+		/** Set while the press may still be a tap (R-162): where it began and with what. */
+		tap: { at: Vec; type: string } | null;
+		/** The point being slid along its graph, if the press began on one. */
+		mark: string | null;
 	} | null = null;
+	/** The place a press in graph mode would take, shown over the plane (R-162). */
+	private hot: Spot | null = null;
 	/** The wheel's zoom of the graph, shown at once and recorded as one step once the wheel rests. */
 	private graphWheel: {
 		base: Stroke;
@@ -558,7 +589,7 @@ export class Controller {
 				// In graph mode a press on the sheet moves the graph; anywhere else it leaves the mode
 				// and is a usual click (R-126).
 				if (this.overGraph(e.clientX, e.clientY))
-					this.graphPoints([[e.clientX, e.clientY]]);
+					this.graphPoints([[e.clientX, e.clientY]], e.pointerType);
 				else this.exitGraph();
 			}
 			if (!this.graphMove) this.startSelect(e);
@@ -640,7 +671,7 @@ export class Controller {
 			return;
 		}
 		if (this.graphMove) {
-			this.graphPoints([[e.clientX, e.clientY]]);
+			this.graphPoints([[e.clientX, e.clientY]], e.pointerType);
 			return;
 		}
 		if (this.edit) {
@@ -722,7 +753,7 @@ export class Controller {
 			return;
 		}
 		if (this.graphMove) {
-			this.graphRelease();
+			this.graphRelease(true);
 			return;
 		}
 		if (this.edit) {
@@ -848,6 +879,8 @@ export class Controller {
 	}
 
 	pointerCancel(e: PointerInput): void {
+		// A press taken away by the browser is no tap: it puts no point (R-162).
+		if (this.graphMove) this.graphMove.tap = null;
 		this.pointerUp(e);
 	}
 
@@ -856,6 +889,18 @@ export class Controller {
 	 * click would grab (R-112). A touch pointer never hovers — a finger pans the view (R-070).
 	 */
 	pointerHover(e: PointerInput): void {
+		if (
+			this.graph &&
+			this.activeId === null &&
+			e.pointerType !== "touch" &&
+			this.overGraph(e.clientX, e.clientY)
+		) {
+			// Over the plane in graph mode: what a tap would put a point on (R-162).
+			const spot = this.spotUnder([e.clientX, e.clientY], e.pointerType);
+			this.clearHover();
+			this.setHot(spot);
+			return;
+		}
 		if (!this.hoverAllowed(e)) {
 			this.clearHover();
 			return;
@@ -896,6 +941,7 @@ export class Controller {
 		this.hoverPending = null;
 		this.lastHoverAt = 0;
 		this.setHovered(null);
+		this.setHot(null);
 	}
 
 	/** Looks for the object under the pointer's position and shows it (at most every HOVER_MS). */
@@ -1492,9 +1538,16 @@ export class Controller {
 			.filter((s) => s.kind === "plane" && onSheet(s, p))
 			.at(-1);
 		if (!plane) return false;
-		this.select(plane.id);
-		this.graph = plane.id;
+		return this.enterGraph(plane.id);
+	}
+
+	/** Puts a plane in graph mode (R-126). False if it is not a plane that may be changed. */
+	enterGraph(id: string): boolean {
+		if (this.readOnly || this.board.get(id)?.kind !== "plane") return false;
+		this.select(id);
+		this.graph = id;
 		this.showFrame();
+		this.showAids();
 		this.onSelectionChange?.();
 		return true;
 	}
@@ -1512,6 +1565,8 @@ export class Controller {
 		this.graphRelease();
 		this.flushGraphWheel();
 		this.graph = null;
+		this.hot = null;
+		this.showAids();
 	}
 
 	/** The plane in graph mode, while it is still on the board. */
@@ -1531,8 +1586,10 @@ export class Controller {
 	 * Moves the graph with one or two pointers on the sheet (screen px): the point of the plane
 	 * under them stays under them, and two of them spread apart zoom it. When their number changes
 	 * the gesture goes on from where the graph is. The others see it move; `graphRelease` ends it.
+	 * A single press that stays put is a tap, which puts a point on a graph, and one that began on
+	 * a point slides that point instead (R-162).
 	 */
-	graphPoints(points: Vec[]): void {
+	graphPoints(points: Vec[], type = "mouse"): void {
 		const el = this.graphPlane();
 		if (!el || this.readOnly || points.length === 0) return;
 		this.flushGraphWheel();
@@ -1544,6 +1601,8 @@ export class Controller {
 		const spread = Math.max(1e-6, Math.hypot(a[0] - b[0], a[1] - b[1]));
 		const g = this.graphMove;
 		if (!g || g.n !== local.length) {
+			const first = !g && local.length === 1;
+			const mark = first ? this.fnPointUnder(el, points[0], type) : null;
 			this.graphMove = {
 				base: g?.base ?? el,
 				start: el,
@@ -1551,7 +1610,24 @@ export class Controller {
 				from: mid,
 				spread,
 				n: local.length,
+				tap: first ? { at: points[0], type } : null,
+				mark,
 			};
+			this.setHot(first && !mark ? this.spotUnder(points[0], type) : null);
+			return;
+		}
+		if (g.tap) {
+			const { at } = g.tap;
+			if (
+				Math.hypot(points[0][0] - at[0], points[0][1] - at[1]) <=
+				graphSlop(type)
+			)
+				return;
+			g.tap = null;
+			this.setHot(null);
+		}
+		if (g.mark) {
+			this.slideFnPoint(points[0], type);
 			return;
 		}
 		const cell = g.start.cell ?? PLANE_CELL;
@@ -1569,11 +1645,121 @@ export class Controller {
 		this.previewGraph(g.draft);
 	}
 
-	/** Records the drag or pinch of the graph as one undo step and sends it. */
-	graphRelease(): void {
+	/**
+	 * Records the drag or pinch of the graph, or of a point, as one undo step and sends it. With
+	 * `lifted` (the pointer was let go of, not taken away) a press that stayed put is a tap.
+	 */
+	graphRelease(lifted = false): void {
 		const g = this.graphMove;
 		this.graphMove = null;
-		if (g) this.commitGraph(g.base, g.draft);
+		if (!g) return;
+		if (g.tap) {
+			if (lifted && !g.mark) this.addFnPoint(g.tap.at, g.tap.type);
+		} else this.commitGraph(g.base, g.draft);
+		// A finger leaves nothing hovering behind.
+		this.setHot(null);
+	}
+
+	/** True when the pointer is at a place a press would snap to or put a point on (R-162). */
+	get graphSnapped(): boolean {
+		return this.hot !== null;
+	}
+
+	/** Where a press at a screen position would put a point on the plane in graph mode. */
+	private spotUnder(q: Vec, type: string, only?: string): Spot | null {
+		const el = this.graphPlane();
+		if (!el?.fns?.length || this.readOnly) return null;
+		const p = this.viewport.toWorld(q[0], q[1]);
+		if (!onSheet(el, p)) return null;
+		const [dx, dy] = sheetOffset(el, p);
+		const w = sheetWindow(el);
+		const spot = snapOnGraph({
+			fns: el.fns,
+			x: w.view[0] + dx / w.cell,
+			y: w.view[1] - dy / w.cell,
+			reach: graphReach(type) / this.viewport.scale / w.cell,
+			lo: w.lo,
+			hi: w.hi,
+			step: el.pi ? Math.PI / 12 : 0.5,
+			only,
+		});
+		return spot && onWindow(el, spot.x, spot.y) ? spot : null;
+	}
+
+	/** The id of the point of a plane under a screen position. */
+	private fnPointUnder(el: Stroke, q: Vec, type: string): string | null {
+		const [dx, dy] = sheetOffset(el, this.viewport.toWorld(q[0], q[1]));
+		const w = sheetWindow(el);
+		let best: string | null = null;
+		let bd = graphReach(type) / this.viewport.scale;
+		for (const m of el.fnPoints ?? []) {
+			const at = pointAt(m, el.fns ?? []);
+			if (!at) continue;
+			const d = Math.hypot(
+				(at.x - w.view[0]) * w.cell - dx,
+				(w.view[1] - at.y) * w.cell - dy,
+			);
+			if (d <= bd) {
+				bd = d;
+				best = m.id;
+			}
+		}
+		return best;
+	}
+
+	/** Puts a point where a tap landed on a graph, as one undo step (R-162). */
+	private addFnPoint(q: Vec, type: string): void {
+		const el = this.graphPlane();
+		const spot = this.spotUnder(q, type);
+		if (!el || !spot) return;
+		const fnPoints = el.fnPoints ?? [];
+		const taken = fnPoints.some((m) => {
+			const at = pointAt(m, el.fns ?? []);
+			return at && Math.hypot(at.x - spot.x, at.y - spot.y) < 1e-6;
+		});
+		if (taken || fnPoints.length >= MAX_PLANE_POINTS) return;
+		const mark = pointFrom(spot, this.newId(), nextPlaneName(fnPoints));
+		this.commitGraph(el, applyStyle(el, { fnPoints: [...fnPoints, mark] }));
+	}
+
+	/** Moves the point being dragged along its graph, snapping as a tap does. */
+	private slideFnPoint(q: Vec, type: string): void {
+		const g = this.graphMove;
+		const old = g?.start.fnPoints?.find((m) => m.id === g.mark);
+		if (!g || !old) return;
+		const spot = this.spotUnder(q, type, old.f);
+		this.setHot(spot);
+		if (!spot) return; // off its graph it stays where it was last
+		const moved: PlanePoint = {
+			...pointFrom(spot, old.id, old.name),
+			...(old.hide ? { hide: true } : {}),
+		};
+		g.draft = applyStyle(g.start, {
+			fnPoints: (g.start.fnPoints ?? []).map((m) =>
+				m.id === old.id ? moved : m,
+			),
+		});
+		this.previewGraph(g.draft);
+	}
+
+	private setHot(spot: Spot | null): void {
+		const a = this.hot;
+		if (a === spot || (a && spot && a.x === spot.x && a.y === spot.y)) return;
+		this.hot = spot;
+		this.showAids();
+	}
+
+	/** Hands the renderer what graph mode shows over its plane; null outside it. */
+	private showAids(): void {
+		const id = this.graph;
+		this.renderer.setOverlay?.(
+			id
+				? (ctx, style) => {
+						const el = this.board.get(id);
+						if (el) drawGraphAids(ctx, el, this.hot, style);
+					}
+				: null,
+		);
 	}
 
 	/**
