@@ -23,6 +23,19 @@ const ICONS = {
 	/** The tools that draw on a solid (R-133): a segment between two points. */
 	"con-seg":
 		"M7.2 16.8 16.8 7.2M4 18.5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0ZM17 5.5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0Z",
+	/** The strokes that mark equal lengths across a segment. */
+	"con-tick": "M3 12h18M10 7.5v9M14 7.5v9",
+	/** The ready constructions of a flat figure (R-158). */
+	"con-diag": "M5 5h14v14H5ZM5 19 19 5",
+	"con-alt": "M3 19h18L9 5ZM9 5v14M9 15.5h3.5V19",
+	"con-med": "M3 19h18L9 5ZM9 5l3 14M7.5 17v4M16.5 17v4",
+	"con-bis": "M4 19h16M4 19 13 5M4 19l15-8M12 19a8 8 0 0 0-2.7-6",
+	"con-perp": "M3 16h18M12 4v16M12 12.5h3.5V16M3 13.5v5M21 13.5v5",
+	"con-midline": "M3 19h18L12 4ZM7.5 11.5h9",
+	"con-radius": "M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0M12 12h8M12 12h.01",
+	"con-diameter": "M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0M6.3 17.7 17.7 6.3",
+	"con-chord": "M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0M5.1 16h13.8",
+	"con-tangent": "M3 14a7 7 0 1 0 14 0a7 7 0 1 0-14 0M6.6 3.9l13.8 8",
 	/** Grabbing a point and moving it. */
 	"con-move":
 		"M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3",

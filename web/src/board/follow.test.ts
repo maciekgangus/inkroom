@@ -119,6 +119,19 @@ describe("FollowState", () => {
 		expect(io.follow).toHaveBeenLastCalledWith("tutor");
 	});
 
+	test("the way back can be closed, and is offered again only after another follow", () => {
+		const { st } = make();
+		st.toggle("tutor");
+		st.userMoved();
+		st.forgetLost();
+		expect(st.lost).toBe("");
+		st.userMoved();
+		expect(st.lost).toBe("");
+		st.toggle("tutor");
+		st.userMoved();
+		expect(st.lost).toBe("tutor");
+	});
+
 	test("moving while not following changes nothing", () => {
 		const { io, st } = make();
 		st.userMoved();

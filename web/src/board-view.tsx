@@ -19,6 +19,8 @@ import {
 	serializeSelection,
 } from "./board/clipboard";
 import { Controller, type Renderer, type Settings } from "./board/controller";
+import { figureOf } from "./board/fig-marks";
+import { FigureMode } from "./board/fig-mode";
 import { FollowState, followStep } from "./board/follow";
 import { TouchGestures } from "./board/gestures";
 import { ImageCache } from "./board/image-cache";
@@ -57,6 +59,7 @@ import { ContextMenu, type MenuItem } from "./context-menu";
 import { assignColors } from "./cursor-colors";
 import { Cursors } from "./cursors";
 import { getExtraColor, setExtraColor } from "./extra-color";
+import { FigureStrip } from "./figure-strip";
 import { FollowBar } from "./follow-bar";
 import { frameBatch } from "./frame-batch";
 import { Icon } from "./icon";
@@ -279,6 +282,8 @@ export function BoardView({
 	const viewBridge = useRef<(sheet: Stroke) => void>(() => {});
 	/** The turning mode of 3D sheets (R-132), set up with the board. */
 	const orbitRef = useRef<SpaceOrbit | null>(null);
+	const figureRef = useRef<FigureMode | null>(null);
+	const drawOnFigure = useRef<(id: string) => void>(() => {});
 	/** The constructions drawn on the sheet being turned (R-133, a prototype). */
 	const buildRef = useRef<SpaceBuild | null>(null);
 	const reshapeRef = useRef<SpaceReshape | null>(null);
@@ -351,6 +356,22 @@ export function BoardView({
 			// private mode: the choice is just not remembered
 		}
 	};
+	/** The "show my view" button was put away with its cross (R-093); remembered on this device. */
+	const [showViewHidden, setShowViewHidden] = useState(() => {
+		try {
+			return localStorage.getItem("inkroom.showViewHidden") === "1";
+		} catch {
+			return false;
+		}
+	});
+	const hideShowView = () => {
+		setShowViewHidden(true);
+		try {
+			localStorage.setItem("inkroom.showViewHidden", "1");
+		} catch {
+			// private mode: the choice is just not remembered
+		}
+	};
 	const [calcOpen, setCalcOpen] = useState(false);
 	/**
 	 * Adds a picked, pasted or dropped image to the board, centred on `at` or in the view (set up
@@ -376,6 +397,9 @@ export function BoardView({
 	const [title, setTitle] = useState(boardName);
 	/** Who is on the board (R-046). */
 	const [peers, setPeers] = useState<Peer[]>([]);
+	/** The owner's invitation to their view, offered while there is somebody to invite (R-093). */
+	const showMyView =
+		owner && peers.length > 1 ? () => act((f) => f.showMyView()) : undefined;
 	const [peerMenu, setPeerMenu] = useState<{
 		peer: Peer;
 		x: number;
@@ -655,7 +679,7 @@ export function BoardView({
 		const orbit = new SpaceOrbit(board, viewport, {
 			show: (id, cam) => canvas.showSpace(id, cam, false),
 			changed: () => {
-				controller.setOrbiting(orbit.id);
+				controller.setOrbiting(orbit.id ?? figure.id);
 				if (!orbit.active) {
 					build.reset();
 					reshape.reset();
@@ -692,8 +716,39 @@ export function BoardView({
 		// The mode Kształt (R-134): the same live layer, one mode at a time.
 		const reshape = new SpaceReshape(board, viewport, orbit, spaceHost);
 		reshapeRef.current = reshape;
+		// Points and segments on a flat figure (R-158).
+		const figure: FigureMode = new FigureMode(board, viewport, {
+			authorId,
+			overlay: (fn) => canvas.setSpaceOverlay(fn),
+			changed: () => {
+				controller.setOrbiting(orbit.id ?? figure.id);
+				bump();
+			},
+			redraw: () => {
+				controller.refreshSelection();
+				canvas.redraw(board.strokes);
+			},
+			accent: spaceHost.accent,
+			paper: spaceHost.paper,
+			ink: spaceHost.ink,
+			font: TEXT_FONT_FAMILY,
+		});
+		figureRef.current = figure;
+		drawOnFigure.current = (id) => {
+			if (controller.readOnly) return;
+			orbit.exit();
+			controller.select(id);
+			figure.enter(id);
+		};
+		/** A double click or tap on a figure begins drawing on it. */
+		const enterFigure = (x: number, y: number) => {
+			if (controller.readOnly || !figure.enterAt(x, y)) return false;
+			controller.select(figure.id);
+			return true;
+		};
 		turnSpace.current = (id) => {
 			if (controller.readOnly) return;
+			figure.exit();
 			controller.select(id);
 			orbit.enter(id);
 		};
@@ -1107,6 +1162,10 @@ export function BoardView({
 				Math.hypot(e.clientX - d.x, e.clientY - d.y) > TAP_SLOP
 			)
 				return;
+			if (figure.active) {
+				figure.fingerTap(e);
+				return;
+			}
 			const prev = lastTap;
 			lastTap = { x: e.clientX, y: e.clientY, t: e.timeStamp };
 			if (
@@ -1118,7 +1177,8 @@ export function BoardView({
 			lastTap = null;
 			if (
 				settings.tool === "select" &&
-				controller.enterGraphAt(e.clientX, e.clientY)
+				(controller.enterGraphAt(e.clientX, e.clientY) ||
+					enterFigure(e.clientX, e.clientY))
 			)
 				bump();
 		};
@@ -1142,6 +1202,11 @@ export function BoardView({
 			}
 			// The turning mode takes every pointer on its sheet, a finger as well as a pen (R-132).
 			if (orbit.down(e)) {
+				if (e.pointerType !== "touch") live.setPointerCapture(e.pointerId);
+				return;
+			}
+			// On a figure being drawn on, the pen and the mouse construct (R-158).
+			if (figure.down(e)) {
 				if (e.pointerType !== "touch") live.setPointerCapture(e.pointerId);
 				return;
 			}
@@ -1175,7 +1240,7 @@ export function BoardView({
 			trackPen(e);
 			if (e.pointerType === "pen") gestures.penSeen(); // also while it hovers
 			if (reshape.move(e) || build.move(e)) return;
-			if (orbit.move(e)) return;
+			if (orbit.move(e) || figure.move(e)) return;
 			if (e.pointerType === "touch") {
 				if (graphTouches.has(e.pointerId)) {
 					graphTouches.set(e.pointerId, [e.clientX, e.clientY]);
@@ -1218,7 +1283,7 @@ export function BoardView({
 			penDown = false;
 			if (e.pointerType === "pen") gestures.penSeen();
 			if (reshape.up(e) || build.up(e)) return;
-			if (orbit.up(e)) return;
+			if (orbit.up(e) || figure.up(e)) return;
 			// A double tap on a 3D sheet begins turning it: with a finger in any tool, with a mouse or
 			// a pen in Zaznacz (in the others they draw).
 			const twice = orbit.noteUp(e, () =>
@@ -1250,7 +1315,7 @@ export function BoardView({
 			tapDown = null;
 			trackPen(e, false);
 			if (reshape.cancel(e) || build.cancel(e)) return;
-			if (orbit.cancel(e)) return;
+			if (orbit.cancel(e) || figure.cancel(e)) return;
 			if (e.pointerType === "touch") {
 				if (graphTouches.delete(e.pointerId)) return moveGraph();
 				return gestures.cancel(e);
@@ -1291,11 +1356,13 @@ export function BoardView({
 		const prevent = (e: Event) => e.preventDefault();
 		// A middle-button press would start the browser's autoscroll instead of panning the board.
 		const dblclick = (e: MouseEvent) => {
-			if (settings.tool !== "select") return;
-			// A text is edited; a plane shows its graph to be moved around (R-126).
+			if (settings.tool !== "select" || figure.active) return;
+			// A text is edited; a plane shows its graph to be moved around (R-126); a figure takes
+			// points and segments (R-158).
 			if (
 				!controller.editTextAt(e.clientX, e.clientY) &&
-				controller.enterGraphAt(e.clientX, e.clientY)
+				(controller.enterGraphAt(e.clientX, e.clientY) ||
+					enterFigure(e.clientX, e.clientY))
 			)
 				bump();
 		};
@@ -1378,6 +1445,10 @@ export function BoardView({
 				e.preventDefault();
 				return;
 			}
+			if (!e.ctrlKey && !e.metaKey && !e.altKey && figure.key(e.key)) {
+				e.preventDefault();
+				return;
+			}
 			// The keys of the turning mode: Esc, the arrows, 1 2 3 0, P, + and − (R-132).
 			if (orbit.active && !e.ctrlKey && !e.metaKey && !e.altKey) {
 				if (build.key(e.key) || orbit.key(e.key)) {
@@ -1390,6 +1461,7 @@ export function BoardView({
 				applyToolShortcut(e, settings, () => controller.select(null))
 			) {
 				orbit.exit(); // a change of tool ends the turning mode
+				figure.exit();
 				if (settings.tool !== "select") controller.clearHover();
 				e.preventDefault();
 				bump();
@@ -1556,6 +1628,7 @@ export function BoardView({
 		if (settings.tool !== "select") {
 			ctl.current?.clearHover();
 			ctl.current?.exitGraph(); // graph mode belongs to the select tool (R-126)
+			figureRef.current?.exit();
 		}
 	});
 
@@ -1634,6 +1707,7 @@ export function BoardView({
 		c.readOnly = readOnly;
 		if (readOnly) {
 			orbitRef.current?.exit();
+			figureRef.current?.exit();
 			c.clearHover();
 			c.select(null);
 			toolBeforeReadOnly.current ??= settings.tool;
@@ -1769,6 +1843,24 @@ export function BoardView({
 			},
 		};
 	})();
+	/** The bar of a figure being drawn on: where the figure is, and the mode (R-158). */
+	const figureBar = (() => {
+		const f = figureRef.current;
+		const el = f?.id ? boardRef.current?.get(f.id) : undefined;
+		if (!f || !el) return null;
+		const pts = elementCorners(el).map(([x, y]) => viewport.toScreen(x, y));
+		const ys = pts.map((p) => p[1]);
+		// The letters stand outside the figure.
+		const room = 30 * viewport.scale;
+		return {
+			f,
+			at: {
+				x: pts.reduce((s, p) => s + p[0], 0) / pts.length,
+				top: Math.min(...ys) - room,
+				bottom: Math.max(...ys) + room,
+			},
+		};
+	})();
 	/** A change in the panel: to the text being typed, or to the selection. */
 	const changeStyle = (patch: StylePatch, preview: boolean) => {
 		if (typing) {
@@ -1870,7 +1962,7 @@ export function BoardView({
 				/>
 			)}
 			<PropertiesPanel
-				elements={panelElements}
+				elements={figureRef.current?.active ? [] : panelElements}
 				colors={COLORS}
 				anchor={panelAnchor}
 				onClose={typing ? undefined : () => setMenuOpenFor(null)}
@@ -1879,6 +1971,11 @@ export function BoardView({
 				display={(c) => displayColor(c, currentTheme())}
 				onPreview={(patch) => changeStyle(patch, true)}
 				onChange={(patch) => changeStyle(patch, false)}
+				onMarks={
+					lone && !readOnly && figureOf(lone)
+						? () => drawOnFigure.current(lone.id)
+						: undefined
+				}
 				onTurn={
 					lone?.kind === "space" && orbitRef.current?.id !== lone.id
 						? () => turnSpace.current(lone.id)
@@ -1913,6 +2010,38 @@ export function BoardView({
 						: undefined
 				}
 			/>
+			{figureBar &&
+				(({ f, at }: NonNullable<typeof figureBar>) => (
+					<FigureStrip
+						at={at}
+						tool={f.tool}
+						color={f.color}
+						tools={f.tools}
+						hint={f.hint}
+						measures={f.measures}
+						onMeasures={() => f.toggleMeasures()}
+						onDouble={() => f.toggleDouble()}
+						selected={f.selected}
+						finger={
+							hasFinePointer()
+								? undefined
+								: {
+										on: f.fingerDraws,
+										set: (on) => {
+											f.fingerDraws = on;
+											bump();
+										},
+									}
+						}
+						onLabels={() => f.labels()}
+						onTool={(t) => f.setTool(t)}
+						onColor={(c) => f.setColor(c)}
+						onRename={(t) => f.rename(t)}
+						onDash={() => f.toggleDash()}
+						onRemove={() => f.remove()}
+						onDone={() => f.exit()}
+					/>
+				))(figureBar)}
 			{strip && (
 				<SpaceStrip
 					at={strip.at}
@@ -2053,6 +2182,7 @@ export function BoardView({
 						settings={settings}
 						onToolChange={() => {
 							orbitRef.current?.exit(); // a change of tool ends the turning mode
+							figureRef.current?.exit();
 							// Choosing a drawing tool lets go of the selection, so colour and width are back.
 							if (dropsSelection(settings.tool)) ctl.current?.select(null);
 							if (settings.tool !== "select") ctl.current?.clearHover();
@@ -2164,34 +2294,35 @@ export function BoardView({
 						canDelete={owner}
 						onRecording={(on) => syncRef.current?.setRecording(on)}
 					/>
-					<BoardMenuButton
-						onOpen={(at) => setBoardMenu((open) => (open ? null : at))}
-					/>
+					{/* The follow chips hang from the menu button, wherever the bar puts it. */}
+					<div class="menu-anchor">
+						<BoardMenuButton
+							onOpen={(at) => setBoardMenu((open) => (open ? null : at))}
+						/>
+						<FollowBar
+							following={peerName(followRef.current?.following)}
+							onStop={() => act((f) => f.toggle(f.following))}
+							invite={peerName(followRef.current?.invite)}
+							onJoin={() => act((f) => f.join())}
+							onDismiss={() => act((f) => f.dismissInvite())}
+							lost={peerName(followRef.current?.lost)}
+							onBack={() => act((f) => f.back())}
+							onForget={() => act((f) => f.forgetLost())}
+							notice={followRef.current?.notice}
+							watchers={followRef.current?.followers ?? 0}
+							onShowMyView={showViewHidden ? undefined : showMyView}
+							onHideShowMyView={hideShowView}
+						>
+							<VoiceControl
+								boardId={boardId}
+								name={name}
+								peers={peers}
+								selfId={authorId}
+								onVoice={(on) => syncRef.current?.setVoice(on)}
+							/>
+						</FollowBar>
+					</div>
 				</div>
-				<FollowBar
-					following={peerName(followRef.current?.following)}
-					onStop={() => act((f) => f.toggle(f.following))}
-					invite={peerName(followRef.current?.invite)}
-					onJoin={() => act((f) => f.join())}
-					onDismiss={() => act((f) => f.dismissInvite())}
-					lost={peerName(followRef.current?.lost)}
-					onBack={() => act((f) => f.back())}
-					notice={followRef.current?.notice}
-					watchers={followRef.current?.followers ?? 0}
-					onShowMyView={
-						owner && peers.length > 1
-							? () => act((f) => f.showMyView())
-							: undefined
-					}
-				>
-					<VoiceControl
-						boardId={boardId}
-						name={name}
-						peers={peers}
-						selfId={authorId}
-						onVoice={(on) => syncRef.current?.setVoice(on)}
-					/>
-				</FollowBar>
 			</div>
 			{menu && (
 				<ContextMenu
@@ -2357,6 +2488,7 @@ export function BoardView({
 									setOwnersOpen(true);
 								}
 							: undefined,
+						showMyView,
 					)}
 					onClose={() => setBoardMenu(null)}
 					trigger=".board-menu"

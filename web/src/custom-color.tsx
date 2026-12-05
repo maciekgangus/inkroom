@@ -200,6 +200,8 @@ function ColorPopover({
 	}, [tile]);
 	// A press outside shuts it (the tile itself toggles it, so it is "inside"); Escape shuts only this
 	// window and not the selection behind it, hence the capture and the stop.
+	const inside = useRef(false);
+	inside.current = spot === "inside";
 	useLayoutEffect(() => {
 		const key = (e: KeyboardEvent) => {
 			if (e.key !== "Escape") return;
@@ -208,10 +210,16 @@ function ColorPopover({
 			onClose();
 		};
 		const outside = (e: Event) => {
+			const t = e.target as HTMLElement;
+			if (t.closest?.(".color-popover, .swatch.custom")) return;
+			// Opened inside the menu, the whole menu is its home: shutting there would take its own
+			// sliders away, or move the buttons before the tap on one lands.
 			if (
-				!(e.target as HTMLElement).closest?.(".color-popover, .swatch.custom")
+				inside.current &&
+				tile.current?.closest(".properties, .space-strip")?.contains(t)
 			)
-				onClose();
+				return;
+			onClose();
 		};
 		addEventListener("keydown", key, true);
 		addEventListener("pointerdown", outside, true);
@@ -219,7 +227,7 @@ function ColorPopover({
 			removeEventListener("keydown", key, true);
 			removeEventListener("pointerdown", outside, true);
 		};
-	}, [onClose]);
+	}, [onClose, tile]);
 	if (spot === "inside") return <>{children}</>;
 	return (
 		<Portal>

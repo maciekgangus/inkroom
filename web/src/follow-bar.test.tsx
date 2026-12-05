@@ -9,6 +9,7 @@ const mount = (props: Partial<Parameters<typeof FollowBar>[0]> = {}) => {
 		onJoin: vi.fn(),
 		onDismiss: vi.fn(),
 		onBack: vi.fn(),
+		onForget: vi.fn(),
 	};
 	render(<FollowBar watchers={0} {...fns} {...props} />, root);
 	return { root, ...fns };
@@ -48,11 +49,27 @@ describe("FollowBar (R-093)", () => {
 		expect(m.onBack).toHaveBeenCalledOnce();
 	});
 
+	test("the cross closes the way back without going back", () => {
+		const m = mount({ lost: "Anna" });
+		button(m.root, "Zamknij").click();
+		expect(m.onForget).toHaveBeenCalledOnce();
+		expect(m.onBack).not.toHaveBeenCalled();
+	});
+
 	test("the owner can invite everybody to look where they look", () => {
 		const onShowMyView = vi.fn();
 		const m = mount({ onShowMyView });
 		button(m.root, "Pokaż mój widok").click();
 		expect(onShowMyView).toHaveBeenCalledOnce();
+	});
+
+	test("the cross hides that button without inviting anybody", () => {
+		const onShowMyView = vi.fn();
+		const onHideShowMyView = vi.fn();
+		const m = mount({ onShowMyView, onHideShowMyView });
+		button(m.root, "Schowaj przycisk").click();
+		expect(onHideShowMyView).toHaveBeenCalledOnce();
+		expect(onShowMyView).not.toHaveBeenCalled();
 	});
 
 	test("without the handler there is no such button", () => {

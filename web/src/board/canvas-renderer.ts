@@ -12,6 +12,7 @@ import type { Stroke } from "./board";
 import { intersects, strokeBounds } from "./bounds";
 import { type Card, cardRect, paintCards } from "./card";
 import type { Renderer } from "./controller";
+import { MARK_PX, layoutOf as marksLayout } from "./fig-marks";
 import { planeFrame, sampleFn } from "./functions";
 import { type AidStyle, onWindow } from "./graph-aids";
 import type { ImageCache } from "./image-cache";
@@ -810,6 +811,94 @@ function drawText(
 	}
 }
 
+/** The points, letters and segments of a figure (R-158), in board space: letters stay upright. */
+function drawMarks(
+	ctx: CanvasRenderingContext2D,
+	s: Stroke,
+	color: string,
+): void {
+	if (!s.marks?.length) return;
+	const { points, segments, angles, extensions } = marksLayout(s);
+	// Constructions are finer than the outline of their figure, as on a solid.
+	const width = Math.max(1.5, s.size * 0.65);
+	const thin = Math.max(1.2, s.size * 0.4);
+	const font = (style: string, px: number) =>
+		`${style} 600 ${px}px ${TEXT_FONT_FAMILY}`;
+	ctx.save();
+	if (s.opacity !== undefined) ctx.globalAlpha = s.opacity;
+	ctx.lineCap = "round";
+	ctx.lineWidth = thin;
+	ctx.font = font("italic", MARK_PX - 1);
+	ctx.textAlign = "center";
+	ctx.textBaseline = "middle";
+	const stroke = (a: [number, number], b: [number, number]) => {
+		ctx.beginPath();
+		ctx.moveTo(a[0], a[1]);
+		ctx.lineTo(b[0], b[1]);
+		ctx.stroke();
+	};
+	ctx.strokeStyle = color;
+	ctx.setLineDash([width * 3, width * 2.5]);
+	for (const [a, b] of extensions) stroke(a, b);
+	for (const g of angles) {
+		ctx.strokeStyle = ctx.fillStyle = g.color ?? color;
+		ctx.setLineDash([]);
+		const [x, y] = g.at;
+		const end = g.from + g.sweep;
+		if (g.right) {
+			// The sign of a right angle: a small square in it.
+			const k = g.r * 0.6;
+			const at = (u: number, v: number): [number, number] => [
+				x + k * (u * Math.cos(g.from) + v * Math.cos(end)),
+				y + k * (u * Math.sin(g.from) + v * Math.sin(end)),
+			];
+			stroke(at(1, 0), at(1, 1));
+			stroke(at(1, 1), at(0, 1));
+		} else
+			for (const r of g.double ? [g.r - 2.5, g.r + 1.5] : [g.r]) {
+				ctx.beginPath();
+				ctx.arc(x, y, r, g.from, end, g.sweep < 0);
+				ctx.stroke();
+			}
+		if (g.name) ctx.fillText(g.name, g.labelAt[0], g.labelAt[1]);
+	}
+	for (const g of segments) {
+		ctx.strokeStyle = g.color ?? color;
+		ctx.lineWidth = width;
+		ctx.setLineDash(g.dashed ? [width * 3, width * 2.5] : []);
+		stroke(g.a, g.b);
+		ctx.lineWidth = thin;
+		if (g.ticks) {
+			// Short strokes across the middle: lengths marked alike are equal.
+			ctx.setLineDash([]);
+			const len = Math.hypot(g.b[0] - g.a[0], g.b[1] - g.a[1]) || 1;
+			const ux = (g.b[0] - g.a[0]) / len;
+			const uy = (g.b[1] - g.a[1]) / len;
+			for (let i = 0; i < g.ticks; i++) {
+				const d = (i - (g.ticks - 1) / 2) * 4.5;
+				const x = (g.a[0] + g.b[0]) / 2 + ux * d;
+				const y = (g.a[1] + g.b[1]) / 2 + uy * d;
+				stroke([x - uy * 5, y + ux * 5], [x + uy * 5, y - ux * 5]);
+			}
+		}
+		if (g.label) {
+			ctx.fillStyle = g.color ?? color;
+			ctx.fillText(g.label, g.labelAt[0], g.labelAt[1]);
+		}
+	}
+	ctx.font = font("", MARK_PX);
+	for (const q of points) {
+		ctx.fillStyle = q.color ?? color;
+		if (!q.fixed) {
+			ctx.beginPath();
+			ctx.arc(q.pos[0], q.pos[1], Math.max(3, s.size * 0.9), 0, 2 * Math.PI);
+			ctx.fill();
+		}
+		if (q.name) ctx.fillText(q.name, q.labelAt[0], q.labelAt[1]);
+	}
+	ctx.restore();
+}
+
 /** Draws one element in `color` (and `fill`, for shapes); `path` is its (cached) path, unused for text. */
 function drawElement(
 	ctx: CanvasRenderingContext2D,
@@ -881,6 +970,7 @@ function drawElement(
 			}
 		}
 	});
+	drawMarks(ctx, s, color);
 }
 
 interface Cached {
@@ -2156,7 +2246,14 @@ export class CanvasRenderer implements Renderer {
 						ctx.stroke(paper);
 					});
 			} else {
-				drawElement(ctx, s, path, color, this.fill(s));
+				// Without its points and letters: glowing, they are hard to read (R-158).
+				drawElement(
+					ctx,
+					s.marks ? { ...s, marks: undefined } : s,
+					path,
+					color,
+					this.fill(s),
+				);
 			}
 		}
 		ctx.restore();
