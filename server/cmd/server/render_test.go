@@ -54,8 +54,21 @@ func (r *renderer) do(method, path, token string, body []byte) (int, []byte) {
 	return resp.StatusCode, b
 }
 
-// claim takes the next job; ok is false when the queue is empty.
+// claim takes the next video job, reporting the sound cleaned (R-164) on the way; ok is false when
+// the queue is empty.
 func (r *renderer) claim() (job map[string]any, ok bool) {
+	r.t.Helper()
+	for {
+		job, ok = r.claimAny()
+		if !ok || job["quality"] != "audio" {
+			return job, ok
+		}
+		r.post(job, "done", `{"bytes":1}`)
+	}
+}
+
+// claimAny takes the next job of any kind.
+func (r *renderer) claimAny() (job map[string]any, ok bool) {
 	r.t.Helper()
 	code, b := r.do("POST", "/render/claim", renderToken, nil)
 	if code == http.StatusNoContent {
