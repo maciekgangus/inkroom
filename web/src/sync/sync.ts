@@ -66,8 +66,8 @@ interface Options {
 	/** Called with another person's laser pointer points (R-068); `start` begins a new line. */
 	onLaser?: (id: string, points: [number, number][], start: boolean) => void;
 	/**
-	 * Called with a 3D sheet when only how it is looked at changed (another person turning it,
-	 * R-132): it glides on the live layer, the board is not painted again. Without it `onUpdate`
+	 * Called with a sheet when only how it is looked at changed (another person turning a 3D one,
+	 * R-132, or moving a graph, R-126): it glides on the live layer, the board is not painted again. Without it `onUpdate`
 	 * is called.
 	 */
 	onView?: (sheet: Stroke) => void;
@@ -843,7 +843,7 @@ export class SyncClient {
 	}
 
 	/**
-	 * A change of how a 3D sheet is looked at (ADR 0036): the echo of an older view of ours is
+	 * A change of how a 3D sheet (ADR 0036) or a graph (R-126) is looked at: the echo of an older view of ours is
 	 * skipped (the newer one is on its way, and showing the old one would turn the sheet back for
 	 * a moment); another view is put on the board and told through `onView`. Never a repaint.
 	 */
@@ -853,8 +853,8 @@ export class SyncClient {
 			mine?.op.t === "update" &&
 			JSON.stringify(mine.op.stroke) !== JSON.stringify(after);
 		this.acknowledge("update", after.id, after);
-		if (older || JSON.stringify(before.cam) === JSON.stringify(after.cam))
-			return false;
+		const look = (el: Stroke) => JSON.stringify([el.cam, el.view, el.cell]);
+		if (older || look(before) === look(after)) return false;
 		this.board.applyRemote({ t: "update", stroke: after });
 		this.opts.onView?.(this.board.get(after.id) ?? after);
 		return false;

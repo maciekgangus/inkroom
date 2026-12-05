@@ -4,6 +4,7 @@
  */
 import type { Stroke } from "./board";
 import { clamp } from "./clamp";
+import { PLANE_CELL } from "./shape-parts";
 import { centerOf, toLocal } from "./transform";
 
 type Vec = [number, number];
@@ -42,6 +43,32 @@ export function pinchView(
 		cell: next,
 	};
 }
+
+/** What of a plane changes when its graph is looked around: the view and the cell. */
+export interface GraphLook {
+	view: PlaneView;
+	cell: number;
+}
+
+export const lookOf = (el: Stroke): GraphLook => ({
+	view: el.view ?? [0, 0],
+	cell: el.cell ?? PLANE_CELL,
+});
+
+/** Whether two looks at a graph are the same on the screen (the glide is over). */
+export const sameLook = (a: GraphLook, b: GraphLook): boolean =>
+	Math.abs(a.view[0] - b.view[0]) < 1e-3 &&
+	Math.abs(a.view[1] - b.view[1]) < 1e-3 &&
+	Math.abs(a.cell - b.cell) < 1e-2;
+
+/** A step of the way from `a` to `b`, the part `k` of it; the cell grows by ratios. */
+export const lerpLook = (a: GraphLook, b: GraphLook, k: number): GraphLook => ({
+	view: [
+		a.view[0] + (b.view[0] - a.view[0]) * k,
+		a.view[1] + (b.view[1] - a.view[1]) * k,
+	],
+	cell: a.cell * (b.cell / a.cell) ** k,
+});
 
 /** A board point as an offset from the middle of a plane's sheet, along the sheet's edges. */
 export function sheetOffset(el: Stroke, p: Vec): Vec {

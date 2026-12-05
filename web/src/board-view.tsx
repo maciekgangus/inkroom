@@ -697,6 +697,14 @@ export function BoardView({
 			orbit.enter(id);
 		};
 		viewBridge.current = (sheet) => {
+			if (sheet.kind === "plane") {
+				// While our own hand moves this graph, theirs waits: ours is sent last and wins.
+				if (controller.keepGraph(sheet)) return;
+				canvas.showGraph(sheet.id, true);
+				if (controller.selection.some((s) => s.id === sheet.id))
+					controller.refreshSelection();
+				return;
+			}
 			const cam = camOf(sheet.cam);
 			// While our own hand turns it, theirs waits: ours is sent last and wins.
 			if (!orbit.remote(sheet.id, cam)) canvas.showSpace(sheet.id, cam, true);

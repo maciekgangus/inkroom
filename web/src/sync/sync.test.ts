@@ -1501,6 +1501,26 @@ describe("SyncClient", () => {
 			expect(vi.mocked(onUpdate).mock.calls.length).toBe(calls + 1);
 		});
 
+		test("another person's look around a graph is told as a view too (R-126)", () => {
+			const onView = withView();
+			const graph = (extra: Partial<Stroke> = {}): Stroke => {
+				const { cam: _, ...rest } = sheet(0);
+				return { ...rest, id: "pl", kind: "plane", ...extra };
+			};
+			sock().receive({ t: "add", stroke: graph() });
+			const calls = vi.mocked(onUpdate).mock.calls.length;
+			sock().receive({
+				t: "update",
+				stroke: graph({ view: [2, 1], cell: 60 }),
+			});
+			expect(board.get("pl")?.view).toEqual([2, 1]);
+			expect(onView).toHaveBeenCalledWith(board.get("pl"));
+			expect(vi.mocked(onUpdate).mock.calls.length).toBe(calls);
+			// Moving the sheet itself repaints as usual.
+			sock().receive({ t: "update", stroke: graph({ rot: 1 }) });
+			expect(vi.mocked(onUpdate).mock.calls.length).toBe(calls + 1);
+		});
+
 		test("the echo of an older view of ours is skipped: the newer one stays", () => {
 			withView();
 			board.setView("sp", { yaw: 50, pitch: 20, zoom: 1, pan: [0, 0] });
