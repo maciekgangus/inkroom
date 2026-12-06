@@ -50,6 +50,9 @@ export interface ChatInfo {
 	/** Only an account asks, paying with its own AI credits; null for a guest (R-148). */
 	loggedIn: boolean;
 	credits: number | null;
+	/** What each request costs in credits on Normal and on Pro (R-166). */
+	prices?: Record<string, number>;
+	pricesPro?: Record<string, number>;
 	threads: Thread[];
 }
 
@@ -111,20 +114,43 @@ export function applyChatEvent(threads: Thread[], e: ChatEvent): Thread[] {
 }
 
 /**
- * The ready-made requests and the style each answers in (R-151); the words sent to the model live
- * on the server. A free question ("ask") gets the style the model picked for it.
+ * The ready-made requests (R-166): one name on the button and over the answer, in two rows: help
+ * with solving from the least, then checking and learning. The words sent to the model live on
+ * the server; a free question ("ask") gets the request the model picked for it.
  */
 export const MODES = [
-	{ id: "hint", label: "Naprowadź", style: "Naprowadzanie" },
-	{ id: "next", label: "Następny krok", style: "Partiami" },
-	{ id: "check", label: "Sprawdź rozwiązanie", style: "Ocena ostra" },
-	{ id: "solve", label: "Rozwiąż", style: "Pełne rozwiązanie" },
-	{ id: "note", label: "Notatka z tematu", style: "Czysta teoria" },
-	{ id: "draw", label: "Narysuj", style: "Rysunek" },
+	{
+		id: "hint",
+		label: "Podpowiedź",
+		about: "Jedna wskazówka, bez wyniku",
+		row: 1,
+	},
+	{ id: "next", label: "Następny krok", about: "Jeden krok dalej", row: 1 },
+	{
+		id: "solve",
+		label: "Całe rozwiązanie",
+		about: "Wszystko krok po kroku, ze sprawdzeniem",
+		row: 1,
+	},
+	{
+		id: "check",
+		label: "Sprawdź moje rozwiązanie",
+		about: "Ostra ocena jak na maturze",
+		row: 2,
+	},
+	{
+		id: "note",
+		label: "Teoria",
+		about: "Wzory i skąd się biorą, bez liczb z zadania",
+		row: 2,
+	},
+	{
+		id: "draw",
+		label: "Rysunek",
+		about: "Wykres albo rysunek z komentarzem",
+		row: 2,
+	},
 ] as const;
 
 export const modeLabel = (mode: string): string =>
 	MODES.find((m) => m.id === mode)?.label ?? "";
-
-export const styleLabel = (mode: string): string =>
-	MODES.find((m) => m.id === mode)?.style ?? "";

@@ -141,7 +141,7 @@ describe("ChatPanel (R-145)", () => {
 		);
 		vi.mocked(api.askThread).mockRejectedValue(new Error("Za szybko"));
 		await show();
-		await click("Naprowadź");
+		await click("Podpowiedź");
 		expect(api.askThread).toHaveBeenCalledWith(
 			"b",
 			"t1",
@@ -204,7 +204,7 @@ describe("ChatPanel (R-145)", () => {
 		await show();
 		await act(() => model("Pro")?.click());
 		await flush();
-		await click("Naprowadź");
+		await click("Podpowiedź");
 		expect(vi.mocked(api.askThread).mock.calls[0]?.[5]).toBe(true);
 		expect(localStorage.getItem("inkroom.chat.better")).toBe("1");
 	});
@@ -249,7 +249,7 @@ describe("ChatPanel (R-145)", () => {
 		const notice = root.querySelector(".chat-notice");
 		expect(notice?.textContent).toContain("Zaloguj się");
 		expect(notice?.querySelector("a")?.getAttribute("href")).toBe("/");
-		expect(button("Naprowadź")?.disabled ?? true).toBe(true);
+		expect(button("Podpowiedź")?.disabled ?? true).toBe(true);
 	});
 
 	test("says where to get credits when there are none (R-148)", async () => {
@@ -443,7 +443,7 @@ describe("ChatPanel (R-145)", () => {
 		expect(again.style.getPropertyValue("--chat-w")).toBe("580px");
 	});
 
-	test("labels the style of an answer and asks again in another (R-151)", async () => {
+	test("one name per request with its price; the AI's choice is labelled (R-166)", async () => {
 		const done: Thread = {
 			...draft,
 			status: "ready",
@@ -464,36 +464,89 @@ describe("ChatPanel (R-145)", () => {
 					text: "Wyróżnik.",
 					status: "done",
 				},
+				{
+					id: 3,
+					role: "user",
+					mode: "check",
+					author: "Ola",
+					text: "",
+					status: "done",
+				},
+				{
+					id: 4,
+					role: "assistant",
+					mode: "check",
+					author: "",
+					text: "Błąd w linii 2.",
+					status: "done",
+				},
 			],
 		};
-		vi.mocked(api.getChat).mockResolvedValue(info({ threads: [done] }));
+		vi.mocked(api.getChat).mockResolvedValue(
+			info({
+				threads: [done],
+				prices: {
+					hint: 20,
+					next: 20,
+					solve: 100,
+					check: 60,
+					note: 40,
+					draw: 60,
+					ask: 60,
+				},
+				pricesPro: {
+					hint: 40,
+					next: 40,
+					solve: 200,
+					check: 120,
+					note: 80,
+					draw: 120,
+					ask: 120,
+				},
+			}),
+		);
 		vi.mocked(api.askThread).mockResolvedValue();
 		await show();
-		expect(root.querySelector(".chat-style")?.textContent).toBe(
-			"Czysta teoria",
-		);
-		expect(button("Pełne rozwiązanie")).toBeUndefined();
-		await click("Inaczej");
-		// The style it already has is not offered again.
 		expect(
-			[...root.querySelectorAll(".chat-again button")].map(
+			[...root.querySelectorAll(".chat-style")].map((s) => s.textContent),
+		).toEqual(["Teoria (wybrało AI)", "Sprawdź moje rozwiązanie"]);
+		expect(button("Inaczej")).toBeUndefined();
+		expect(
+			[...root.querySelectorAll(".chat-modes button")].map(
 				(b) => b.textContent,
 			),
 		).toEqual([
-			"Naprowadzanie",
-			"Partiami",
-			"Ocena ostra",
-			"Pełne rozwiązanie",
-			"Rysunek",
+			"Podpowiedź20",
+			"Następny krok20",
+			"Całe rozwiązanie100",
+			"Sprawdź moje rozwiązanie60",
+			"Teoria40",
+			"Rysunek60",
 		]);
-		await click("Pełne rozwiązanie");
+		expect(button("Podpowiedź")?.title).toContain("bez wyniku");
+		expect(
+			root.querySelector<HTMLTextAreaElement>(
+				"textarea[aria-label='Twoje pytanie']",
+			)?.placeholder,
+		).toContain("60");
+		await click("Całe rozwiązanie");
 		expect(api.askThread).toHaveBeenCalledWith(
 			"b",
 			"t1",
 			"solve",
-			"Co to jest delta?",
+			"",
 			"Ola",
 			false,
+		);
+	});
+
+	test("says what the buttons are for before the first question (R-166)", async () => {
+		vi.mocked(api.getChat).mockResolvedValue(
+			info({ threads: [{ ...draft, status: "ready" }] }),
+		);
+		await show();
+		expect(root.querySelector(".chat-foot")?.textContent).toContain(
+			"Wybierz, jakiej pomocy potrzebujesz",
 		);
 	});
 
@@ -646,7 +699,7 @@ describe("ChatPanel (R-145)", () => {
 			);
 			vi.mocked(api.askThread).mockResolvedValue();
 			await show();
-			await click("Narysuj");
+			await click("Rysunek");
 			expect(api.askThread).toHaveBeenCalledWith(
 				"b",
 				"t1",

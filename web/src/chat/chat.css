@@ -359,13 +359,6 @@
 	display: block;
 	color: var(--danger);
 }
-/* The other styles to ask in again, on a row of their own under the actions. */
-.chat-again {
-	display: flex;
-	flex-basis: 100%;
-	flex-wrap: wrap;
-	gap: 6px;
-}
 .chat .chat-answer-actions button {
 	height: 36px;
 	padding: 0 12px;
@@ -522,7 +515,24 @@
 	display: flex;
 	flex-wrap: wrap;
 	gap: 6px;
-	margin-bottom: 8px;
+	margin-bottom: 6px;
+}
+.chat-modes + .chat-ask {
+	margin-top: 8px;
+}
+/* The price of a request (R-166), quiet beside its name. */
+.chat .chat-modes button {
+	gap: 6px;
+}
+.chat-price {
+	color: var(--muted);
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+}
+.chat-lead {
+	margin: 0 0 8px;
+	color: var(--muted);
+	font-size: 13px;
 }
 .chat-ask {
 	display: flex;

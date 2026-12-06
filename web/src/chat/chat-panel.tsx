@@ -13,7 +13,6 @@ import {
 	isBusy,
 	MODES,
 	modeLabel,
-	styleLabel,
 	type Thread,
 } from "./model";
 import { readPhoto } from "./photo";
@@ -502,23 +501,15 @@ function AnswerBody({
 	);
 }
 
-/**
- * What can be done with a finished answer: put it on the board, copy its Markdown, or have the
- * question answered again in another style (R-151).
- */
+/** What can be done with a finished answer: put it on the board or copy its Markdown. */
 function AnswerActions({
 	text,
-	style,
 	onInsert,
-	onAgain,
 }: {
 	text: string;
-	style: string;
 	onInsert: () => void;
-	onAgain?: (mode: string) => void;
 }) {
 	const [copied, setCopied] = useState(false);
-	const [again, setAgain] = useState(false);
 	useEffect(() => {
 		if (!copied) return;
 		const timer = setTimeout(() => setCopied(false), 1500);
@@ -539,31 +530,6 @@ function AnswerActions({
 			>
 				<Icon name="copy" /> {copied ? "Skopiowano" : "Kopiuj"}
 			</button>
-			{onAgain && (
-				<button
-					type="button"
-					aria-expanded={again}
-					onClick={() => setAgain(!again)}
-				>
-					Inaczej
-				</button>
-			)}
-			{onAgain && again && (
-				<div class="chat-again">
-					{MODES.filter((m) => m.id !== style).map((m) => (
-						<button
-							type="button"
-							key={m.id}
-							onClick={() => {
-								setAgain(false);
-								onAgain(m.id);
-							}}
-						>
-							{m.style}
-						</button>
-					))}
-				</div>
-			)}
 		</div>
 	);
 }
@@ -624,19 +590,14 @@ function ThreadView(props: ThreadProps) {
 	}, [length]);
 
 	const locked = props.sending || isBusy(thread) || !info.canAsk;
-	/** Asks with what is in the box, or again with an earlier question's words. */
-	const ask = async (mode: string, earlier?: string) => {
+	const prices = (props.better ? info.pricesPro : info.prices) ?? {};
+	/** A ready-made request, or the free question in the box. */
+	const ask = async (mode: string) => {
+		const text = mode === "ask" ? question.trim() : "";
 		const sent = await run(() =>
-			api.askThread(
-				boardId,
-				thread.id,
-				mode,
-				earlier ?? question.trim(),
-				author,
-				props.better,
-			),
+			api.askThread(boardId, thread.id, mode, text, author, props.better),
 		);
-		if (sent && earlier === undefined) setQuestion("");
+		if (sent && mode === "ask") setQuestion("");
 	};
 
 	return (
@@ -694,8 +655,11 @@ function ThreadView(props: ThreadProps) {
 							class="chat-answer"
 							aria-busy={m.status === "pending"}
 						>
-							{styleLabel(m.mode) && (
-								<span class="chat-style">{styleLabel(m.mode)}</span>
+							{modeLabel(m.mode) && (
+								<span class="chat-style">
+									{modeLabel(m.mode)}
+									{thread.messages[i - 1]?.mode === "ask" && " (wybrało AI)"}
+								</span>
 							)}
 							<AnswerBody
 								text={m.text}
@@ -718,14 +682,8 @@ function ThreadView(props: ThreadProps) {
 							{m.status === "done" && m.text && (
 								<AnswerActions
 									text={m.text}
-									style={m.mode}
 									onInsert={() =>
 										props.onInsert(splitAnswer(m.text), thread.place)
-									}
-									onAgain={
-										thread.status === "ready" && info.canAsk && !locked
-											? (mode) => ask(mode, thread.messages[i - 1]?.text ?? "")
-											: undefined
 									}
 								/>
 							)}
@@ -753,18 +711,29 @@ function ThreadView(props: ThreadProps) {
 			</div>
 			{thread.status === "ready" && info.canAsk && (
 				<footer class="chat-foot">
-					<div class="chat-modes">
-						{MODES.map((m) => (
-							<button
-								type="button"
-								key={m.id}
-								disabled={locked}
-								onClick={() => ask(m.id)}
-							>
-								{m.label}
-							</button>
-						))}
-					</div>
+					{thread.messages.length === 0 && (
+						<p class="chat-lead">
+							Wybierz, jakiej pomocy potrzebujesz, albo zadaj własne pytanie.
+						</p>
+					)}
+					{[1, 2].map((row) => (
+						<div class="chat-modes" key={row}>
+							{MODES.filter((m) => m.row === row).map((m) => (
+								<button
+									type="button"
+									key={m.id}
+									title={m.about}
+									disabled={locked}
+									onClick={() => ask(m.id)}
+								>
+									{m.label}
+									{prices[m.id] !== undefined && (
+										<small class="chat-price">{prices[m.id]}</small>
+									)}
+								</button>
+							))}
+						</div>
+					))}
 					<form
 						class="chat-ask"
 						onSubmit={(e) => {
@@ -774,7 +743,11 @@ function ThreadView(props: ThreadProps) {
 					>
 						<textarea
 							aria-label="Twoje pytanie"
-							placeholder="Własne pytanie…"
+							placeholder={
+								prices.ask !== undefined
+									? `Własne pytanie… (${creditsLabel(prices.ask)})`
+									: "Własne pytanie…"
+							}
 							rows={1}
 							maxLength={2000}
 							value={question}
