@@ -17,6 +17,15 @@ describe("rich text of the chat", () => {
 		]);
 	});
 
+	it("reads a line of dashes as a rule between parts", () => {
+		expect(parseRich("A\n---\n\n***\nB")).toEqual([
+			{ type: "paragraph", text: "A" },
+			{ type: "rule" },
+			{ type: "rule" },
+			{ type: "paragraph", text: "B" },
+		]);
+	});
+
 	it("keeps an unfinished formula of a streaming answer as math", () => {
 		expect(parseRich("$$\\frac{1}")).toEqual([
 			{ type: "math", tex: "\\frac{1}" },

@@ -31,7 +31,7 @@ func settled(t *testing.T, s *Store, board, person, ip string, cost int64, at ti
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SettleAICall(id, cost, 1, 1); err != nil {
+	if err := s.SettleAICall(id, cost, 0, 1, 1); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -97,7 +97,7 @@ func TestAIMonthBudget(t *testing.T) {
 		t.Fatalf("got %s", got)
 	}
 	// Settling replaces it with what was really spent.
-	if err := s.SettleAICall(id, 100, 10, 20); err != nil {
+	if err := s.SettleAICall(id, 100, 0, 10, 20); err != nil {
 		t.Fatal(err)
 	}
 	settled(t, s, "b2", "p2", "i2", 900, aiT0)
@@ -206,7 +206,7 @@ func TestAILimitOfTheBetterModelPerBoard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.EndAICall(id); err != nil {
+	if err := s.EndAICall(id, 0); err != nil {
 		t.Fatal(err)
 	}
 	_, err = better("b1", "p2")
@@ -233,7 +233,7 @@ func TestAICreditsAreGrantedReservedAndSettled(t *testing.T) {
 	}
 	l := AILimits{PerPersonDay: 100, PerBoardDay: 100, PerDay: 100, MonthBudget: 1_000_000}
 	call := func(board string, cost int64) (int64, error) {
-		return s.ReserveAICall(AICall{Board: board, Person: "u:1", IP: board, Cost: cost, Payer: u.ID}, l, aiT0)
+		return s.ReserveAICall(AICall{Board: board, Person: "u:1", IP: board, Cost: 1, Price: cost, Payer: u.ID}, l, aiT0)
 	}
 	// a new account has nothing to pay with
 	if _, err := call("b0", 1); limitOf(t, err) != "credits" {
@@ -242,7 +242,7 @@ func TestAICreditsAreGrantedReservedAndSettled(t *testing.T) {
 	if bal, err := s.GrantAICredits(u.ID, 10, aiT0); err != nil || bal != 10*MicroPerCredit {
 		t.Fatalf("balance %d, %v", bal, err)
 	}
-	// the worst cost is held while the call runs...
+	// the price is held while the call runs (R-166)...
 	id, err := call("b1", 8000)
 	if err != nil {
 		t.Fatal(err)
@@ -253,8 +253,8 @@ func TestAICreditsAreGrantedReservedAndSettled(t *testing.T) {
 	if _, err := call("b2", 2001); limitOf(t, err) != "credits" {
 		t.Fatalf("a call above the balance passed: %v", err)
 	}
-	// ...and the real one is paid
-	if err := s.SettleAICall(id, 1500, 10, 10); err != nil {
+	// ...and what is charged in the end is paid, whatever the call really cost
+	if err := s.SettleAICall(id, 99999, 1500, 10, 10); err != nil {
 		t.Fatal(err)
 	}
 	if bal, _ := s.AIBalance(u.ID); bal != 8500 {
@@ -299,7 +299,7 @@ func TestAICreditsOfADeletedAccountDoNotPassToTheNextOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	l := AILimits{PerPersonDay: 100, PerBoardDay: 100, PerDay: 100, MonthBudget: 1_000_000}
-	if _, err := s.ReserveAICall(AICall{Board: "b", Person: "u", IP: "i", Cost: 3000, Payer: u.ID}, l, aiT0); err != nil {
+	if _, err := s.ReserveAICall(AICall{Board: "b", Person: "u", IP: "i", Cost: 3000, Price: 3000, Payer: u.ID}, l, aiT0); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.DeleteUser(u.ID); err != nil {
@@ -319,8 +319,8 @@ func TestAICreditsOfADeletedAccountDoNotPassToTheNextOne(t *testing.T) {
 	}
 }
 
-// A calculation round (R-154) adds its worst cost to the call already reserved: the credits and
-// the month budget are checked again, the counting limits are not.
+// A calculation round (R-154) adds its worst cost to the call already reserved: the month budget
+// is checked again, the counting limits are not, and the price stays as it was (R-166).
 func TestAICallIsExtendedForAnotherRound(t *testing.T) {
 	s := open(t)
 	u, err := s.CreateUser("r@example.com", "hash")
@@ -331,28 +331,49 @@ func TestAICallIsExtendedForAnotherRound(t *testing.T) {
 		t.Fatal(err)
 	}
 	l := AILimits{PerPersonDay: 1, PerBoardDay: 1, PerDay: 1, MinGap: time.Hour, MonthBudget: 20000}
-	id, err := s.ReserveAICall(AICall{Board: "b", Person: "u", IP: "i", Cost: 4000, Payer: u.ID}, l, aiT0)
+	id, err := s.ReserveAICall(AICall{Board: "b", Person: "u", IP: "i", Cost: 4000, Price: 2000, Payer: u.ID}, l, aiT0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ExtendAICall(id, 3000, l, aiT0); err != nil {
-		t.Fatalf("a round within the credits: %v", err)
-	}
-	if bal, _ := s.AIBalance(u.ID); bal != 3000 {
-		t.Fatalf("balance while running = %d", bal)
-	}
-	if err := s.ExtendAICall(id, 3001, l, aiT0); limitOf(t, err) != "credits" {
-		t.Fatalf("a round above the balance passed: %v", err)
-	}
-	l.MonthBudget = 9500
-	if err := s.ExtendAICall(id, 2600, l, aiT0); limitOf(t, err) != "budget" {
+	if err := s.ExtendAICall(id, 16001, l, aiT0); limitOf(t, err) != "budget" {
 		t.Fatalf("a round above the budget passed: %v", err)
 	}
-	if err := s.SettleAICall(id, 5000, 1, 1); err != nil {
+	if err := s.ExtendAICall(id, 12000, l, aiT0); err != nil {
+		t.Fatalf("a round within the budget, above the credits: %v", err)
+	}
+	if bal, _ := s.AIBalance(u.ID); bal != 8000 {
+		t.Fatalf("balance while running = %d", bal)
+	}
+	if err := s.SettleAICall(id, 5000, 2000, 1, 1); err != nil {
 		t.Fatal(err)
 	}
-	if bal, _ := s.AIBalance(u.ID); bal != 5000 {
+	if bal, _ := s.AIBalance(u.ID); bal != 8000 {
 		t.Fatalf("balance after settling = %d", bal)
+	}
+}
+
+// A call cut off by a restart failed: it is charged nothing, but its cost stays in the budget.
+func TestAICallCutOffByARestartIsFree(t *testing.T) {
+	s := open(t)
+	u, err := s.CreateUser("x@example.com", "hash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GrantAICredits(u.ID, 10, aiT0); err != nil {
+		t.Fatal(err)
+	}
+	l := AILimits{PerPersonDay: 9, PerBoardDay: 9, PerDay: 9, MonthBudget: 5000}
+	if _, err := s.ReserveAICall(AICall{Board: "b", Person: "u", IP: "i", Cost: 4000, Price: 3000, Payer: u.ID}, l, aiT0); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReleaseRunningAICalls(); err != nil {
+		t.Fatal(err)
+	}
+	if bal, _ := s.AIBalance(u.ID); bal != 10*MicroPerCredit {
+		t.Fatalf("balance = %d", bal)
+	}
+	if _, err := s.ReserveAICall(AICall{Board: "c", Person: "v", IP: "j", Cost: 1001}, l, aiT0); limitOf(t, err) != "budget" {
+		t.Fatalf("the cost left the budget: %v", err)
 	}
 }
 
