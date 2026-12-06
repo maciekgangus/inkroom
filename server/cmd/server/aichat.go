@@ -61,6 +61,19 @@ type aiConfig struct {
 	priceIn, priceOut float64
 	// betterIn and betterOut are the same for the dearer model a person may choose.
 	betterIn, betterOut float64
+	// credits is the price of each request in credits (R-166), proFactor how many times more
+	// it costs on the dearer model.
+	credits   map[string]int64
+	proFactor float64
+}
+
+// price is what a request costs the asker, in millionths of a US dollar like the balance.
+func (c aiConfig) price(mode string, better bool) int64 {
+	n := float64(c.credits[mode])
+	if better {
+		n *= c.proFactor
+	}
+	return int64(math.Round(n)) * store.MicroPerCredit
 }
 
 func defaultAIConfig() aiConfig {
@@ -71,7 +84,16 @@ func defaultAIConfig() aiConfig {
 		},
 		priceIn: 0.3, priceOut: 1.2,
 		betterIn: 2, betterOut: 10,
+		credits: defaultCredits(), proFactor: 2,
 	}
+}
+
+func defaultCredits() map[string]int64 {
+	m := map[string]int64{readMode: readCredits}
+	for mode, s := range chatStyles {
+		m[mode] = s.credits
+	}
+	return m
 }
 
 // aiConfigFromEnv reads the limits; a missing or unreadable value keeps the default.
@@ -93,6 +115,15 @@ func aiConfigFromEnv(getenv func(string) string) aiConfig {
 	c.priceOut = num("AI_PRICE_OUT", c.priceOut)
 	c.betterIn = num("AI_PRICE_BETTER_IN", c.betterIn)
 	c.betterOut = num("AI_PRICE_BETTER_OUT", c.betterOut)
+	c.proFactor = num("AI_PRO_FACTOR", c.proFactor)
+	// AI_CREDITS sets prices one by one, as "hint=20,solve=100"; unknown requests are skipped.
+	for _, kv := range strings.Split(getenv("AI_CREDITS"), ",") {
+		k, v, _ := strings.Cut(kv, "=")
+		n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+		if _, known := c.credits[strings.TrimSpace(k)]; known && err == nil && n >= 0 {
+			c.credits[strings.TrimSpace(k)] = n
+		}
+	}
 	return c
 }
 
@@ -178,6 +209,15 @@ type chatModel struct {
 	llm.Provider
 	priceIn, priceOut float64
 	better            bool
+}
+
+// prices are what each request costs in credits (R-166), shown on its button.
+func (c *aiChat) prices(better bool) map[string]int64 {
+	m := map[string]int64{}
+	for mode := range c.cfg.credits {
+		m[mode] = c.cfg.price(mode, better) / store.MicroPerCredit
+	}
+	return m
 }
 
 // pick returns the model asked for; the dearer one only when there is one.
@@ -358,6 +398,7 @@ func (a *app) getChat(w http.ResponseWriter, r *http.Request) {
 		"threads":    list,
 		"better":     available && a.chat.better != nil,
 		"betterLeft": max(0, a.chat.cfg.limits.BetterPerBoardDay-usedBetter),
+		"prices":     a.chat.prices(false), "pricesPro": a.chat.prices(true),
 	})
 }
 
@@ -469,12 +510,12 @@ func worstCost(m chatModel, req llm.Request) int64 {
 
 // reserve books a call against every limit before anything is sent; when a limit refuses it,
 // it has already answered.
-func (a *app) reserve(w http.ResponseWriter, r *http.Request, boardID string, c chatCaller, m chatModel, req llm.Request) (int64, bool) {
+func (a *app) reserve(w http.ResponseWriter, r *http.Request, boardID string, c chatCaller, m chatModel, req llm.Request, price int64) (int64, bool) {
 	if !c.loggedIn {
 		writeError(w, http.StatusUnauthorized, "Zaloguj się, żeby pytać AI: pytania są płatne kredytami z konta")
 		return 0, false
 	}
-	id, err := a.st.ReserveAICall(store.AICall{Board: boardID, Person: c.person, IP: a.auth.ClientIP(r), Cost: worstCost(m, req), Better: m.better, Payer: c.user.ID}, a.chat.cfg.limits, time.Now())
+	id, err := a.st.ReserveAICall(store.AICall{Board: boardID, Person: c.person, IP: a.auth.ClientIP(r), Cost: worstCost(m, req), Price: price, Better: m.better, Payer: c.user.ID}, a.chat.cfg.limits, time.Now())
 	var le *store.AILimitError
 	if errors.As(err, &le) {
 		writeError(w, http.StatusTooManyRequests, limitMessage(le, m.better))
@@ -491,7 +532,7 @@ func (a *app) reserve(w http.ResponseWriter, r *http.Request, boardID string, c 
 // When the model asks for calculations (R-154) it runs them and asks again, each round reserved
 // on the same call first. It returns the answer without its style tag, the style the model picked
 // for a free question (R-151), the calculations as JSON and a message for people ("" on success).
-func (a *app) ask(boardID, threadID string, messageID, callID int64, m chatModel, req llm.Request, mode string) (string, string, string, string) {
+func (a *app) ask(boardID, threadID string, messageID, callID int64, m chatModel, req llm.Request, mode string, price int64) (string, string, string, string) {
 	ctx, cancel := context.WithTimeout(a.chat.ctx, chatCallTimeout)
 	defer cancel()
 	var text, pending, round strings.Builder
@@ -566,7 +607,7 @@ func (a *app) ask(boardID, threadID string, messageID, callID int64, m chatModel
 		req.NoTools = len(runs.steps) >= maxCalcRuns
 		var le *store.AILimitError
 		if lerr := a.st.ExtendAICall(callID, worstCost(m, req), a.chat.cfg.limits, time.Now()); errors.As(lerr, &le) {
-			note = "\n\n_Zabrakło kredytów albo budżetu na dalsze obliczenia, więc odpowiedź jest niepełna._"
+			note = "\n\n_Zabrakło budżetu czatu na dalsze obliczenia, więc odpowiedź jest niepełna._"
 			break
 		} else if lerr != nil {
 			err = lerr
@@ -577,12 +618,17 @@ func (a *app) ask(boardID, threadID string, messageID, callID int64, m chatModel
 	text.WriteString(rest)
 	pending.WriteString(rest)
 	flush()
-	// Without a figure from the provider the reservation stays as the cost.
+	// Only an answer is charged its price (R-166). Without a figure from the provider the
+	// reservation stays as the cost.
+	answered := err == nil && strings.TrimSpace(text.String()) != ""
+	if !answered {
+		price = 0
+	}
 	if known {
-		if serr := a.st.SettleAICall(callID, int64(math.Ceil(cost)), in, out); serr != nil {
+		if serr := a.st.SettleAICall(callID, int64(math.Ceil(cost)), price, in, out); serr != nil {
 			a.chat.log.Error("settling an ai call", "err", serr)
 		}
-	} else if serr := a.st.EndAICall(callID); serr != nil {
+	} else if serr := a.st.EndAICall(callID, price); serr != nil {
 		a.chat.log.Error("ending an ai call", "err", serr)
 	}
 	style := mode
@@ -594,7 +640,7 @@ func (a *app) ask(boardID, threadID string, messageID, callID int64, m chatModel
 	a.chat.log.Info("ai call", "board", logx.Ref(boardID), "mode", mode, "style", style,
 		"prompts", promptVersion, "better", m.better, "in", in, "out", out, "rounds", rounds,
 		"calc_runs", len(runs.steps), "calc_ms", runs.took.Milliseconds(), "calc_failed", runs.failed)
-	if err == nil && strings.TrimSpace(text.String()) != "" {
+	if answered {
 		return text.String(), style, runs.json(), ""
 	}
 	a.chat.log.Warn("ai call failed", "board", logx.Ref(boardID), "err", err)
@@ -637,20 +683,21 @@ func (a *app) newThread(w http.ResponseWriter, r *http.Request) {
 	req := llm.Request{System: readPrompt, MaxTokens: readMaxTokens,
 		Messages: []llm.Message{{Role: "user", Text: "Przepisz ten fragment tablicy.", Image: img, Mime: mime}}}
 	m := a.chat.pick(body.Better)
-	callID, ok := a.reserve(w, r, b.ID, c, m, req)
+	price := a.chat.cfg.price(readMode, m.better)
+	callID, ok := a.reserve(w, r, b.ID, c, m, req, price)
 	if !ok {
 		return
 	}
 	t := store.AIThread{ID: newBoardID(), BoardID: b.ID, Status: store.AIThreadReading,
 		Author: chatAuthor(c, body.Author), Image: img, Mime: mime, Place: cleanPlace(body.Place), CreatedAt: time.Now()}
 	if err := a.st.CreateAIThread(t, maxChatThreads); err != nil {
-		_ = a.st.SettleAICall(callID, 0, 0, 0)
+		_ = a.st.SettleAICall(callID, 0, 0, 0, 0)
 		writeError(w, http.StatusInternalServerError, "Błąd serwera")
 		return
 	}
 	a.chatChanged(b.ID, t.ID)
 	a.background(func() {
-		text, _, _, problem := a.ask(b.ID, t.ID, 0, callID, m, req, "read")
+		text, _, _, problem := a.ask(b.ID, t.ID, 0, callID, m, req, readMode, price)
 		if err := a.st.SetAIThread(t.ID, store.AIThreadDraft, truncateRunes(text, maxChatTask), problem); err != nil {
 			a.chat.log.Error("saving a transcription", "err", err)
 		}
@@ -752,19 +799,20 @@ func (a *app) askThread(w http.ResponseWriter, r *http.Request) {
 	}
 	req := a.withCalc(conversation(t, body.Mode, text))
 	m := a.chat.pick(body.Better)
-	callID, ok := a.reserve(w, r, b.ID, c, m, req)
+	price := a.chat.cfg.price(body.Mode, m.better)
+	callID, ok := a.reserve(w, r, b.ID, c, m, req, price)
 	if !ok {
 		return
 	}
 	msgID, err := a.st.AddAIExchange(t.ID, body.Mode, chatAuthor(c, body.Author), text, time.Now())
 	if err != nil {
-		_ = a.st.SettleAICall(callID, 0, 0, 0)
+		_ = a.st.SettleAICall(callID, 0, 0, 0, 0)
 		writeError(w, http.StatusInternalServerError, "Błąd serwera")
 		return
 	}
 	a.chatChanged(b.ID, t.ID)
 	a.background(func() {
-		answer, style, calcs, problem := a.ask(b.ID, t.ID, msgID, callID, m, req, body.Mode)
+		answer, style, calcs, problem := a.ask(b.ID, t.ID, msgID, callID, m, req, body.Mode, price)
 		if err := a.st.FinishAIMessage(msgID, style, answer, calcs, problem); err != nil {
 			a.chat.log.Error("saving an answer", "err", err)
 		}

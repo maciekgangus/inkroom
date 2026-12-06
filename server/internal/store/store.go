@@ -200,6 +200,10 @@ var migrations = []migration{
 	stmt("ALTER TABLE ai_threads ADD COLUMN place TEXT NOT NULL DEFAULT ''"),
 	// The cleaned sound of a recording, made by the renderer (R-164, ADR 0060).
 	addRecordingSound,
+	// What an AI call is charged, apart from what it cost (R-166); earlier calls were charged
+	// their cost.
+	stmt("ALTER TABLE ai_calls ADD COLUMN price INTEGER NOT NULL DEFAULT 0"),
+	stmt("UPDATE ai_calls SET price = cost"),
 }
 
 func addGoogleSub(tx *sql.Tx) error {

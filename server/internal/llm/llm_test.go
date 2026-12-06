@@ -153,7 +153,7 @@ func TestOpenAIToolCalls(t *testing.T) {
 }
 
 func TestFakeDrawsWhenAskedToDrawOrCheck(t *testing.T) {
-	for _, ask := range []string{"Styl: Rysunek\nNarysuj", "Styl: Ocena ostra\n"} {
+	for _, ask := range []string{"Styl: Rysunek\nNarysuj", "Styl: Sprawdź moje rozwiązanie\n"} {
 		var got strings.Builder
 		_, err := Fake{}.Stream(context.Background(), Request{Messages: []Message{{Role: "user", Text: ask}}},
 			func(d string) { got.WriteString(d) })

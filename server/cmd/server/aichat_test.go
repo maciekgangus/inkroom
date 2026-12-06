@@ -8,7 +8,6 @@ import (
 	"errors"
 	"image"
 	"image/png"
-	"math"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -248,8 +247,8 @@ func TestGuestsLogInToAskAndStudentsAskUntilDrawingIsTakenAway(t *testing.T) {
 	}
 }
 
-// R-148: the call is paid from the asker's credits, at its real cost; without enough credits
-// the model is not called.
+// R-148, R-166: the call is paid from the asker's credits at its fixed price; without enough
+// credits the model is not called.
 func TestChatAskerPaysWithCredits(t *testing.T) {
 	srv, a, m, owner, id := chatBoard(t)
 	path := "/api/boards/" + id + "/chat"
@@ -265,28 +264,84 @@ func TestChatAskerPaysWithCredits(t *testing.T) {
 	if m.n() != 0 {
 		t.Fatal("the model was called")
 	}
-	grantCredits(t, a, "s@example.com", 10)
+	grantCredits(t, a, "s@example.com", 9)
+	if got := status(call(t, srv, "POST", path+"/threads", body, &student)); got != http.StatusTooManyRequests {
+		t.Fatalf("below the price of reading: %d", got)
+	}
+	grantCredits(t, a, "s@example.com", 11)
 	if got := status(call(t, srv, "POST", path+"/threads", body, &student)); got != http.StatusAccepted {
 		t.Fatalf("with credits: %d", got)
 	}
 	waitThread(t, srv, id, &owner, isDraft)
-	// the stub reports 1000 tokens in and 100 out without a price: 0.3 and 1.2 USD per million
+	// reading costs 10 credits, whatever the stub's tokens would cost
 	su, _ := a.st.UserByEmail("s@example.com")
 	ou, _ := a.st.UserByEmail("a@example.com")
-	if bal, _ := a.st.AIBalance(su.ID); bal != 10_000-420 {
+	if bal, _ := a.st.AIBalance(su.ID); bal != 10*store.MicroPerCredit {
 		t.Fatalf("student balance = %d", bal)
 	}
 	if bal, _ := a.st.AIBalance(ou.ID); bal != 1000*store.MicroPerCredit {
 		t.Fatalf("the owner paid: %d", bal)
 	}
-	if c := decode(t, call(t, srv, "GET", path, "", &student)); c["credits"] != float64(9) {
+	c := decode(t, call(t, srv, "GET", path, "", &student))
+	if c["credits"] != float64(10) {
 		t.Fatalf("credits shown: %v", c["credits"])
 	}
-	if c := decode(t, call(t, srv, "GET", "/api/ai/credits", "", &student)); c["credits"] != float64(9) {
+	prices, _ := c["prices"].(map[string]any)
+	pro, _ := c["pricesPro"].(map[string]any)
+	if prices["hint"] != float64(20) || prices["solve"] != float64(100) || prices["ask"] != float64(60) || pro["solve"] != float64(200) {
+		t.Fatalf("prices shown: %v %v", prices, pro)
+	}
+	if c := decode(t, call(t, srv, "GET", "/api/ai/credits", "", &student)); c["credits"] != float64(10) {
 		t.Fatalf("credits for the account window: %v", c)
 	}
 	if got := status(call(t, srv, "GET", "/api/ai/credits", "", nil)); got != http.StatusUnauthorized {
 		t.Fatalf("credits of nobody: %d", got)
+	}
+}
+
+// A failed answer costs the asker nothing (R-166); a hint costs its price, Pro twice as much.
+func TestChatChargesOnlyAnswers(t *testing.T) {
+	srv, a, m, owner, id := chatBoard(t)
+	a.chat.better = m
+	msgs := confirmedThread(t, srv, &owner, id)
+	payer, _ := a.st.UserByEmail("a@example.com")
+	balance := func() int64 { b, _ := a.st.AIBalance(payer.ID); return b / store.MicroPerCredit }
+	start := balance()
+	m.mu.Lock()
+	m.fail = errors.New("down")
+	m.mu.Unlock()
+	if got := status(call(t, srv, "POST", msgs, `{"mode":"hint"}`, &owner)); got != http.StatusAccepted {
+		t.Fatalf("ask: %d", got)
+	}
+	answered(t, srv, id, &owner, 1)
+	if got := balance(); got != start {
+		t.Fatalf("a failed answer was charged: %d -> %d", start, got)
+	}
+	m.mu.Lock()
+	m.fail = nil
+	m.mu.Unlock()
+	if got := status(call(t, srv, "POST", msgs, `{"mode":"hint"}`, &owner)); got != http.StatusAccepted {
+		t.Fatalf("ask: %d", got)
+	}
+	answered(t, srv, id, &owner, 2)
+	if got := balance(); got != start-20 {
+		t.Fatalf("a hint: %d -> %d", start, got)
+	}
+	if got := status(call(t, srv, "POST", msgs, `{"mode":"hint","better":true}`, &owner)); got != http.StatusAccepted {
+		t.Fatalf("ask: %d", got)
+	}
+	answered(t, srv, id, &owner, 3)
+	if got := balance(); got != start-60 {
+		t.Fatalf("a hint on Pro: %d -> %d", start, got)
+	}
+}
+
+func TestAIPricesFromEnv(t *testing.T) {
+	env := map[string]string{"AI_CREDITS": "hint=5, solve=250,bogus=3,note=x", "AI_PRO_FACTOR": "3"}
+	cfg := aiConfigFromEnv(func(k string) string { return env[k] })
+	if cfg.price("hint", false) != 5*store.MicroPerCredit || cfg.price("solve", true) != 750*store.MicroPerCredit ||
+		cfg.price("note", false) != 40*store.MicroPerCredit || cfg.price("read", false) != 10*store.MicroPerCredit {
+		t.Fatalf("prices: %+v", cfg.credits)
 	}
 }
 
@@ -442,13 +497,13 @@ func TestChatStylesShareTheCachedStart(t *testing.T) {
 	if hint.System != solve.System || hint.System != ask.System {
 		t.Fatal("styles change the system prompt, which breaks the prompt cache")
 	}
-	for _, name := range []string{"Naprowadzanie", "Partiami", "Pełne rozwiązanie", "Czysta teoria", "Ocena ostra", "zrozumienie"} {
+	for _, name := range []string{"Podpowiedź", "Następny krok", "Całe rozwiązanie", "Teoria", "Sprawdź moje rozwiązanie", "zrozumienie"} {
 		if !strings.Contains(hint.System, name) {
 			t.Fatalf("system prompt lacks %q", name)
 		}
 	}
 	last := func(r llm.Request) string { return r.Messages[len(r.Messages)-1].Text }
-	if !strings.Contains(last(hint), "Naprowadzanie") || !strings.Contains(last(solve), "Pełne rozwiązanie") || !strings.Contains(last(ask), "wybierz") {
+	if !strings.Contains(last(hint), "Podpowiedź") || !strings.Contains(last(solve), "Całe rozwiązanie") || !strings.Contains(last(ask), "wybierz") {
 		t.Fatalf("the question names its style: %q / %q / %q", last(hint), last(solve), last(ask))
 	}
 	// A model that must reason spends from the same limit before its first word.
@@ -482,9 +537,9 @@ func TestChatStyleTagAfterACalculation(t *testing.T) {
 		says [][]string
 		text string
 	}{
-		{[][]string{{}, {"[styl: ocena]\n\nBłąd w linii 2."}}, "Błąd w linii 2."},
-		{[][]string{{"Policzę."}, {"[styl: ocena]\nBłąd."}}, "Policzę.\n\nBłąd."},
-		{[][]string{{"[styl: ocena]\nPoliczę."}, {"[styl: ocena] Błąd."}}, "Policzę.\n\nBłąd."},
+		{[][]string{{}, {"[styl: sprawdzenie]\n\nBłąd w linii 2."}}, "Błąd w linii 2."},
+		{[][]string{{"Policzę."}, {"[styl: sprawdzenie]\nBłąd."}}, "Policzę.\n\nBłąd."},
+		{[][]string{{"[styl: sprawdzenie]\nPoliczę."}, {"[styl: teoria] Błąd."}}, "Policzę.\n\nBłąd."},
 	} {
 		srv, a, m, owner, id := chatBoard(t)
 		a.configureCalc(&stubCalc{out: calc.Result{Output: "1\n"}})
@@ -509,8 +564,8 @@ func TestStyleTagIsCutFromTheStream(t *testing.T) {
 		text  string
 		style string
 	}{
-		{[]string{"[styl: ocena]", " Błąd w linii 2."}, "Błąd w linii 2.", "check"},
-		{[]string{"  [STYL: Partiami]\n\nKrok 1"}, "Krok 1", "next"},
+		{[]string{"[styl: sprawdzenie]", " Błąd w linii 2."}, "Błąd w linii 2.", "check"},
+		{[]string{"  [STYL: Krok]\n\nKrok 1"}, "Krok 1", "next"},
 		{[]string{"Bez znacznika."}, "Bez znacznika.", ""},
 		{[]string{"[styl: nieznany] Tekst"}, "Tekst", ""},
 		{[]string{"[x]"}, "[x]", ""},
@@ -571,10 +626,9 @@ func TestChatCalculatesWithPython(t *testing.T) {
 	if len(steps) != 1 || steps[0].(map[string]any)["output"] != "[2, 3]\n" {
 		t.Fatalf("the calculations are kept with the answer: %v", ans)
 	}
-	cfg := defaultAIConfig()
 	after, _ := a.st.AIBalance(payer.ID)
-	if spent, want := before-after, int64(math.Ceil(2*(1000*cfg.priceIn+100*cfg.priceOut))); spent != want {
-		t.Fatalf("both rounds are paid for: spent %d, want %d", spent, want)
+	if spent := before - after; spent != 100*store.MicroPerCredit {
+		t.Fatalf("the calculations are in the price of a solution: spent %d", spent)
 	}
 }
 

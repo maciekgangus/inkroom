@@ -34,20 +34,27 @@ type chatStyle struct {
 	name      string // as the system prompt calls it
 	tag       string // what the model writes when it picks the style itself
 	maxTokens int
+	credits   int64 // its price (R-166), unless the configuration sets another
 }
 
 // askMode is a free question: the model picks the style.
 const askMode = "ask"
 
 var chatStyles = map[string]chatStyle{
-	"hint":  {"Naprowadzanie", "naprowadzanie", 800},
-	"next":  {"Partiami", "partiami", 1200},
-	"solve": {"Pełne rozwiązanie", "rozwiązanie", answerMaxTokens},
-	"note":  {"Czysta teoria", "teoria", 2500},
-	"check": {"Ocena ostra", "ocena", 2500},
-	"draw":  {"Rysunek", "rysunek", answerMaxTokens},
-	askMode: {"wybierz sam", "", answerMaxTokens},
+	"hint":  {"Podpowiedź", "podpowiedź", 800, 20},
+	"next":  {"Następny krok", "krok", 1200, 20},
+	"solve": {"Całe rozwiązanie", "rozwiązanie", answerMaxTokens, 100},
+	"check": {"Sprawdź moje rozwiązanie", "sprawdzenie", 2500, 60},
+	"note":  {"Teoria", "teoria", 2500, 40},
+	"draw":  {"Rysunek", "rysunek", answerMaxTokens, 60},
+	askMode: {"wybierz sam", "", answerMaxTokens, 60},
 }
+
+// readMode is reading a picture into a task; readCredits is its price.
+const (
+	readMode    = "read"
+	readCredits = 10
+)
 
 var plainLetters = strings.NewReplacer("ą", "a", "ć", "c", "ę", "e", "ł", "l", "ń", "n", "ó", "o", "ś", "s", "ź", "z", "ż", "z")
 
@@ -102,7 +109,9 @@ func (s *styleTag) feed(d string) string {
 	if len(inside) < 5 || !strings.EqualFold(inside[:5], "styl:") {
 		return s.rest()
 	}
-	s.style = styleOfTag(inside[5:])
+	if s.style == "" {
+		s.style = styleOfTag(inside[5:])
+	}
 	s.done = true
 	after := strings.TrimLeft(head[end+1:], " \t\r\n")
 	s.trim = after == ""

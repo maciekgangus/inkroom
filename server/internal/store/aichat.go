@@ -89,7 +89,8 @@ type AILimits struct {
 // AICall is a call about to be made; Cost is the most it can cost.
 type AICall struct {
 	Board, Person, IP string
-	Cost              int64
+	Cost              int64 // the worst real cost, in millionths of a US dollar
+	Price             int64 // what the payer is charged (R-166), same unit
 	Better            bool  // the dearer model
 	Payer             int64 // the account whose credits pay for it (R-148); 0: none
 }
@@ -145,7 +146,7 @@ func (s *Store) ReserveAICall(c AICall, l AILimits, at time.Time) (int64, error)
 	switch {
 	case spent+c.Cost > l.MonthBudget:
 		return 0, &AILimitError{"budget", month.AddDate(0, 1, 0)}
-	case c.Payer != 0 && balance < c.Cost:
+	case c.Payer != 0 && balance < c.Price:
 		return 0, &AILimitError{Limit: "credits"}
 	case server >= int64(l.PerDay):
 		return 0, &AILimitError{"server", tomorrow}
@@ -160,8 +161,8 @@ func (s *Store) ReserveAICall(c AICall, l AILimits, at time.Time) (int64, error)
 	case last != 0 && at.Sub(time.Unix(last, 0)) < l.MinGap:
 		return 0, &AILimitError{"gap", time.Unix(last, 0).Add(l.MinGap)}
 	}
-	res, err := tx.Exec("INSERT INTO ai_calls (board_id, person, ip, cost, better, payer, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-		c.Board, c.Person, c.IP, c.Cost, c.Better, c.Payer, unix(at))
+	res, err := tx.Exec("INSERT INTO ai_calls (board_id, person, ip, cost, price, better, payer, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+		c.Board, c.Person, c.IP, c.Cost, c.Price, c.Better, c.Payer, unix(at))
 	if err != nil {
 		return 0, err
 	}
@@ -176,12 +177,12 @@ func aiBalance(q queryRower, userID int64) (int64, error) {
 	var b int64
 	err := q.QueryRow(`SELECT
 		COALESCE((SELECT SUM(amount) FROM ai_credit_grants WHERE user_id = ?1), 0) * ?2
-		- COALESCE((SELECT SUM(cost) FROM ai_calls WHERE payer = ?1), 0)`, userID, MicroPerCredit).Scan(&b)
+		- COALESCE((SELECT SUM(price) FROM ai_calls WHERE payer = ?1), 0)`, userID, MicroPerCredit).Scan(&b)
 	return b, err
 }
 
 // AIBalance is what an account has left of its AI credits, in millionths of a US dollar; calls
-// still running hold their worst cost.
+// still running hold their price.
 func (s *Store) AIBalance(userID int64) (int64, error) { return aiBalance(s.db, userID) }
 
 // GrantAICredits gives an account credits, or takes them with a negative amount, and returns the
@@ -211,9 +212,9 @@ func (s *Store) GrantAICredits(userID, credits int64, at time.Time) (int64, erro
 	return b, tx.Commit()
 }
 
-// ExtendAICall adds another round's worst cost to a running call (R-154): the credits of its
-// payer and the month budget are checked again in one transaction; the counting limits are not,
-// since it is still one question.
+// ExtendAICall adds another round's worst cost to a running call (R-154): the month budget is
+// checked again in one transaction; the counting limits are not, since it is still one question,
+// and the price stays (R-166).
 func (s *Store) ExtendAICall(id, extra int64, l AILimits, at time.Time) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -222,47 +223,41 @@ func (s *Store) ExtendAICall(id, extra int64, l AILimits, at time.Time) error {
 	defer tx.Rollback()
 	at = at.UTC()
 	month := time.Date(at.Year(), at.Month(), 1, 0, 0, 0, 0, time.UTC)
-	var payer, spent int64
-	if err := tx.QueryRow("SELECT payer FROM ai_calls WHERE id = ?", id).Scan(&payer); err != nil {
-		return notFound(err)
-	}
+	var spent int64
 	if err := tx.QueryRow("SELECT COALESCE(SUM(cost), 0) FROM ai_calls WHERE created_at >= ?", unix(month)).Scan(&spent); err != nil {
 		return err
 	}
 	if spent+extra > l.MonthBudget {
 		return &AILimitError{"budget", month.AddDate(0, 1, 0)}
 	}
-	if payer != 0 {
-		balance, err := aiBalance(tx, payer)
-		if err != nil {
-			return err
-		}
-		if balance < extra {
-			return &AILimitError{Limit: "credits"}
-		}
-	}
-	if _, err := tx.Exec("UPDATE ai_calls SET cost = cost + ? WHERE id = ?", extra, id); err != nil {
+	res, err := tx.Exec("UPDATE ai_calls SET cost = cost + ? WHERE id = ?", extra, id)
+	if err != nil {
 		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
 	}
 	return tx.Commit()
 }
 
-// SettleAICall ends a call and replaces its reserved cost with the real one.
-func (s *Store) SettleAICall(id, cost int64, in, out int) error {
-	_, err := s.db.Exec("UPDATE ai_calls SET running = 0, cost = ?, tokens_in = ?, tokens_out = ? WHERE id = ?", cost, in, out, id)
+// SettleAICall ends a call: its reserved cost becomes the real one and its price what is charged
+// (0 for a failed answer, R-166).
+func (s *Store) SettleAICall(id, cost, price int64, in, out int) error {
+	_, err := s.db.Exec("UPDATE ai_calls SET running = 0, cost = ?, price = ?, tokens_in = ?, tokens_out = ? WHERE id = ?", cost, price, in, out, id)
 	return err
 }
 
-// EndAICall ends a call whose real cost is unknown: the reservation stays.
-func (s *Store) EndAICall(id int64) error {
-	_, err := s.db.Exec("UPDATE ai_calls SET running = 0 WHERE id = ?", id)
+// EndAICall ends a call whose real cost is unknown: the reserved cost stays, and price is what
+// is charged.
+func (s *Store) EndAICall(id, price int64) error {
+	_, err := s.db.Exec("UPDATE ai_calls SET running = 0, price = ? WHERE id = ?", price, id)
 	return err
 }
 
-// ReleaseRunningAICalls ends calls cut off by a restart. Their reserved cost stays: the
-// provider may well have billed them.
+// ReleaseRunningAICalls ends calls cut off by a restart. Their reserved cost stays, since the
+// provider may well have billed them, but nobody is charged for an answer they never got (R-166).
 func (s *Store) ReleaseRunningAICalls() error {
-	_, err := s.db.Exec("UPDATE ai_calls SET running = 0 WHERE running = 1")
+	_, err := s.db.Exec("UPDATE ai_calls SET running = 0, price = 0 WHERE running = 1")
 	return err
 }
 

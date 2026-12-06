@@ -303,7 +303,7 @@ func (f Fake) Stream(ctx context.Context, req Request, onDelta func(string)) (Us
 		switch last := req.Messages[n-1].Text; {
 		case strings.Contains(last, "Styl: Rysunek"):
 			answer = fakeDrawing
-		case strings.Contains(last, "Styl: Ocena ostra"):
+		case strings.Contains(last, "Styl: Sprawdź moje rozwiązanie"):
 			answer = fakeMarks
 		}
 	}
